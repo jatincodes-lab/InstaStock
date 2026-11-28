@@ -4,7 +4,7 @@ Node.js 20 or later is required. The API owns the PostgreSQL connection; never s
 
 ## Configure and start
 
-1. Copy `api/.env.example` to the repository root `.env`. Set `DATABASE_URL` and `DATABASE_SSL_CERT_PATH` for PostgreSQL. Keep `.env` out of source control.
+1. Copy `api/.env.example` to the repository root `.env`. Set `DATABASE_URL` and either `DATABASE_SSL_CERT_PATH` (a local certificate file) or `DATABASE_SSL_CA` (the CA certificate PEM contents, suitable for serverless hosts). Keep `.env` out of source control.
 2. Set `APP_ORIGIN` to the exact frontend origin. In production, use HTTPS and set `NODE_ENV=production`.
 3. Generate `AUTH_RATE_LIMIT_SECRET` and `OUTBOX_ENCRYPTION_KEY` as independent random secrets. The outbox key must be 32 bytes, base64 encoded. Store them in the deployment secret manager and back them up securely; losing the outbox key makes queued invitation/reset emails unreadable.
 4. Set `RESEND_API_KEY` and a verified `EMAIL_FROM` address. Run `npm run email-worker --prefix api` as a separate supervised process to deliver encrypted outbox mail and clean expired auth rows.
