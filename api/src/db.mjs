@@ -1,8 +1,10 @@
 import fs from "node:fs";
-import dotenv from "dotenv";
 import pg from "pg";
 import { fileURLToPath } from "node:url";
-dotenv.config({ path: fileURLToPath(new URL("../../.env", import.meta.url)), quiet: true });
+if (!process.env.VERCEL) {
+  const { default: dotenv } = await import("dotenv");
+  dotenv.config({ path: fileURLToPath(new URL("../../.env", import.meta.url)), quiet: true });
+}
 const { Pool } = pg;
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required.");
 const ca = process.env.DATABASE_SSL_CA?.replace(/\\n/g, "\n") ||
