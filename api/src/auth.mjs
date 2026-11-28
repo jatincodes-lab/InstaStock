@@ -346,7 +346,14 @@ export async function createAuthApi(pool, options = {}) {
     const path = url.pathname;
     const method = req.method;
     if (method === "GET" && path === `${API}/auth/csrf`) {
-      const token = createToken();
+      const session = await currentSession(req, false);
+      const existingToken = readCookie(req.headers.cookie, csrfCookie);
+      const token = session && existingToken && safeEqual(session.csrf_token_hash, hashToken(existingToken))
+        ? existingToken
+        : createToken();
+      if (session && token !== existingToken) {
+        await pool.query("UPDATE stockroom.sessions SET csrf_token_hash=$2 WHERE id=$1 AND revoked_at IS NULL", [session.session_id, hashToken(token)]);
+      }
       setCookies(res, [cookie(csrfCookie, token, { secure, sameSite: "Strict", maxAge: SESSION_IDLE_SECONDS })]);
       json(res, 200, { csrfToken: token });
       return true;
