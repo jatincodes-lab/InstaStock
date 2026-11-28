@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3, Building2, Check, ChevronDown, CircleHelp, LayoutDashboard, Menu, Package, PanelLeftClose, PanelLeftOpen, Settings, ShoppingBag, ShoppingCart, Users, Warehouse, X } from "lucide-react";
 import { Button } from "./components/ui/button";
-import ProductCatalog, { type Product, type ProductStock } from "./ProductCatalog";
-import OpeningStock from "./OpeningStock";
+import ProductCatalog, { type Product } from "./ProductCatalog";
+import OpeningStock, { type OpeningStockRequest, type OpeningStockSnapshot } from "./OpeningStock";
+import StockOnHand, { type StockAdjustmentRequest, type StockMovementPage, type StockOnHandSnapshot } from "./StockOnHand";
 import Locations from "./Locations";
 import type { BranchLocation, Workspace } from "./Workspace";
+import { AuthError, createAuthClient } from "./lib/auth.mjs";
 import "./dashboard.css";
 
 const navigation = [
@@ -13,6 +15,7 @@ const navigation = [
   { name: "Contacts", icon: Users }, { name: "Reports", icon: BarChart3 },
   { name: "Team", icon: Users }, { name: "Settings", icon: Settings },
 ];
+const auth = createAuthClient();
 
 export default function Dashboard({ workspace, onSignOut }: { workspace: Workspace; onSignOut: () => void }) {
   const [page, setPage] = useState("Overview");
@@ -20,18 +23,69 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [inventoryOpen, setInventoryOpen] = useState(true);
   const [products, setProducts] = useState<Product[]>([]);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsLoadError, setProductsLoadError] = useState("");
+  const [productsReload, setProductsReload] = useState(0);
+  const [openingStockSnapshot, setOpeningStockSnapshot] = useState<OpeningStockSnapshot | null>(null);
+  const [openingStockLoadedWarehouse, setOpeningStockLoadedWarehouse] = useState("");
+  const [openingStockLoading, setOpeningStockLoading] = useState(false);
+  const [openingStockLoadError, setOpeningStockLoadError] = useState("");
+  const [openingStockReload, setOpeningStockReload] = useState(0);
   const [openingStockDirty, setOpeningStockDirty] = useState(false);
+  const [stockSnapshot, setStockSnapshot] = useState<StockOnHandSnapshot | null>(null);
+  const [stockLoadedWarehouse, setStockLoadedWarehouse] = useState("");
+  const [stockLoading, setStockLoading] = useState(false);
+  const [stockError, setStockError] = useState("");
+  const [stockReload, setStockReload] = useState(0);
+  const [stockMovements, setStockMovements] = useState<StockMovementPage | null>(null);
+  const [stockMovementLoading, setStockMovementLoading] = useState(false);
+  const [stockMovementError, setStockMovementError] = useState("");
   const [branches, setBranches] = useState<BranchLocation[]>(workspace.branches);
   const [activeBranchId, setActiveBranchId] = useState(workspace.activeBranchId);
   const [activeWarehouseId, setActiveWarehouseId] = useState(workspace.activeWarehouseId);
   const [helpOpen, setHelpOpen] = useState(false);
   const currentBranch = branches.find((branch) => branch.id === activeBranchId) ?? branches[0];
   const currentWarehouse = currentBranch.warehouses.find((warehouse) => warehouse.id === activeWarehouseId && warehouse.active) ?? currentBranch.warehouses.find((warehouse) => warehouse.active)!;
+  const activeWarehouseRef = useRef(currentWarehouse.id);
+  activeWarehouseRef.current = currentWarehouse.id;
   const locationLabels = Object.fromEntries(branches.flatMap((branch) => branch.warehouses.map((warehouse) => [warehouse.id, `${branch.name} · ${warehouse.name}`])));
+  useEffect(() => {
+    let current = true;
+    setProductsLoading(true); setProductsLoadError("");
+    auth.products(workspace.tenantId).then((items) => { if (current) setProducts(items); }).catch((error: unknown) => {
+      if (!current) return;
+      const code = error instanceof AuthError ? error.code : "";
+      setProductsLoadError(code === "unauthenticated" ? "Your session expired. Sign in again to access this catalog." : code === "not_found" || code === "forbidden" ? "You do not have permission to read this workspace catalog." : "Check your connection and try again.");
+    }).finally(() => { if (current) setProductsLoading(false); });
+    return () => { current = false; };
+  }, [workspace.tenantId, productsReload]);
+  useEffect(() => {
+    if (page !== "Opening stock" || productsLoading) return;
+    let current = true;
+    if (productsLoadError) { setOpeningStockLoading(false); setOpeningStockLoadError("Load the product catalog before opening stock."); return; }
+    setOpeningStockLoading(true); setOpeningStockLoadError(""); setOpeningStockLoadedWarehouse("");
+    auth.openingStock(workspace.tenantId, currentWarehouse.id).then((snapshot) => { if (current) { setOpeningStockSnapshot(snapshot); setOpeningStockLoadedWarehouse(currentWarehouse.id); } }).catch((error: unknown) => {
+      if (!current) return;
+      const code = error instanceof AuthError ? error.code : "";
+      setOpeningStockLoadError(code === "unauthenticated" ? "Your session expired. Sign in again to read stock." : code === "not_found" || code === "forbidden" ? "You do not have permission to read stock at this location, or it is no longer active." : "Check your connection and try again.");
+    }).finally(() => { if (current) setOpeningStockLoading(false); });
+    return () => { current = false; };
+  }, [page, workspace.tenantId, currentWarehouse.id, productsLoading, productsLoadError, openingStockReload]);
+  useEffect(() => {
+    if (page !== "Stock on hand") return;
+    let current = true;
+    setStockLoading(true); setStockError(""); setStockLoadedWarehouse(""); setStockMovements(null); setStockMovementError("");
+    auth.stockOnHand(workspace.tenantId, currentWarehouse.id).then((snapshot) => { if (current) { setStockSnapshot(snapshot); setStockLoadedWarehouse(currentWarehouse.id); } }).catch((error: unknown) => {
+      if (!current) return;
+      const code = error instanceof AuthError ? error.code : "";
+      setStockError(code === "unauthenticated" ? "Your session expired. Sign in again to read stock." : code === "not_found" || code === "forbidden" ? "You do not have permission to read stock at this location, or it is no longer active." : "Check your connection and try again.");
+    }).finally(() => { if (current) setStockLoading(false); });
+    return () => { current = false; };
+  }, [page, workspace.tenantId, currentWarehouse.id, stockReload]);
   function navigate(next: string) {
     if (page === "Opening stock" && next !== page && openingStockDirty && !window.confirm("Leave opening stock? Unsaved changes will be lost.")) return;
     if (next !== page) setOpeningStockDirty(false);
-    setPage(next); setNavOpen(false); if (next === "Products" || next === "Opening stock") setInventoryOpen(true);
+    setPage(next); setNavOpen(false); if (next === "Products" || next === "Opening stock" || next === "Stock on hand") setInventoryOpen(true);
   }
   function selectLocation(branchId: string, warehouseId: string) {
     if (warehouseId === currentWarehouse.id) return;
@@ -39,19 +93,45 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
     setOpeningStockDirty(false);
     setActiveBranchId(branchId); setActiveWarehouseId(warehouseId);
   }
-  function addOpeningStock(productId: string, stock: ProductStock) {
-    setProducts((items) => items.map((product) => product.id === productId ? { ...product, stockByLocation: [...product.stockByLocation, stock] } : product));
+  async function createProduct(input: Parameters<typeof auth.createProduct>[1]) {
+    const product = await auth.createProduct(workspace.tenantId, input);
+    setProducts((items) => [...items.filter((item) => item.id !== product.id), product].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)));
+    return product;
   }
-  function saveOpeningStock(entries: { productId: string; stocks: ProductStock[] }[]) {
-    const byProduct = new Map(entries.map((entry) => [entry.productId, entry]));
+  async function saveOpeningStock(input: OpeningStockRequest) {
+    const result = await auth.postOpeningStock(workspace.tenantId, currentWarehouse.id, input);
     setProducts((items) => items.map((product) => {
-      const entry = byProduct.get(product.id);
-      if (!entry) return product;
-      const otherLocations = product.stockByLocation.filter((stock) => stock.warehouseId !== currentWarehouse.id);
-      return { ...product, stockByLocation: [...otherLocations, ...entry.stocks] };
+      const newStocks = result.stocks.filter((stock) => stock.productId === product.id);
+      return newStocks.length ? { ...product, stockByLocation: [...product.stockByLocation.filter((stock) => stock.warehouseId !== currentWarehouse.id), ...newStocks] } : product;
     }));
+    setOpeningStockSnapshot((current) => current ? {
+      ...current,
+      stocks: [...current.stocks.filter((stock) => !result.stocks.some((saved) => saved.id === stock.id)), ...result.stocks],
+      lockedProductIds: [...new Set([...current.lockedProductIds, ...result.lockedProductIds])],
+      canReadCosts: result.canReadCosts,
+    } : result);
+    return result;
+  }
+  async function loadStockMovements(cursor?: string) {
+    const warehouseId = currentWarehouse.id;
+    setStockMovementLoading(true); setStockMovementError("");
+    try {
+      const result = await auth.stockMovements(workspace.tenantId, warehouseId, cursor);
+      if (activeWarehouseRef.current === warehouseId) setStockMovements((current) => cursor && current ? { ...result, movements: [...current.movements, ...result.movements] } : result);
+    } catch (error) {
+      if (activeWarehouseRef.current !== warehouseId) return;
+      const code = error instanceof AuthError ? error.code : "";
+      setStockMovementError(code === "unauthenticated" ? "Your session expired. Sign in again to read movement history." : code === "not_found" || code === "forbidden" ? "You do not have permission to read movements at this location." : "Check your connection and try again.");
+    } finally { if (activeWarehouseRef.current === warehouseId) setStockMovementLoading(false); }
+  }
+  async function saveStockAdjustment(input: StockAdjustmentRequest) {
+    const result = await auth.postStockAdjustment(workspace.tenantId, currentWarehouse.id, input);
+    setProductsReload((version) => version + 1);
+    return result;
   }
   function updateLocations(next: BranchLocation[]) { setBranches(next); }
+
+  const openingStockPage = productsLoading ? <p className="auth-working" role="status">Loading product catalog…</p> : productsLoadError ? <section className="dash-card product-no-results" role="alert"><h2>Product catalog unavailable</h2><p>Load the catalog before recording opening stock.</p><Button variant="ghost" onClick={() => setProductsReload((version) => version + 1)}>Try again</Button></section> : openingStockLoading || openingStockLoadedWarehouse !== currentWarehouse.id ? <p className="auth-working" role="status">Loading stock for {currentWarehouse.name}…</p> : openingStockLoadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load stock</h2><p>{openingStockLoadError}</p><Button variant="ghost" onClick={() => setOpeningStockReload((version) => version + 1)}>Try again</Button></section> : openingStockSnapshot ? <OpeningStock key={currentWarehouse.id} products={products} snapshot={openingStockSnapshot} warehouseId={currentWarehouse.id} branchName={currentBranch.name} warehouseName={currentWarehouse.name} onSave={saveOpeningStock} onAddProducts={() => navigate("Products")} onReload={() => setOpeningStockReload((version) => version + 1)} onDirtyChange={setOpeningStockDirty} /> : null;
 
   return <main className="dashboard-frame">
     <a className="dash-skip" href="#dashboard-content">Skip to content</a>
@@ -60,9 +140,9 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
         <div className="dash-sidebar-head"><div className="dash-brand"><span className="dash-mark"><Package size={19} /></span><span className="dash-brand-name">stockroom<span className="dash-brand-dot">.</span></span></div><button className="dash-sidebar-toggle" type="button" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-controls="workspace-navigation" aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed(!sidebarCollapsed)}>{sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}</button></div>
         <p className="nav-caption">WORKSPACE</p>
         <nav aria-label="Main navigation">{navigation.slice(0, 1).map(({ name, icon: Icon }) => <button key={name} title={sidebarCollapsed ? name : undefined} aria-label={sidebarCollapsed ? name : undefined} type="button" onClick={() => navigate(name)} aria-current={page === name ? "page" : undefined}><Icon size={18} strokeWidth={1.7} /><span>{name}</span>{page === name && <span className="nav-active-dot" />}</button>)}
-          <div className="inventory-nav-group"><button className={`inventory-trigger ${page === "Products" || page === "Opening stock" ? "is-active" : ""}`} type="button" title={sidebarCollapsed ? "Inventory" : undefined} aria-label={sidebarCollapsed ? "Inventory" : undefined} aria-expanded={inventoryOpen} aria-controls="inventory-submenu" onClick={() => { if (sidebarCollapsed) { setSidebarCollapsed(false); setInventoryOpen(true); } else setInventoryOpen((open) => !open); }}><Package size={18} strokeWidth={1.7} /><span>Inventory</span>{(page === "Products" || page === "Opening stock") && <span className="nav-active-dot" />}<ChevronDown className={`inventory-chevron ${inventoryOpen ? "is-open" : ""}`} size={14} /></button>{inventoryOpen && <div className="inventory-submenu" id="inventory-submenu"><button type="button" onClick={() => navigate("Products")} aria-current={page === "Products" ? "page" : undefined}>Products{page === "Products" && <span className="nav-active-dot" />}</button><button type="button" onClick={() => navigate("Opening stock")} aria-current={page === "Opening stock" ? "page" : undefined}>Fill opening stock{page === "Opening stock" && <span className="nav-active-dot" />}</button></div>}</div>
+          <div className="inventory-nav-group"><button className={`inventory-trigger ${page === "Products" || page === "Opening stock" || page === "Stock on hand" ? "is-active" : ""}`} type="button" title={sidebarCollapsed ? "Inventory" : undefined} aria-label={sidebarCollapsed ? "Inventory" : undefined} aria-expanded={inventoryOpen} aria-controls="inventory-submenu" onClick={() => { if (sidebarCollapsed) { setSidebarCollapsed(false); setInventoryOpen(true); } else setInventoryOpen((open) => !open); }}><Package size={18} strokeWidth={1.7} /><span>Inventory</span>{(page === "Products" || page === "Opening stock" || page === "Stock on hand") && <span className="nav-active-dot" />}<ChevronDown className={`inventory-chevron ${inventoryOpen ? "is-open" : ""}`} size={14} /></button>{inventoryOpen && <div className="inventory-submenu" id="inventory-submenu"><button type="button" onClick={() => navigate("Products")} aria-current={page === "Products" ? "page" : undefined}>Products{page === "Products" && <span className="nav-active-dot" />}</button><button type="button" onClick={() => navigate("Opening stock")} aria-current={page === "Opening stock" ? "page" : undefined}>Fill opening stock{page === "Opening stock" && <span className="nav-active-dot" />}</button><button type="button" onClick={() => navigate("Stock on hand")} aria-current={page === "Stock on hand" ? "page" : undefined}>Stock on hand{page === "Stock on hand" && <span className="nav-active-dot" />}</button></div>}</div>
           {navigation.slice(1).map(({ name, icon: Icon }) => <button key={name} title={sidebarCollapsed ? name : undefined} aria-label={sidebarCollapsed ? name : undefined} type="button" onClick={() => navigate(name)} aria-current={page === name ? "page" : undefined}><Icon size={18} strokeWidth={1.7} /><span>{name}</span>{page === name && <span className="nav-active-dot" />}</button>)}</nav>
-        <div className="sidebar-bottom"><button type="button" title={sidebarCollapsed ? "Getting started" : undefined} onClick={() => setHelpOpen((open) => !open)} aria-expanded={helpOpen}><CircleHelp size={17} /><span>Getting started</span></button>{helpOpen && <p>Add your products, then record opening quantities for each warehouse. Your overview will fill in as you work.</p>}<span className="prototype-label">Design preview · data not saved</span></div>
+        <div className="sidebar-bottom"><button type="button" title={sidebarCollapsed ? "Getting started" : undefined} onClick={() => setHelpOpen((open) => !open)} aria-expanded={helpOpen}><CircleHelp size={17} /><span>Getting started</span></button>{helpOpen && <p>Add your products, then record opening quantities for each warehouse. Your overview will fill in as you work.</p>}<span className="prototype-label">Location changes are preview-only</span></div>
       </aside>
       <div className="dash-workspace-main">
         <header className="dash-topbar">
@@ -82,7 +162,7 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
               <section className="dash-card activity-card"><div className="card-heading"><h2>Recent activity</h2><span className="quiet-pill">This workspace</span></div><div className="activity-empty"><span className="empty-illustration"><Package size={27} strokeWidth={1.2} /></span><h3>A fresh start.</h3><p>Receipts, dispatches, and stock changes will appear here as your team works.</p></div></section>
             </div>
             <div className="dash-location-note"><span className="location-note-icon"><Building2 size={19} /></span><div><strong>Room to grow</strong><p>Add branches and warehouses whenever your business needs them.</p></div><button onClick={() => navigate("Locations")}>Manage locations<ArrowRight size={14} /></button></div>
-          </> : page === "Products" ? <ProductCatalog products={products} onAdd={(product) => setProducts((items) => [...items, product])} onAddStock={addOpeningStock} warehouseId={currentWarehouse.id} branchName={currentBranch.name} warehouseName={currentWarehouse.name} locationLabels={locationLabels} /> : page === "Opening stock" ? <OpeningStock key={currentWarehouse.id} products={products} warehouseId={currentWarehouse.id} branchName={currentBranch.name} warehouseName={currentWarehouse.name} onSave={saveOpeningStock} onAddProducts={() => navigate("Products")} onDirtyChange={setOpeningStockDirty} /> : page === "Locations" ? <Locations branches={branches} products={products} currentWarehouseId={currentWarehouse.id} onChange={updateLocations} onSelectLocation={selectLocation} onBack={() => navigate("Settings")} /> : page === "Settings" ? <><div className="dash-page-heading"><div><p className="dash-eyebrow">WORKSPACE</p><h1>Settings</h1><p>Manage your business locations and workspace preferences.</p></div></div><section className="dash-card location-settings-card"><div><span className="location-icon"><Building2 size={18} /></span><div><h2>Branches &amp; warehouses</h2><p>Add branches and the warehouses where you keep stock.</p></div></div><Button onClick={() => navigate("Locations")}>Manage locations<ArrowRight size={15} /></Button></section></> : <><div className="dash-page-heading"><div><p className="dash-eyebrow">YOUR WORKSPACE</p><h1>{page}</h1><p>{workspace.businessName} · {currentBranch.name}</p></div></div><section className="dash-card section-preview"><Package size={32} strokeWidth={1.3} /><h2>{page} is coming next</h2><p>This section is part of the planned workspace. Its tools are not connected yet.</p><Button variant="ghost" onClick={() => navigate("Overview")}>Back to overview<ArrowRight size={15} /></Button></section></>}
+          </> : page === "Products" ? <ProductCatalog products={products} onAdd={createProduct} loading={productsLoading} loadError={productsLoadError} onReload={() => setProductsReload((version) => version + 1)} warehouseId={currentWarehouse.id} branchName={currentBranch.name} warehouseName={currentWarehouse.name} locationLabels={locationLabels} /> : page === "Opening stock" ? openingStockPage : page === "Stock on hand" ? stockLoading || stockLoadedWarehouse !== currentWarehouse.id ? <p className="auth-working" role="status">Loading stock for {currentWarehouse.name}…</p> : stockError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load stock</h2><p>{stockError}</p><Button variant="ghost" onClick={() => setStockReload((version) => version + 1)}>Try again</Button></section> : stockSnapshot ? <StockOnHand key={currentWarehouse.id} snapshot={stockSnapshot} movements={stockMovements} movementLoading={stockMovementLoading} movementError={stockMovementError} branchName={currentBranch.name} warehouseName={currentWarehouse.name} onReload={() => setStockReload((version) => version + 1)} onLoadMovements={loadStockMovements} onAdjust={saveStockAdjustment} /> : null : page === "Locations" ? <Locations branches={branches} products={products} currentWarehouseId={currentWarehouse.id} onChange={updateLocations} onSelectLocation={selectLocation} onBack={() => navigate("Settings")} /> : page === "Settings" ? <><div className="dash-page-heading"><div><p className="dash-eyebrow">WORKSPACE</p><h1>Settings</h1><p>Manage your business locations and workspace preferences.</p></div></div><section className="dash-card location-settings-card"><div><span className="location-icon"><Building2 size={18} /></span><div><h2>Branches &amp; warehouses</h2><p>Add branches and the warehouses where you keep stock.</p></div></div><Button onClick={() => navigate("Locations")}>Manage locations<ArrowRight size={15} /></Button></section></> : <><div className="dash-page-heading"><div><p className="dash-eyebrow">YOUR WORKSPACE</p><h1>{page}</h1><p>{workspace.businessName} · {currentBranch.name}</p></div></div><section className="dash-card section-preview"><Package size={32} strokeWidth={1.3} /><h2>{page} is coming next</h2><p>This section is part of the planned workspace. Its tools are not connected yet.</p><Button variant="ghost" onClick={() => navigate("Overview")}>Back to overview<ArrowRight size={15} /></Button></section></>}
           <footer className="dash-footer">Stockroom<span>Keep every location in view.</span></footer>
         </section>
       </div>

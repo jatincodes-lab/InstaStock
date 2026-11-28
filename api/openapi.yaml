@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Stockroom Authentication API
   version: 1.0.0
-  description: Invitation-only authentication, sessions, password recovery, and tenant invitations.
+  description: Self-service workspace signup without email verification, sessions, password recovery, and tenant invitations.
 servers:
   - url: /
 security: []
@@ -37,11 +37,38 @@ paths:
               properties:
                 email: { type: string, format: email, maxLength: 254 }
                 password: { type: string, maxLength: 1024 }
+                rememberMe: { type: boolean, default: true, description: When false, session cookies expire when the browser session ends. }
       responses:
         '200': { description: Signed in; session cookie set. }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/InvalidCredentials' }
         '403': { $ref: '#/components/responses/CsrfError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/signup:
+    post:
+      summary: Create an account and workspace and sign in immediately
+      description: Requires CSRF and the exact configured Origin. Creates the user, tenant, first branch, first warehouse, owner membership, and session in one transaction. Signup does not send email.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password, companyName, branchName, warehouseName]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                password: { type: string, minLength: 15, maxLength: 128 }
+                companyName: { type: string, minLength: 1, maxLength: 150 }
+                branchName: { type: string, minLength: 1, maxLength: 150 }
+                warehouseName: { type: string, minLength: 1, maxLength: 150 }
+      responses:
+        '201': { description: Account and workspace created; session cookie set. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '409': { description: An account already uses this email address. }
         '429': { $ref: '#/components/responses/RateLimited' }
   /api/v1/auth/session:
     get:
@@ -50,6 +77,218 @@ paths:
       responses:
         '200': { description: Current user and active memberships. }
         '401': { description: Session is absent, expired, or revoked. }
+  /api/v1/tenants/{tenantId}/workspace:
+    get:
+      summary: Load the signed-in user's tenant and permitted locations
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Tenant name, authorized branches and warehouses, and initial active location. }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Tenant or location permission is unavailable. }
+        '409': { description: No active branch and warehouse are available to this membership. }
+  /api/v1/tenants/{tenantId}/products:
+    get:
+      summary: List active products for the authorized tenant
+      description: Requires catalog.read. Scoped stockByLocation totals are included only when stock.read is granted.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+      responses:
+        '200':
+          description: Active products sorted by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [products]
+                properties:
+                  products:
+                    type: array
+                    items: { $ref: '#/components/schemas/Product' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Tenant or catalog permission not found. }
+    post:
+      summary: Create a product in the authorized tenant
+      description: Requires catalog.manage and same-origin CSRF. Repeating the same SKU and product details returns the existing product after an uncertain response.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sku, name, unit, trackBatches]
+              properties:
+                sku: { type: string, pattern: '^SKU-[A-F0-9]{16}$' }
+                name: { type: string, minLength: 1, maxLength: 150 }
+                unit: { type: string, enum: [Piece, Box, Kg, Gram, Litre, Meter] }
+                trackBatches: { type: boolean }
+                taxTreatment: { type: string, enum: [taxable, exempt, nil-rated, non-gst] }
+                hsnCode: { type: string, pattern: '^\d{2,8}$' }
+                gstRate: { type: number, minimum: 0, maximum: 100, multipleOf: 0.01 }
+                cess: { type: number, minimum: 0, maximum: 100, multipleOf: 0.01 }
+      responses:
+        '201': { description: Product created, or the matching product returned for an identical retry. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Tenant or catalog permission not found. }
+        '409': { description: SKU already belongs to a different product. }
+  /api/v1/tenants/{tenantId}/warehouses/{warehouseId}/stock:
+    get:
+      summary: Read stock on hand for an authorized warehouse
+      description: Requires stock.read. Cost values are omitted unless reports.cost.read is granted. Only active products and batches are returned; products without stock remain available with zero quantity.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/WarehouseId'
+      responses:
+        '200':
+          description: Location-scoped stock rows and permissions.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockOnHandSnapshot' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Tenant, permission, or warehouse scope not found. }
+  /api/v1/tenants/{tenantId}/warehouses/{warehouseId}/stock-movements:
+    get:
+      summary: Read paginated stock movement history
+      description: Requires stock.read. Uses a descending opaque cursor and omits unit costs without reports.cost.read.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/WarehouseId'
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        '200':
+          description: Movement page and optional next cursor.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StockMovementPage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Tenant, permission, or warehouse scope not found. }
+  /api/v1/tenants/{tenantId}/warehouses/{warehouseId}/stock-adjustments:
+    post:
+      summary: Post a reasoned stock adjustment
+      description: Requires adjustments.post and same-origin CSRF. Adjustment quantities are signed deltas. Document, movements, balances, valuation when known, and audit event commit atomically. Retries with the same key and payload return the original document.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/WarehouseId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [idempotencyKey, reason, entries]
+              properties:
+                idempotencyKey: { type: string, format: uuid }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+                entries:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [productId, quantityDelta]
+                    properties:
+                      productId: { type: string, format: uuid }
+                      batchId: { type: string, format: uuid }
+                      quantityDelta: { type: string, pattern: '^-?\d+(\.\d{1,3})?$' }
+      responses:
+        '201': { description: Adjustment document posted. content: { application/json: { schema: { $ref: '#/components/schemas/StockAdjustmentResult' } } } }
+        '200': { description: Matching idempotent retry. content: { application/json: { schema: { $ref: '#/components/schemas/StockAdjustmentResult' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Tenant, permission, product, or warehouse scope not found. }
+        '409': { description: Insufficient stock, stale stock, or idempotency conflict. }
+  /api/v1/tenants/{tenantId}/warehouses/{warehouseId}/opening-stock:
+    get:
+      summary: Load opening stock for an authorized warehouse
+      description: Requires stock.read and an active warehouse in the caller's location scope. Unit costs are omitted unless reports.cost.read is granted.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/WarehouseId'
+      responses:
+        '200':
+          description: Posted opening rows, products already stocked, and cost visibility.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpeningStockSnapshot' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Tenant, permission, or warehouse scope not found. }
+    post:
+      summary: Post opening quantities to a warehouse
+      description: Requires adjustments.post, same-origin CSRF, and an active warehouse in scope. Document, batches, movements, balances, valuation, and audit event commit in one transaction. A matching idempotency key and payload returns the original document.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/WarehouseId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [idempotencyKey, entries]
+              properties:
+                idempotencyKey: { type: string, format: uuid }
+                entries:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [productId, stocks]
+                    properties:
+                      productId: { type: string, format: uuid }
+                      stocks:
+                        type: array
+                        minItems: 1
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required: [quantity]
+                          properties:
+                            quantity: { type: string, pattern: '^\d+(\.\d{1,3})?$' }
+                            unitCost: { type: string, pattern: '^\d+(\.\d{1,4})?$' }
+                            mrp: { type: string, pattern: '^\d+(\.\d{1,4})?$' }
+                            batchNumber: { type: string, minLength: 1, maxLength: 80 }
+                            manufacturedAt: { type: string, format: date }
+                            expiresAt: { type: string, format: date }
+      responses:
+        '200': { description: The matching opening-stock document was already posted. }
+        '201': { description: Opening-stock document and all ledger rows committed. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Tenant, permission, or warehouse scope not found. }
+        '409': { description: Product already has stock, batch metadata differs, or idempotency key was reused with different data. }
+        '413': { description: Request exceeds 256 KiB. }
   /api/v1/auth/logout:
     post:
       summary: Revoke the current session
@@ -211,6 +450,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    WarehouseId:
+      name: warehouseId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     InvitationId:
       name: invitationId
       in: path
@@ -250,6 +494,102 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    StockOnHandSnapshot:
+      type: object
+      required: [rows, canReadCosts, canAdjust]
+      properties:
+        rows:
+          type: array
+          items: { $ref: '#/components/schemas/StockOnHandRow' }
+        canReadCosts: { type: boolean }
+        canAdjust: { type: boolean }
+    StockOnHandRow:
+      type: object
+      required: [productId, sku, name, unit, trackBatches, productActive, quantity]
+      properties:
+        productId: { type: string, format: uuid }
+        sku: { type: string }
+        name: { type: string }
+        unit: { type: string }
+        trackBatches: { type: boolean }
+        productActive: { type: boolean }
+        quantity: { type: number, minimum: 0 }
+        batchId: { type: string, format: uuid }
+        batchNumber: { type: string }
+        batchActive: { type: boolean }
+        manufacturedAt: { type: string, format: date }
+        expiresAt: { type: string, format: date }
+        mrp: { type: number, minimum: 0 }
+        unitCost: { type: number, minimum: 0 }
+    StockMovementPage:
+      type: object
+      required: [movements, nextCursor, canReadCosts]
+      properties:
+        movements:
+          type: array
+          items:
+            type: object
+            required: [id, productId, sku, name, unit, quantityDelta, businessDate, postedAt, documentNumber, documentType]
+            properties:
+              id: { type: string, format: uuid }
+              productId: { type: string, format: uuid }
+              sku: { type: string }
+              name: { type: string }
+              unit: { type: string }
+              batchId: { type: string, format: uuid }
+              batchNumber: { type: string }
+              quantityDelta: { type: number, not: { const: 0 } }
+              businessDate: { type: string, format: date }
+              postedAt: { type: string, format: date-time }
+              documentNumber: { type: string }
+              documentType: { type: string }
+              reason: { type: string }
+              unitCost: { type: number, minimum: 0 }
+        nextCursor: { type: [string, 'null'] }
+        canReadCosts: { type: boolean }
+    StockAdjustmentResult:
+      type: object
+      required: [replay, documentId, documentNumber, reason]
+      properties:
+        replay: { type: boolean }
+        documentId: { type: string, format: uuid }
+        documentNumber: { type: string }
+        reason: { type: string }
+    OpeningStockSnapshot:
+      type: object
+      required: [stocks, lockedProductIds, canReadCosts]
+      properties:
+        stocks:
+          type: array
+          items:
+            type: object
+            required: [id, productId, warehouseId, quantity]
+            properties:
+              id: { type: string, format: uuid }
+              productId: { type: string, format: uuid }
+              warehouseId: { type: string, format: uuid }
+              quantity: { type: number, exclusiveMinimum: 0 }
+              unitCost: { type: number, minimum: 0 }
+              mrp: { type: number, minimum: 0 }
+              batchNumber: { type: string }
+              manufacturedAt: { type: string, format: date }
+              expiresAt: { type: string, format: date }
+        lockedProductIds: { type: array, items: { type: string, format: uuid } }
+        canReadCosts: { type: boolean }
+    Product:
+      type: object
+      required: [id, sku, name, unit, trackBatches, stockByLocation]
+      properties:
+        id: { type: string, format: uuid }
+        sku: { type: string }
+        name: { type: string }
+        unit: { type: string }
+        taxTreatment: { type: string, enum: [taxable, exempt, nil-rated, non-gst] }
+        hsnCode: { type: string }
+        gstRate: { type: number }
+        cess: { type: number }
+        trackBatches: { type: boolean }
+        stockByLocation: { type: array, items: {} }
     Error:
       type: object
       required: [error]

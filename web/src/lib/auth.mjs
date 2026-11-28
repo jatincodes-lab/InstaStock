@@ -1,0 +1,223 @@
+const API = "/api/v1/auth";
+const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export class AuthError extends Error {
+  constructor(status, code, retryAfter, fields = {}) {
+    super(code);
+    this.name = "AuthError";
+    this.status = status;
+    this.code = code;
+    this.retryAfter = retryAfter;
+    this.fields = fields;
+  }
+}
+
+function browserCsrfCookie() {
+  const cookies = document.cookie.split(";");
+  for (const cookie of cookies) {
+    const [name, ...parts] = cookie.trim().split("=");
+    if (name === "stockroom_csrf" || name === "__Host-stockroom_csrf") return parts.join("=");
+  }
+  return "";
+}
+
+function isSession(value) {
+  return value && typeof value === "object" &&
+    value.user && typeof value.user.id === "string" && typeof value.user.email === "string" &&
+    Array.isArray(value.memberships) && value.memberships.every((membership) =>
+      typeof membership.tenantId === "string" && typeof membership.name === "string" && typeof membership.role === "string" &&
+      typeof membership.tenantWide === "boolean" && Array.isArray(membership.branches) && Array.isArray(membership.warehouses));
+}
+
+function isWorkspace(value) {
+  const branch = value && Array.isArray(value.branches) && value.branches.find((item) => item.id === value.activeBranchId && item.active);
+  return value && typeof value === "object" && typeof value.businessName === "string" &&
+    typeof value.activeBranchId === "string" && typeof value.activeWarehouseId === "string" &&
+    Array.isArray(value.branches) && value.branches.every((item) => typeof item.id === "string" && typeof item.name === "string" && typeof item.active === "boolean" && Array.isArray(item.warehouses) && item.warehouses.every((warehouse) => typeof warehouse.id === "string" && typeof warehouse.name === "string" && typeof warehouse.active === "boolean")) &&
+    branch?.warehouses.some((warehouse) => warehouse.id === value.activeWarehouseId && warehouse.active);
+}
+
+function isProduct(value) {
+  return value && typeof value.id === "string" && typeof value.sku === "string" && typeof value.name === "string" &&
+    ["Piece", "Box", "Kg", "Gram", "Litre", "Meter"].includes(value.unit) && typeof value.trackBatches === "boolean" &&
+    Array.isArray(value.stockByLocation) && value.stockByLocation.every((stock) => stock && typeof stock.id === "string" &&
+      typeof stock.productId === "string" && typeof stock.warehouseId === "string" && typeof stock.quantity === "number" && Number.isFinite(stock.quantity)) &&
+    (value.taxTreatment === undefined || ["taxable", "exempt", "nil-rated", "non-gst"].includes(value.taxTreatment)) &&
+    (value.hsnCode === undefined || typeof value.hsnCode === "string") &&
+    (value.gstRate === undefined || (typeof value.gstRate === "number" && Number.isFinite(value.gstRate))) &&
+    (value.cess === undefined || (typeof value.cess === "number" && Number.isFinite(value.cess)));
+}
+
+function isStock(value) {
+  return value && typeof value.id === "string" && typeof value.productId === "string" && typeof value.warehouseId === "string" &&
+    typeof value.quantity === "number" && Number.isFinite(value.quantity) && value.quantity > 0 &&
+    (value.unitCost === undefined || (typeof value.unitCost === "number" && Number.isFinite(value.unitCost))) &&
+    (value.mrp === undefined || (typeof value.mrp === "number" && Number.isFinite(value.mrp))) &&
+    ["batchNumber", "manufacturedAt", "expiresAt"].every((key) => value[key] === undefined || typeof value[key] === "string");
+}
+
+function isOnHandRow(value) {
+  return value && UUID.test(value.productId) && typeof value.sku === "string" && typeof value.name === "string" &&
+    typeof value.unit === "string" && typeof value.trackBatches === "boolean" && typeof value.productActive === "boolean" && typeof value.quantity === "number" &&
+    Number.isFinite(value.quantity) && value.quantity >= 0 && (value.batchId === undefined || UUID.test(value.batchId)) &&
+    (value.batchNumber === undefined || typeof value.batchNumber === "string") && (value.batchActive === undefined || typeof value.batchActive === "boolean") &&
+    (value.mrp === undefined || (typeof value.mrp === "number" && Number.isFinite(value.mrp))) &&
+    (value.expiresAt === undefined || typeof value.expiresAt === "string") &&
+    (value.unitCost === undefined || (typeof value.unitCost === "number" && Number.isFinite(value.unitCost)));
+}
+
+function isMovement(value) {
+  return value && UUID.test(value.id) && UUID.test(value.productId) && typeof value.sku === "string" &&
+    typeof value.name === "string" && typeof value.unit === "string" && typeof value.quantityDelta === "number" &&
+    Number.isFinite(value.quantityDelta) && value.quantityDelta !== 0 && typeof value.businessDate === "string" &&
+    /^\d{4}-\d\d-\d\d$/.test(value.businessDate) && typeof value.postedAt === "string" && Number.isFinite(Date.parse(value.postedAt)) &&
+    typeof value.documentNumber === "string" && typeof value.documentType === "string" &&
+    (value.reason === undefined || typeof value.reason === "string") &&
+    (value.batchNumber === undefined || typeof value.batchNumber === "string") &&
+    (value.unitCost === undefined || (typeof value.unitCost === "number" && Number.isFinite(value.unitCost) && value.unitCost >= 0));
+}
+
+export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCookie } = {}) {
+  async function request(path, { method = "GET", body, csrfToken, root = API } = {}) {
+    let response;
+    try {
+      response = await fetchImpl(`${root}${path}`, {
+        method,
+        credentials: "same-origin",
+        headers: {
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+          ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    } catch {
+      throw new AuthError(0, "network_error");
+    }
+
+    if (response.status === 204) return null;
+    let data;
+    try { data = await response.json(); } catch { data = null; }
+    if (!response.ok) {
+      const fields = data?.fields && typeof data.fields === "object" && !Array.isArray(data.fields)
+        ? Object.fromEntries(Object.entries(data.fields).filter(([, value]) => typeof value === "string"))
+        : {};
+      throw new AuthError(response.status, typeof data?.error === "string" ? data.error : "service_unavailable", response.headers.get("Retry-After"), fields);
+    }
+    return data;
+  }
+
+  async function csrfToken() {
+    const result = await request("/csrf");
+    if (typeof result?.csrfToken !== "string" || !TOKEN.test(result.csrfToken)) throw new AuthError(0, "invalid_response");
+    return result.csrfToken;
+  }
+
+  return {
+    async session() {
+      try {
+        const result = await request("/session");
+        if (!isSession(result)) throw new AuthError(0, "invalid_response");
+        return result;
+      } catch (error) {
+        if (error instanceof AuthError && error.status === 401) return null;
+        throw error;
+      }
+    },
+
+    async login(email, password, rememberMe) {
+      const result = await request("/login", { method: "POST", body: { email, password, ...(rememberMe === undefined ? {} : { rememberMe }) }, csrfToken: await csrfToken() });
+      const token = readCsrf();
+      if (!token || !TOKEN.test(token)) throw new AuthError(0, "invalid_response");
+      if (!isSession(result)) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async signup({ email, password, companyName, branchName, warehouseName }) {
+      const result = await request("/signup", {
+        method: "POST",
+        body: { email, password, companyName, branchName, warehouseName },
+        csrfToken: await csrfToken(),
+      });
+      const token = readCsrf();
+      if (!token || !TOKEN.test(token)) throw new AuthError(0, "invalid_response");
+      if (!isSession(result)) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async workspace(tenantId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/workspace`, { root: "/api/v1" });
+      if (!isWorkspace(result)) throw new AuthError(0, "invalid_response");
+      return { ...result, tenantId };
+    },
+
+    async products(tenantId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/products`, { root: "/api/v1" });
+      if (!Array.isArray(result?.products) || !result.products.every(isProduct)) throw new AuthError(0, "invalid_response");
+      return result.products;
+    },
+
+    async createProduct(tenantId, product) {
+      const csrf = await csrfToken();
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/products`, { root: "/api/v1", method: "POST", body: product, csrfToken: csrf });
+      if (!isProduct(result?.product)) throw new AuthError(0, "invalid_response");
+      return result.product;
+    },
+
+    async openingStock(tenantId, warehouseId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/warehouses/${encodeURIComponent(warehouseId)}/opening-stock`, { root: "/api/v1" });
+      if (!Array.isArray(result?.stocks) || !result.stocks.every((stock) => isStock(stock) && stock.warehouseId === warehouseId && (result.canReadCosts || stock.unitCost === undefined)) ||
+        new Set(result.stocks.map((stock) => stock.id)).size !== result.stocks.length || !Array.isArray(result.lockedProductIds) ||
+        !result.lockedProductIds.every((id) => UUID.test(id)) || typeof result.canReadCosts !== "boolean") throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async postOpeningStock(tenantId, warehouseId, openingStock) {
+      const csrf = await csrfToken();
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/warehouses/${encodeURIComponent(warehouseId)}/opening-stock`, { root: "/api/v1", method: "POST", body: openingStock, csrfToken: csrf });
+      const expected = openingStock.entries.flatMap((entry) => entry.stocks.map(() => entry.productId.toLowerCase()));
+      if (typeof result?.documentId !== "string" || !UUID.test(result.documentId) || typeof result.documentNumber !== "string" ||
+        !Array.isArray(result.stocks) || result.stocks.length !== expected.length || !result.stocks.every((stock, index) => isStock(stock) &&
+          stock.warehouseId === warehouseId && stock.productId.toLowerCase() === expected[index] && (result.canReadCosts || stock.unitCost === undefined)) ||
+        new Set(result.stocks.map((stock) => stock.id)).size !== result.stocks.length || !Array.isArray(result.lockedProductIds) ||
+        !result.lockedProductIds.every((id) => UUID.test(id)) || typeof result.canReadCosts !== "boolean") throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async stockOnHand(tenantId, warehouseId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/warehouses/${encodeURIComponent(warehouseId)}/stock`, { root: "/api/v1" });
+      if (!Array.isArray(result?.rows) || !result.rows.every((row) => isOnHandRow(row) && (result.canReadCosts || row.unitCost === undefined)) || typeof result.canReadCosts !== "boolean" || typeof result.canAdjust !== "boolean") throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async stockMovements(tenantId, warehouseId, cursor) {
+      const query = new URLSearchParams({ limit: "50", ...(cursor ? { cursor } : {}) });
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/warehouses/${encodeURIComponent(warehouseId)}/stock-movements?${query}`, { root: "/api/v1" });
+      if (!Array.isArray(result?.movements) || !result.movements.every((movement) => isMovement(movement) && (result.canReadCosts || movement.unitCost === undefined)) ||
+        (result.nextCursor !== null && typeof result.nextCursor !== "string") || typeof result.canReadCosts !== "boolean") throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async postStockAdjustment(tenantId, warehouseId, input) {
+      const csrf = await csrfToken();
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/warehouses/${encodeURIComponent(warehouseId)}/stock-adjustments`, { root: "/api/v1", method: "POST", body: input, csrfToken: csrf });
+      if (typeof result?.documentId !== "string" || !UUID.test(result.documentId) || typeof result.documentNumber !== "string" || typeof result.reason !== "string") throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async logout() {
+      const token = readCsrf();
+      if (!token || !TOKEN.test(token)) throw new AuthError(0, "csrf_unavailable");
+      await request("/logout", { method: "POST", csrfToken: token });
+    },
+
+    async requestPasswordReset(email) {
+      await request("/password-resets", { method: "POST", body: { email }, csrfToken: await csrfToken() });
+    },
+
+    async confirmPasswordReset(token, newPassword) {
+      if (!TOKEN.test(token)) throw new AuthError(400, "invalid_or_expired_token");
+      await request("/password-resets/confirm", { method: "POST", body: { token, newPassword }, csrfToken: await csrfToken() });
+    },
+  };
+}

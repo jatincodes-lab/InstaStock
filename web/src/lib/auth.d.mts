@@ -1,0 +1,54 @@
+import type { Workspace } from "../Workspace";
+import type { Product } from "../ProductCatalog";
+import type { OpeningStockRequest, OpeningStockSnapshot } from "../OpeningStock";
+import type { StockAdjustmentRequest, StockMovementPage, StockOnHandSnapshot } from "../StockOnHand";
+
+export type Membership = {
+  tenantId: string;
+  name: string;
+  role: string;
+  tenantWide: boolean;
+  branches: string[];
+  warehouses: string[];
+};
+
+export type Session = {
+  user: { id: string; email: string };
+  memberships: Membership[];
+};
+
+export class AuthError extends Error {
+  status: number;
+  code: string;
+  retryAfter: string | null;
+  fields: Record<string, string>;
+}
+
+export function createAuthClient(options?: {
+  fetchImpl?: typeof fetch;
+  readCsrf?: () => string;
+}): {
+  session(): Promise<Session | null>;
+  login(email: string, password: string, rememberMe?: boolean): Promise<Session>;
+  signup(input: { email: string; password: string; companyName: string; branchName: string; warehouseName: string }): Promise<Session>;
+  workspace(tenantId: string): Promise<Workspace>;
+  products(tenantId: string): Promise<Product[]>;
+  createProduct(tenantId: string, product: {
+    sku: string;
+    name: string;
+    unit: string;
+    trackBatches: boolean;
+    taxTreatment?: "taxable" | "exempt" | "nil-rated" | "non-gst";
+    hsnCode?: string;
+    gstRate?: number;
+    cess?: number;
+  }): Promise<Product>;
+  openingStock(tenantId: string, warehouseId: string): Promise<OpeningStockSnapshot>;
+  postOpeningStock(tenantId: string, warehouseId: string, input: OpeningStockRequest): Promise<OpeningStockSnapshot & { documentId: string; documentNumber: string }>;
+  stockOnHand(tenantId: string, warehouseId: string): Promise<StockOnHandSnapshot>;
+  stockMovements(tenantId: string, warehouseId: string, cursor?: string): Promise<StockMovementPage>;
+  postStockAdjustment(tenantId: string, warehouseId: string, input: StockAdjustmentRequest): Promise<{ documentId: string; documentNumber: string; reason: string }>;
+  logout(): Promise<void>;
+  requestPasswordReset(email: string): Promise<void>;
+  confirmPasswordReset(token: string, newPassword: string): Promise<void>;
+};

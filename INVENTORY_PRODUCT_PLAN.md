@@ -50,7 +50,7 @@ Examples: creating a vendor requires its name; phone, email, address, tax detail
 ## 3. Authentication flow
 
 - Sign-in asks for email and password only. Tenant selection happens after authentication when a user belongs to multiple businesses; never add a tenant field to the sign-in form.
-- Keep invitation-based onboarding initially: invited user follows a time-limited link, sets a password, then signs in. No public self-registration until product access/billing rules are defined.
+- Allow self-service signup: a user provides email, password, business, branch, and warehouse and becomes the initial tenant owner immediately, without email verification. Invitations remain for adding team members. Signup is rate-limited and transactionally creates the initial workspace; it sends no verification email.
 - Provide password recovery by email with a short-lived single-use token. Do not reveal whether an email exists. Use generic sign-in errors, rate limits, secure password hashing, secure HTTP-only session cookies, and server-side session revocation.
 - Successful sign-in opens the user's last authorized tenant and location when still permitted; otherwise show a tenant selector or the first authorized context. Never restore stale tenant data across sign-out or tenant switch.
 - Include loading, invalid credentials, network failure, disabled membership, expired recovery link, and expired session states. Preserve the email field after safe failures; never persist the password.

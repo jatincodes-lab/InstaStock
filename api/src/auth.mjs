@@ -49,16 +49,16 @@ function clearCookies(config, secure) {
   return names.map((name, index) => cookie(name, "", { secure, httpOnly: index === 0, sameSite: index === 1 ? "Strict" : "Lax", maxAge: 0, clear: true }));
 }
 
-async function readJson(req, allowEmpty = false) {
+async function readJson(req, allowEmpty = false, maxBytes = BODY_LIMIT) {
   const length = req.headers["content-length"];
-  if (length && (!/^\d+$/.test(length) || Number(length) > BODY_LIMIT)) throw new HttpError(413, "request_too_large");
+  if (length && (!/^\d+$/.test(length) || Number(length) > maxBytes)) throw new HttpError(413, "request_too_large");
   const type = (req.headers["content-type"] || "").split(";", 1)[0].trim().toLowerCase();
   if (type !== "application/json") throw new HttpError(415, "content_type_must_be_json");
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > BODY_LIMIT) throw new HttpError(413, "request_too_large");
+    if (size > maxBytes) throw new HttpError(413, "request_too_large");
     chunks.push(chunk);
   }
   if (!size && allowEmpty) return {};
@@ -72,6 +72,56 @@ async function readJson(req, allowEmpty = false) {
 function requireKeys(body, required, optional = []) {
   const allowed = new Set([...required, ...optional]);
   if (required.some((key) => !(key in body)) || Object.keys(body).some((key) => !allowed.has(key))) throw new HttpError(400, "validation_failed");
+}
+
+function productResponse(row) {
+  return {
+    id: row.id, sku: row.sku, name: row.name, unit: row.unit,
+    ...(row.tax_treatment ? { taxTreatment: row.tax_treatment } : {}),
+    ...(row.hsn_code ? { hsnCode: row.hsn_code } : {}),
+    ...(row.gst_rate !== null && row.gst_rate !== undefined ? { gstRate: Number(row.gst_rate) } : {}),
+    ...(row.cess_rate !== null && row.cess_rate !== undefined ? { cess: Number(row.cess_rate) } : {}),
+    trackBatches: row.track_batches, stockByLocation: [],
+  };
+}
+
+function decimalText(value, scale, maxWholeDigits) {
+  if (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value.trim())) return null;
+  let [whole, fraction = ""] = value.trim().split(".");
+  whole = whole.replace(/^0+(?=\d)/, "");
+  if (whole.length > maxWholeDigits || fraction.length > scale) return null;
+  fraction = fraction.replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole;
+}
+
+function scaledDecimal(value, scale) {
+  const [whole, fraction = ""] = value.split(".");
+  return BigInt(`${whole}${fraction.padEnd(scale, "0")}`);
+}
+
+function signedDecimalText(value, scale, maxWholeDigits) {
+  if (typeof value !== "string") return null;
+  const negative = value.startsWith("-");
+  const unsigned = negative ? value.slice(1) : value;
+  const normalized = decimalText(unsigned, scale, maxWholeDigits);
+  return normalized && scaledDecimal(normalized, scale) !== 0n ? `${negative ? "-" : ""}${normalized}` : null;
+}
+
+function validDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function stockResponse(row, warehouseId, canReadCosts) {
+  return {
+    id: row.stock_id, productId: row.product_id, warehouseId, quantity: Number(row.quantity),
+    ...(canReadCosts && row.unit_cost !== null && row.unit_cost !== undefined ? { unitCost: Number(row.unit_cost) } : {}),
+    ...(row.batch_number ? { batchNumber: row.batch_number } : {}),
+    ...(row.manufactured_on ? { manufacturedAt: row.manufactured_on instanceof Date ? row.manufactured_on.toISOString().slice(0, 10) : row.manufactured_on } : {}),
+    ...(row.expires_on ? { expiresAt: row.expires_on instanceof Date ? row.expires_on.toISOString().slice(0, 10) : row.expires_on } : {}),
+    ...(row.mrp !== null && row.mrp !== undefined ? { mrp: Number(row.mrp) } : {}),
+  };
 }
 
 function publicToken(value) {
@@ -213,10 +263,11 @@ export async function createAuthApi(pool, options = {}) {
     );
   }
 
-  function authCookies(token, csrf) {
+  function authCookies(token, csrf, rememberMe = true) {
+    const maxAge = rememberMe ? SESSION_ABSOLUTE_SECONDS : undefined;
     return [
-      cookie(sessionCookie, token, { secure, httpOnly: true, maxAge: SESSION_ABSOLUTE_SECONDS }),
-      cookie(csrfCookie, csrf, { secure, sameSite: "Strict", maxAge: SESSION_ABSOLUTE_SECONDS }),
+      cookie(sessionCookie, token, { secure, httpOnly: true, maxAge }),
+      cookie(csrfCookie, csrf, { secure, sameSite: "Strict", maxAge }),
     ];
   }
 
@@ -236,6 +287,25 @@ export async function createAuthApi(pool, options = {}) {
     );
     if (!permissions.some((item) => item.key === permissionKey)) throw new HttpError(404, "not_found");
     return { ...row, permissions: new Set(permissions.map((item) => item.key)) };
+  }
+
+  async function warehouseAccess(client, tenantId, actor, warehouseId, lock = false) {
+    const { rows: [warehouse] } = await client.query(
+      `SELECT w.id,w.branch_id,w.status,b.status AS branch_status
+         FROM stockroom.warehouses w JOIN stockroom.branches b ON b.tenant_id=w.tenant_id AND b.id=w.branch_id
+        WHERE w.tenant_id=$1 AND w.id=$2 ${lock ? "FOR SHARE OF w,b" : ""}`,
+      [tenantId, warehouseId]
+    );
+    if (!warehouse || warehouse.status !== "active" || warehouse.branch_status !== "active") throw new HttpError(404, "not_found");
+    if (!["tenant_owner", "administrator"].includes(actor.role)) {
+      const { rows: [scope] } = await client.query(
+        `SELECT EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes WHERE membership_id=$1 AND branch_id=$2)
+             OR EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes WHERE membership_id=$1 AND warehouse_id=$3) AS allowed`,
+        [actor.membership_id, warehouse.branch_id, warehouseId]
+      );
+      if (!scope?.allowed) throw new HttpError(404, "not_found");
+    }
+    return warehouse;
   }
 
   const getUserPermissions = (client, session, tenantId) => tenantAccess(client, session, tenantId, "members.manage");
@@ -282,12 +352,58 @@ export async function createAuthApi(pool, options = {}) {
       return true;
     }
 
+    if (method === "POST" && path === `${API}/auth/signup`) {
+      await requireCsrf(req);
+      const body = await readJson(req);
+      requireKeys(body, ["email", "password", "companyName", "branchName", "warehouseName"]);
+      const email = normalizeEmail(body.email);
+      const companyName = typeof body.companyName === "string" ? body.companyName.trim() : "";
+      const branchName = typeof body.branchName === "string" ? body.branchName.trim() : "";
+      const warehouseName = typeof body.warehouseName === "string" ? body.warehouseName.trim() : "";
+      const validName = (value) => value.length > 0 && [...value].length <= 150 && !/[\u0000-\u001f\u007f]/u.test(value);
+      const fields = {};
+      if (!email) fields.email = "Enter a valid email address.";
+      const passwordError = validatePassword(body.password);
+      if (passwordError) fields.password = passwordError;
+      if (!validName(companyName)) fields.companyName = "Enter a name between 1 and 150 characters.";
+      if (!validName(branchName)) fields.branchName = "Enter a name between 1 and 150 characters.";
+      if (!validName(warehouseName)) fields.warehouseName = "Enter a name between 1 and 150 characters.";
+      if (Object.keys(fields).length) throw new HttpError(400, "validation_failed", fields);
+      if (!await rateLimit(req, null, 10, 60 * 60)) throw new HttpError(429, "rate_limited");
+      if (!await rateLimit(req, keyedHash(config.rateSecret, `signup:${email}`), 5, 60 * 60, { includeIp: false })) throw new HttpError(429, "rate_limited");
+      if ((await pool.query("SELECT 1 FROM stockroom.users WHERE email_normalized=$1", [email])).rowCount) throw new HttpError(409, "account_exists");
+      let passwordHash;
+      try { passwordHash = await doHash(body.password); }
+      catch (error) { if (error instanceof BusyError) throw new HttpError(503, "authentication_busy"); throw error; }
+
+      const sessionToken = createToken();
+      const csrfToken = createToken();
+      const created = await transaction(async (client) => {
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [keyedHash(config.rateSecret, `signup-lock:${email}`)]);
+        if ((await client.query("SELECT 1 FROM stockroom.users WHERE email_normalized=$1 FOR UPDATE", [email])).rowCount) throw new HttpError(409, "account_exists");
+        const tenantId = (await client.query("INSERT INTO stockroom.tenants(name,slug) VALUES ($1,$2) RETURNING id", [companyName, `workspace-${randomBytes(16).toString("hex")}`])).rows[0].id;
+        const user = (await client.query("INSERT INTO stockroom.users(email,email_normalized,password_hash) VALUES ($1,$2,$3) RETURNING id,email", [email, email, passwordHash])).rows[0];
+        const branchId = (await client.query("INSERT INTO stockroom.branches(tenant_id,name,status) VALUES ($1,$2,'active') RETURNING id", [tenantId, branchName])).rows[0].id;
+        const warehouseId = (await client.query("INSERT INTO stockroom.warehouses(tenant_id,branch_id,name,status) VALUES ($1,$2,$3,'active') RETURNING id", [tenantId, branchId, warehouseName])).rows[0].id;
+        const { rows: [ownerRole] } = await client.query("SELECT id FROM stockroom.roles WHERE key='tenant_owner'");
+        if (!ownerRole) throw new Error("Tenant owner role is missing");
+        const membershipId = (await client.query("INSERT INTO stockroom.memberships(tenant_id,user_id,role_id,status) VALUES ($1,$2,$3,'active') RETURNING id", [tenantId, user.id, ownerRole.id])).rows[0].id;
+        await client.query("INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary) VALUES ($1,$2,'tenant.signup','membership',$3,$4,$5::jsonb)", [tenantId, user.id, membershipId, req.requestId || null, JSON.stringify({ branchId, warehouseId })]);
+        await client.query("INSERT INTO stockroom.security_events(user_id,action,ip_hash,request_id) VALUES ($1,'signup_succeeded',$2,$3)", [user.id, keyedHash(config.rateSecret, `ip:${clientIp(req, config)}`), req.requestId || null]);
+        await createSession(client, user.id, sessionToken, csrfToken);
+        return { user, memberships: await membershipsFor(client, user.id) };
+      });
+      setCookies(res, authCookies(sessionToken, csrfToken));
+      json(res, 201, created);
+      return true;
+    }
+
     if (method === "POST" && path === `${API}/auth/login`) {
       await requireCsrf(req);
       const body = await readJson(req);
-      requireKeys(body, ["email", "password"]);
+      requireKeys(body, ["email", "password"], ["rememberMe"]);
       const email = normalizeEmail(body.email);
-      if (!email || typeof body.password !== "string" || Buffer.byteLength(body.password) > 1024) throw new HttpError(400, "validation_failed");
+      if (!email || typeof body.password !== "string" || Buffer.byteLength(body.password) > 1024 || (body.rememberMe !== undefined && typeof body.rememberMe !== "boolean")) throw new HttpError(400, "validation_failed");
       if (!await rateLimit(req, null, 60, 15 * 60)) throw new HttpError(429, "rate_limited");
       const allowed = await rateLimit(req, keyedHash(config.rateSecret, `email:${email}`), 10, 15 * 60, { includeIp: false });
       if (!allowed) throw new HttpError(429, "rate_limited");
@@ -315,7 +431,7 @@ export async function createAuthApi(pool, options = {}) {
         await client.query("INSERT INTO stockroom.security_events(user_id,action,ip_hash,request_id) VALUES ($1,'login_succeeded',$2,$3)", [user.id, keyedHash(config.rateSecret, `ip:${clientIp(req, config)}`), req.requestId || null]);
         return result;
       });
-      setCookies(res, authCookies(sessionToken, newCsrf));
+      setCookies(res, authCookies(sessionToken, newCsrf, body.rememberMe !== false));
       json(res, 200, { user: { id: user.id, email: user.email }, memberships });
       return true;
     }
@@ -324,6 +440,647 @@ export async function createAuthApi(pool, options = {}) {
       const session = await currentSession(req);
       if (!session) { setCookies(res, clearCookies(config, secure)); json(res, 401, { error: "unauthenticated" }); return true; }
       json(res, 200, { user: { id: session.user_id, email: session.email }, memberships: await membershipsFor(pool, session.user_id) });
+      return true;
+    }
+
+    const workspaceMatch = new RegExp(`^${API}/tenants/(${UUID})/workspace$`, "i").exec(path);
+    if (method === "GET" && workspaceMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const tenantId = workspaceMatch[1];
+      const workspace = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "locations.read");
+        const tenantWide = ["tenant_owner", "administrator"].includes(actor.role);
+        const { rows: [tenant] } = await client.query("SELECT name FROM stockroom.tenants WHERE id=$1 AND status='active'", [tenantId]);
+        if (!tenant) throw new HttpError(404, "not_found");
+        const [{ rows: branchRows }, { rows: warehouseRows }] = await Promise.all([
+          client.query(
+            `SELECT b.id,b.name,b.code,b.address,b.status
+               FROM stockroom.branches b
+              WHERE b.tenant_id=$1 AND ($2::boolean OR
+                EXISTS (SELECT 1 FROM stockroom.membership_branch_scopes s WHERE s.membership_id=$3 AND s.branch_id=b.id) OR
+                EXISTS (SELECT 1 FROM stockroom.membership_warehouse_scopes s JOIN stockroom.warehouses w ON w.tenant_id=s.tenant_id AND w.id=s.warehouse_id WHERE s.membership_id=$3 AND w.branch_id=b.id))
+              ORDER BY b.name,b.id`, [tenantId, tenantWide, actor.membership_id]
+          ),
+          client.query(
+            `SELECT w.id,w.branch_id,w.name,w.code,w.address,w.status
+               FROM stockroom.warehouses w
+              WHERE w.tenant_id=$1 AND ($2::boolean OR
+                EXISTS (SELECT 1 FROM stockroom.membership_branch_scopes s WHERE s.membership_id=$3 AND s.branch_id=w.branch_id) OR
+                EXISTS (SELECT 1 FROM stockroom.membership_warehouse_scopes s WHERE s.membership_id=$3 AND s.warehouse_id=w.id))
+              ORDER BY w.name,w.id`, [tenantId, tenantWide, actor.membership_id]
+          ),
+        ]);
+        const branches = branchRows.map((branch) => ({
+          id: branch.id, name: branch.name, code: branch.code || undefined, address: branch.address || undefined,
+          active: branch.status === "active",
+          warehouses: warehouseRows.filter((warehouse) => warehouse.branch_id === branch.id).map((warehouse) => ({
+            id: warehouse.id, name: warehouse.name, code: warehouse.code || undefined, address: warehouse.address || undefined,
+            active: warehouse.status === "active",
+          })),
+        }));
+        const firstBranch = branches.find((branch) => branch.active && branch.warehouses.some((warehouse) => warehouse.active));
+        const firstWarehouse = firstBranch?.warehouses.find((warehouse) => warehouse.active);
+        if (!firstBranch || !firstWarehouse) throw new HttpError(409, "workspace_incomplete");
+        return { businessName: tenant.name, branches, activeBranchId: firstBranch.id, activeWarehouseId: firstWarehouse.id };
+      });
+      json(res, 200, workspace);
+      return true;
+    }
+
+    const productsMatch = new RegExp(`^${API}/tenants/(${UUID})/products$`, "i").exec(path);
+    if ((method === "GET" || method === "POST") && productsMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const tenantId = productsMatch[1];
+      if (method === "GET") {
+        const products = await transaction(async (client) => {
+          const actor = await tenantAccess(client, session, tenantId, "catalog.read");
+          const { rows } = await client.query(
+            `SELECT p.id,p.sku,p.name,u.name AS unit,p.tax_treatment,p.hsn_code,
+                    p.gst_rate,p.cess_rate,p.track_batches
+               FROM stockroom.products p
+               JOIN stockroom.units u ON u.id=p.unit_id
+              WHERE p.tenant_id=$1 AND p.status='active'
+              ORDER BY p.name,p.id`, [tenantId]
+          );
+          const stocks = actor.permissions.has("stock.read") ? await client.query(
+            `SELECT b.product_id,b.warehouse_id,sum(b.quantity_on_hand)::text AS quantity
+               FROM stockroom.stock_balances b JOIN stockroom.warehouses w ON w.tenant_id=b.tenant_id AND w.id=b.warehouse_id
+              WHERE b.tenant_id=$1 AND ($2::boolean OR
+                EXISTS (SELECT 1 FROM stockroom.membership_branch_scopes s WHERE s.membership_id=$3 AND s.branch_id=w.branch_id) OR
+                EXISTS (SELECT 1 FROM stockroom.membership_warehouse_scopes s WHERE s.membership_id=$3 AND s.warehouse_id=w.id))
+              GROUP BY b.product_id,b.warehouse_id`, [tenantId, ["tenant_owner", "administrator"].includes(actor.role), actor.membership_id]
+          ) : { rows: [] };
+          return rows.map((product) => ({
+            ...productResponse(product),
+            stockByLocation: stocks.rows.filter((stock) => stock.product_id === product.id).map((stock) => ({
+              id: `${product.id}:${stock.warehouse_id}`, productId: product.id, warehouseId: stock.warehouse_id, quantity: Number(stock.quantity),
+            })),
+          }));
+        });
+        json(res, 200, { products });
+        return true;
+      }
+
+      await requireCsrf(req, session);
+      const body = await readJson(req);
+      requireKeys(body, ["sku", "name", "unit", "trackBatches"], ["taxTreatment", "hsnCode", "gstRate", "cess"]);
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      const sku = typeof body.sku === "string" ? body.sku.trim().toUpperCase() : "";
+      const fields = {};
+      if (!/^SKU-[A-F0-9]{16}$/.test(sku)) fields.sku = "Refresh the form and try again.";
+      if (!name || [...name].length > 150 || /[\u0000-\u001f\u007f]/u.test(name)) fields.name = "Enter a product name between 1 and 150 characters.";
+      const unitCodes = { Piece: "piece", Box: "box", Kg: "kg", Gram: "g", Litre: "l", Meter: "m" };
+      if (typeof body.unit !== "string" || !unitCodes[body.unit]) fields.unit = "Choose a supported base unit.";
+      if (typeof body.trackBatches !== "boolean") fields.trackBatches = "Choose whether this product tracks batches.";
+      const taxTreatments = new Set(["taxable", "exempt", "nil-rated", "non-gst"]);
+      const treatment = body.taxTreatment === undefined ? null : body.taxTreatment;
+      if (treatment !== null && !taxTreatments.has(treatment)) fields.taxTreatment = "Choose a supported tax treatment.";
+      const validRate = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
+      const gstRate = body.gstRate;
+      const cess = body.cess;
+      if (treatment === "taxable" && !validRate(gstRate)) fields.gstRate = "Enter a GST rate from 0 to 100 with up to 2 decimal places.";
+      else if (gstRate !== undefined && (treatment !== "taxable" || !validRate(gstRate))) fields.gstRate = "GST rate is only allowed for taxable products.";
+      if (cess !== undefined && (treatment !== "taxable" || !validRate(cess))) fields.cess = "Cess is only allowed for taxable products and must be from 0 to 100 with up to 2 decimal places.";
+      if (body.hsnCode !== undefined && (treatment !== "taxable" || typeof body.hsnCode !== "string" || !/^\d{2,8}$/.test(body.hsnCode))) fields.hsnCode = "HSN must contain 2 to 8 digits for taxable products.";
+      if (Object.keys(fields).length) throw new HttpError(400, "validation_failed", fields);
+      let created;
+      try {
+        created = await transaction(async (client) => {
+          await tenantAccess(client, session, tenantId, "catalog.manage");
+          const { rows: [unitRow] } = await client.query("SELECT id,name FROM stockroom.units WHERE code=$1", [unitCodes[body.unit]]);
+          if (!unitRow) throw new HttpError(400, "validation_failed", { unit: "Choose a supported base unit." });
+          const { rows: [product] } = await client.query(
+            `INSERT INTO stockroom.products(tenant_id,sku,name,unit_id,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+             ON CONFLICT (tenant_id,lower(sku)) DO NOTHING
+             RETURNING id,sku,name,unit_id,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches`,
+            [tenantId, sku, name, unitRow.id, treatment, body.hsnCode || null, gstRate ?? null, cess ?? null, body.trackBatches]
+          );
+          if (!product) {
+            const { rows: [existing] } = await client.query(
+              `SELECT p.id,p.sku,p.name,u.name AS unit,p.tax_treatment,p.hsn_code,p.gst_rate,p.cess_rate,p.track_batches
+                 FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
+                WHERE p.tenant_id=$1 AND lower(p.sku)=lower($2) AND p.status='active'`, [tenantId, sku]
+            );
+            const existingRate = existing?.gst_rate == null ? null : Number(existing.gst_rate);
+            const existingCess = existing?.cess_rate == null ? null : Number(existing.cess_rate);
+            if (existing && existing.name === name && existing.unit === body.unit && existing.track_batches === body.trackBatches &&
+              existing.tax_treatment === treatment && existing.hsn_code === (body.hsnCode || null) &&
+              existingRate === (gstRate ?? null) && existingCess === (cess ?? null)) return productResponse(existing);
+            throw new HttpError(409, "sku_conflict");
+          }
+          await client.query(
+            `INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary)
+             VALUES ($1,$2,'product.created','product',$3,$4,$5::jsonb)`,
+            [tenantId, session.user_id, product.id, req.requestId || null, JSON.stringify({ sku: product.sku, name: product.name })]
+          );
+          return productResponse({ ...product, unit: unitRow.name });
+        });
+      } catch (error) {
+        if (error.code === "23505" && error.constraint === "products_sku_uq") throw new HttpError(409, "sku_conflict");
+        throw error;
+      }
+      json(res, 201, { product: created });
+      return true;
+    }
+
+    const stockMatch = new RegExp(`^${API}/tenants/(${UUID})/warehouses/(${UUID})/stock$`, "i").exec(path);
+    if (method === "GET" && stockMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const tenantId = stockMatch[1].toLowerCase();
+      const warehouseId = stockMatch[2].toLowerCase();
+      const snapshot = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "stock.read");
+        await warehouseAccess(client, tenantId, actor, warehouseId);
+        const canReadCosts = actor.permissions.has("reports.cost.read");
+        const { rows } = await client.query(
+          `SELECT p.id AS product_id,p.sku,p.name,p.status AS product_status,u.name AS unit,p.track_batches,
+                  COALESCE(b.quantity_on_hand,0)::text AS quantity,pb.id AS batch_id,pb.batch_number,pb.status AS batch_status,
+                  pb.manufactured_on::text AS manufactured_on,pb.expires_on::text AS expires_on,pb.mrp::text,
+                  ${canReadCosts ? "v.average_unit_cost::text" : "NULL::text"} AS unit_cost
+             FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
+             LEFT JOIN stockroom.product_batches pb ON pb.tenant_id=p.tenant_id AND pb.product_id=p.id
+               AND EXISTS (SELECT 1 FROM stockroom.stock_balances sb WHERE sb.tenant_id=pb.tenant_id AND sb.warehouse_id=$2 AND sb.product_batch_id=pb.id)
+             LEFT JOIN stockroom.stock_balances b ON b.tenant_id=p.tenant_id AND b.product_id=p.id AND b.warehouse_id=$2
+               AND b.product_batch_id IS NOT DISTINCT FROM pb.id
+             LEFT JOIN stockroom.stock_valuations v ON v.tenant_id=p.tenant_id AND v.product_id=p.id AND v.warehouse_id=$2
+            WHERE p.tenant_id=$1 AND (p.status='active' OR EXISTS
+              (SELECT 1 FROM stockroom.stock_balances archived_stock WHERE archived_stock.tenant_id=p.tenant_id AND archived_stock.product_id=p.id AND archived_stock.warehouse_id=$2))
+            ORDER BY p.name,p.id,pb.batch_number NULLS FIRST,pb.id`, [tenantId, warehouseId]
+        );
+        return { rows: rows.map((row) => ({
+          productId: row.product_id, sku: row.sku, name: row.name, unit: row.unit, trackBatches: row.track_batches, productActive: row.product_status === "active",
+          quantity: Number(row.quantity), ...(row.batch_id ? { batchId: row.batch_id, batchNumber: row.batch_number, batchActive: row.batch_status === "active" } : {}),
+          ...(row.manufactured_on ? { manufacturedAt: row.manufactured_on } : {}), ...(row.expires_on ? { expiresAt: row.expires_on } : {}),
+          ...(row.mrp !== null ? { mrp: Number(row.mrp) } : {}),
+          ...(canReadCosts && row.unit_cost !== null ? { unitCost: Number(row.unit_cost) } : {}),
+        })), canReadCosts, canAdjust: actor.permissions.has("adjustments.post") };
+      });
+      json(res, 200, snapshot);
+      return true;
+    }
+
+    const movementMatch = new RegExp(`^${API}/tenants/(${UUID})/warehouses/(${UUID})/stock-movements$`, "i").exec(path);
+    if (method === "GET" && movementMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const tenantId = movementMatch[1].toLowerCase();
+      const warehouseId = movementMatch[2].toLowerCase();
+      const params = new URL(req.url, "http://localhost").searchParams;
+      const requestedLimit = params.get("limit") ?? "50";
+      const queryKeys = [...params.keys()];
+      if (!/^\d{1,3}$/.test(requestedLimit) || Number(requestedLimit) < 1 || Number(requestedLimit) > 100 || queryKeys.some((key) => !["limit", "cursor"].includes(key)) || new Set(queryKeys).size !== queryKeys.length) throw new HttpError(400, "validation_failed");
+      const limit = Number(requestedLimit);
+      let cursorDate = null; let cursorId = null;
+      if (params.has("cursor")) {
+        try {
+          const decoded = Buffer.from(params.get("cursor"), "base64url").toString("utf8");
+          const cursor = JSON.parse(decoded);
+          if (!cursor || typeof cursor !== "object" || typeof cursor.date !== "string" || !validDate(cursor.date.slice(0, 10)) || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(cursor.date) || !new RegExp(`^${UUID}$`, "i").test(cursor.id)) throw new Error("invalid cursor");
+          cursorDate = cursor.date; cursorId = cursor.id;
+        } catch { throw new HttpError(400, "validation_failed"); }
+      }
+      const result = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "stock.read");
+        await warehouseAccess(client, tenantId, actor, warehouseId);
+        const canReadCosts = actor.permissions.has("reports.cost.read");
+        const { rows } = await client.query(
+          `SELECT m.id,m.product_id,p.sku,p.name,u.name AS unit,m.product_batch_id,pb.batch_number,
+                  m.quantity_delta::text,${canReadCosts ? "m.unit_cost::text" : "NULL::text"} AS unit_cost,m.business_date::text,m.posted_at,
+                  to_char(m.posted_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_timestamp,
+                  d.document_number,d.document_type,d.reason
+             FROM stockroom.stock_movements m
+             JOIN stockroom.products p ON p.tenant_id=m.tenant_id AND p.id=m.product_id
+             JOIN stockroom.units u ON u.id=p.unit_id
+             JOIN stockroom.stock_document_lines l ON l.tenant_id=m.tenant_id AND l.id=m.document_line_id
+             JOIN stockroom.stock_documents d ON d.tenant_id=l.tenant_id AND d.id=l.document_id
+             LEFT JOIN stockroom.product_batches pb ON pb.tenant_id=m.tenant_id AND pb.id=m.product_batch_id
+            WHERE m.tenant_id=$1 AND m.warehouse_id=$2 AND ($3::timestamptz IS NULL OR (m.posted_at,m.id)<($3::timestamptz,$4::uuid))
+              AND ($5::boolean OR EXISTS (SELECT 1 FROM stockroom.membership_branch_scopes s JOIN stockroom.warehouses w ON w.tenant_id=s.tenant_id AND w.branch_id=s.branch_id WHERE s.membership_id=$6 AND w.id=m.warehouse_id)
+                OR EXISTS (SELECT 1 FROM stockroom.membership_warehouse_scopes s WHERE s.membership_id=$6 AND s.warehouse_id=m.warehouse_id))
+            ORDER BY m.posted_at DESC,m.id DESC LIMIT $7`,
+          [tenantId, warehouseId, cursorDate, cursorId, ["tenant_owner", "administrator"].includes(actor.role), actor.membership_id, limit + 1]
+        );
+        const hasMore = rows.length > limit;
+        const pageRows = hasMore ? rows.slice(0, limit) : rows;
+        const last = pageRows.at(-1);
+        const nextCursor = hasMore && last ? Buffer.from(JSON.stringify({ date: last.cursor_timestamp, id: last.id })).toString("base64url") : null;
+        return { movements: pageRows.map((row) => ({
+          id: row.id, productId: row.product_id, sku: row.sku, name: row.name, unit: row.unit,
+          ...(row.product_batch_id ? { batchId: row.product_batch_id, batchNumber: row.batch_number } : {}),
+          quantityDelta: Number(row.quantity_delta), businessDate: row.business_date,
+          postedAt: row.posted_at.toISOString(), documentNumber: row.document_number,
+          documentType: row.document_type, ...(row.reason ? { reason: row.reason } : {}),
+          ...(canReadCosts && row.unit_cost !== null ? { unitCost: Number(row.unit_cost) } : {}),
+        })), nextCursor, canReadCosts };
+      });
+      json(res, 200, result);
+      return true;
+    }
+
+    const adjustmentMatch = new RegExp(`^${API}/tenants/(${UUID})/warehouses/(${UUID})/stock-adjustments$`, "i").exec(path);
+    if (method === "POST" && adjustmentMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const tenantId = adjustmentMatch[1].toLowerCase();
+      const warehouseId = adjustmentMatch[2].toLowerCase();
+      const body = await readJson(req, false, 64 * 1024);
+      requireKeys(body, ["idempotencyKey", "reason", "entries"]);
+      if (typeof body.idempotencyKey !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.idempotencyKey)) throw new HttpError(400, "validation_failed", { idempotencyKey: "Refresh and try again." });
+      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      if (!reason || [...reason].length > 500 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(reason)) throw new HttpError(400, "validation_failed", { reason: "Enter a reason from 1 to 500 printable characters." });
+      if (!Array.isArray(body.entries) || body.entries.length < 1 || body.entries.length > 100) throw new HttpError(400, "validation_failed", { entries: "Enter between 1 and 100 stock adjustment lines." });
+      const lines = []; const seen = new Set(); const productIds = new Set(); const fields = {};
+      for (const entry of body.entries) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) { fields.entries = "Each adjustment line must be an object."; break; }
+        try { requireKeys(entry, ["productId", "quantityDelta"], ["batchId"]); } catch { fields.entries = "Adjustment lines contain unsupported fields."; break; }
+        if (typeof entry.productId !== "string" || !new RegExp(`^${UUID}$`, "i").test(entry.productId) || (entry.batchId !== undefined && (typeof entry.batchId !== "string" || !new RegExp(`^${UUID}$`, "i").test(entry.batchId)))) { fields.entries = "Each line needs valid product and optional batch IDs."; break; }
+        const quantityDelta = signedDecimalText(entry.quantityDelta, 3, 12);
+        if (!quantityDelta) { fields.entries = "Adjustment quantity must be nonzero, signed decimal text, with at most 12 integer and 3 fractional digits."; break; }
+        const productId = entry.productId.toLowerCase(); const batchId = entry.batchId?.toLowerCase() ?? null;
+        const key = `${productId}:${batchId ?? ""}`;
+        if (seen.has(key)) { fields.entries = "A product and batch can appear only once in one adjustment."; break; }
+        seen.add(key); productIds.add(productId);
+        lines.push({ productId, batchId, quantityDelta, absolute: quantityDelta.startsWith("-") ? quantityDelta.slice(1) : quantityDelta });
+      }
+      if (Object.keys(fields).length) throw new HttpError(400, "validation_failed", fields);
+      lines.sort((a, b) => a.productId.localeCompare(b.productId) || (a.batchId || "").localeCompare(b.batchId || ""));
+      const payloadMatches = (saved) => saved.length === lines.length && saved.every((row, index) => row.product_id === lines[index].productId && (row.product_batch_id || null) === lines[index].batchId && signedDecimalText(row.quantity_delta, 3, 12) === lines[index].quantityDelta);
+      let result;
+      try {
+        result = await transaction(async (client) => {
+          const actor = await tenantAccess(client, session, tenantId, "adjustments.post");
+          await warehouseAccess(client, tenantId, actor, warehouseId, true);
+          await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`stock-adjustment:${tenantId}:${body.idempotencyKey.toLowerCase()}`]);
+          const { rows: [prior] } = await client.query("SELECT id,document_number,document_type,status,warehouse_id,reason FROM stockroom.stock_documents WHERE tenant_id=$1 AND idempotency_key=$2", [tenantId, body.idempotencyKey.toLowerCase()]);
+          if (prior) {
+            const { rows: saved } = await client.query(
+              `SELECT l.product_id,l.product_batch_id,m.quantity_delta::text FROM stockroom.stock_document_lines l
+               JOIN stockroom.stock_movements m ON m.tenant_id=l.tenant_id AND m.document_line_id=l.id
+              WHERE l.tenant_id=$1 AND l.document_id=$2 ORDER BY l.line_number`, [tenantId, prior.id]
+            );
+            if (prior.document_type === "adjustment" && prior.status === "posted" && prior.warehouse_id === warehouseId && prior.reason === reason && payloadMatches(saved)) return { replay: true, documentId: prior.id, documentNumber: prior.document_number, reason };
+            throw new HttpError(409, "idempotency_conflict");
+          }
+          const { rows: products } = await client.query(
+            `SELECT p.id,p.track_batches,u.allows_fraction FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
+              WHERE p.tenant_id=$1 AND p.status='active' AND p.id=ANY($2::uuid[]) ORDER BY p.id FOR UPDATE OF p`, [tenantId, [...productIds]]
+          );
+          if (products.length !== productIds.size) throw new HttpError(404, "not_found");
+          const productMap = new Map(products.map((product) => [product.id, product]));
+          const batchIds = lines.filter((line) => line.batchId).map((line) => line.batchId);
+          const { rows: batches } = batchIds.length ? await client.query(
+            `SELECT id,product_id FROM stockroom.product_batches WHERE tenant_id=$1 AND status='active' AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE`, [tenantId, batchIds]
+          ) : { rows: [] };
+          const batchMap = new Map(batches.map((batch) => [batch.id, batch]));
+          for (const line of lines) {
+            const product = productMap.get(line.productId);
+            if (product.track_batches !== Boolean(line.batchId)) throw new HttpError(400, "validation_failed", { entries: "Batch-tracked products need an active batch; untracked products cannot use one." });
+            if (line.batchId && batchMap.get(line.batchId)?.product_id !== line.productId) throw new HttpError(400, "batch_invalid");
+            if (!product.allows_fraction && scaledDecimal(line.absolute, 3) % 1000n !== 0n) throw new HttpError(400, "validation_failed", { entries: "This product uses whole units; enter a whole adjustment." });
+          }
+          const { rows: [sequence] } = await client.query(
+            `INSERT INTO stockroom.document_number_sequences(tenant_id,document_type,series,next_value,prefix)
+             VALUES ($1,'adjustment','default',2,'ADJ-')
+             ON CONFLICT (tenant_id,document_type,series) DO UPDATE SET next_value=stockroom.document_number_sequences.next_value+1,updated_at=now()
+             RETURNING prefix,next_value-1 AS allocated`, [tenantId]
+          );
+          const documentNumber = `${sequence.prefix}${String(sequence.allocated).padStart(6, "0")}`;
+          const { rows: [document] } = await client.query(
+            `INSERT INTO stockroom.stock_documents(tenant_id,document_type,document_number,status,business_date,warehouse_id,idempotency_key,reason,created_by,posted_by,posted_at)
+             VALUES ($1,'adjustment',$2,'posted',current_date,$3,$4,$5,$6,$6,now()) RETURNING id`,
+            [tenantId, documentNumber, warehouseId, body.idempotencyKey.toLowerCase(), reason, session.user_id]
+          );
+          let lineNumber = 0;
+          for (const line of lines) {
+            const { rows: [balance] } = await client.query(
+              `SELECT quantity_on_hand::text FROM stockroom.stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3 AND product_batch_id IS NOT DISTINCT FROM $4::uuid FOR UPDATE`,
+              [tenantId, warehouseId, line.productId, line.batchId]
+            );
+            const deltaScaled = (line.quantityDelta.startsWith("-") ? -1n : 1n) * scaledDecimal(line.absolute, 3);
+            const currentScaled = balance ? scaledDecimal(balance.quantity_on_hand, 3) : 0n;
+            if (currentScaled + deltaScaled < 0n) throw new HttpError(409, "insufficient_stock");
+            const { rows: [valuation] } = await client.query(
+              "SELECT quantity_on_hand::text,inventory_value::text,average_unit_cost::text FROM stockroom.stock_valuations WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3 FOR UPDATE",
+              [tenantId, warehouseId, line.productId]
+            );
+            let costScaled = valuation ? scaledDecimal(valuation.average_unit_cost, 4) : null;
+            let valueDeltaScaled = 0n;
+            if (valuation && costScaled !== null) {
+              const valuationQty = scaledDecimal(valuation.quantity_on_hand, 3);
+              const valuationValue = scaledDecimal(valuation.inventory_value, 4);
+              if (deltaScaled < 0n && valuationQty < -deltaScaled) throw new HttpError(409, "stock_balance_conflict");
+              valueDeltaScaled = (deltaScaled * costScaled + (deltaScaled < 0n ? -500n : 500n)) / 1000n;
+              if (deltaScaled < 0n && valuationQty === -deltaScaled) valueDeltaScaled = -valuationValue;
+              if (valuationValue + valueDeltaScaled < 0n) throw new HttpError(409, "stock_balance_conflict");
+              const absDeltaScaled = deltaScaled < 0n ? -deltaScaled : deltaScaled;
+              const deltaQuantity = `${deltaScaled < 0n ? "-" : ""}${absDeltaScaled / 1000n}.${String(absDeltaScaled % 1000n).padStart(3, "0")}`;
+              const deltaValue = `${valueDeltaScaled < 0n ? "-" : ""}${(valueDeltaScaled < 0n ? -valueDeltaScaled : valueDeltaScaled) / 10000n}.${String((valueDeltaScaled < 0n ? -valueDeltaScaled : valueDeltaScaled) % 10000n).padStart(4, "0")}`;
+              await client.query(
+                `UPDATE stockroom.stock_valuations SET quantity_on_hand=quantity_on_hand+$4::numeric,inventory_value=inventory_value+$5::numeric,
+                   average_unit_cost=CASE WHEN quantity_on_hand+$4::numeric=0 THEN 0 ELSE round((inventory_value+$5::numeric)/(quantity_on_hand+$4::numeric),4) END,updated_at=now()
+                  WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3`, [tenantId, warehouseId, line.productId, deltaQuantity, deltaValue]
+              );
+            }
+            const { rows: [documentLine] } = await client.query(
+              `INSERT INTO stockroom.stock_document_lines(tenant_id,document_id,line_number,product_id,product_batch_id,quantity,acquisition_unit_cost)
+               VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+              [tenantId, document.id, ++lineNumber, line.productId, line.batchId, line.absolute, costScaled === null ? null : `${costScaled / 10000n}.${String(costScaled % 10000n).padStart(4, "0")}`]
+            );
+            await client.query(
+              `INSERT INTO stockroom.stock_movements(tenant_id,document_line_id,warehouse_id,product_id,product_batch_id,event_type,quantity_delta,unit_cost,value_delta,business_date,actor_id,posting_key)
+               VALUES ($1,$2,$3,$4,$5,'adjustment',$6,$7,$8,current_date,$9,$2::text)`,
+              [tenantId, documentLine.id, warehouseId, line.productId, line.batchId, line.quantityDelta, costScaled === null ? null : `${costScaled / 10000n}.${String(costScaled % 10000n).padStart(4, "0")}`, `${valueDeltaScaled < 0n ? "-" : ""}${(valueDeltaScaled < 0n ? -valueDeltaScaled : valueDeltaScaled) / 10000n}.${String((valueDeltaScaled < 0n ? -valueDeltaScaled : valueDeltaScaled) % 10000n).padStart(4, "0")}`, session.user_id]
+            );
+            if (deltaScaled > 0n && line.batchId) await client.query(
+              `INSERT INTO stockroom.stock_balances(tenant_id,warehouse_id,product_id,product_batch_id,quantity_on_hand) VALUES ($1,$2,$3,$4,$5)
+               ON CONFLICT (tenant_id,warehouse_id,product_id,product_batch_id) WHERE product_batch_id IS NOT NULL DO UPDATE SET quantity_on_hand=stockroom.stock_balances.quantity_on_hand+EXCLUDED.quantity_on_hand,updated_at=now()`,
+              [tenantId, warehouseId, line.productId, line.batchId, line.absolute]
+            );
+            else if (deltaScaled > 0n) await client.query(
+              `INSERT INTO stockroom.stock_balances(tenant_id,warehouse_id,product_id,product_batch_id,quantity_on_hand) VALUES ($1,$2,$3,NULL,$4)
+               ON CONFLICT (tenant_id,warehouse_id,product_id) WHERE product_batch_id IS NULL DO UPDATE SET quantity_on_hand=stockroom.stock_balances.quantity_on_hand+EXCLUDED.quantity_on_hand,updated_at=now()`,
+              [tenantId, warehouseId, line.productId, line.absolute]
+            );
+            else {
+              const updated = await client.query(
+                `UPDATE stockroom.stock_balances SET quantity_on_hand=quantity_on_hand+$5::numeric,updated_at=now()
+                  WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3 AND product_batch_id IS NOT DISTINCT FROM $4::uuid AND quantity_on_hand+$5::numeric>=0`,
+                [tenantId, warehouseId, line.productId, line.batchId, line.quantityDelta]
+              );
+              if (!updated.rowCount) throw new HttpError(409, "insufficient_stock");
+            }
+          }
+          await client.query(
+            `INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary)
+             VALUES ($1,$2,'stock.adjustment_posted','stock_document',$3,$4,$5::jsonb)`,
+            [tenantId, session.user_id, document.id, req.requestId || null, JSON.stringify({ warehouseId, documentNumber, reason, lines: lines.length })]
+          );
+          return { replay: false, documentId: document.id, documentNumber, reason };
+        });
+      } catch (error) {
+        if (error.code === "23505" && error.constraint === "stock_documents_tenant_id_idempotency_key_key") throw new HttpError(409, "idempotency_conflict");
+        if (error.code === "22003") throw new HttpError(400, "validation_failed", { entries: "Quantity or value exceeds the supported limit." });
+        throw error;
+      }
+      json(res, result.replay ? 200 : 201, result);
+      return true;
+    }
+
+    const openingStockMatch = new RegExp(`^${API}/tenants/(${UUID})/warehouses/(${UUID})/opening-stock$`, "i").exec(path);
+    if ((method === "GET" || method === "POST") && openingStockMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const tenantId = openingStockMatch[1].toLowerCase();
+      const warehouseId = openingStockMatch[2].toLowerCase();
+      if (method === "GET") {
+        const snapshot = await transaction(async (client) => {
+          const actor = await tenantAccess(client, session, tenantId, "stock.read");
+          await warehouseAccess(client, tenantId, actor, warehouseId);
+          const canReadCosts = actor.permissions.has("reports.cost.read");
+          const [{ rows: stocks }, { rows: locked }] = await Promise.all([
+            client.query(
+              `SELECT l.id AS stock_id,l.product_id,l.quantity::text,l.acquisition_unit_cost::text AS unit_cost,
+                      l.mrp::text,pb.batch_number,pb.manufactured_on::text AS manufactured_on,pb.expires_on::text AS expires_on
+                 FROM stockroom.stock_documents d
+                 JOIN stockroom.stock_document_lines l ON l.tenant_id=d.tenant_id AND l.document_id=d.id
+                 LEFT JOIN stockroom.product_batches pb ON pb.tenant_id=l.tenant_id AND pb.id=l.product_batch_id
+                WHERE d.tenant_id=$1 AND d.warehouse_id=$2 AND d.document_type='opening_stock' AND d.status='posted'
+                ORDER BY l.product_id,l.line_number`, [tenantId, warehouseId]
+            ),
+            client.query(
+              `SELECT product_id FROM stockroom.stock_balances WHERE tenant_id=$1 AND warehouse_id=$2
+               UNION SELECT product_id FROM stockroom.stock_movements WHERE tenant_id=$1 AND warehouse_id=$2`, [tenantId, warehouseId]
+            ),
+          ]);
+          return {
+            stocks: stocks.map((row) => stockResponse(row, warehouseId, canReadCosts)),
+            lockedProductIds: [...new Set(locked.map((row) => row.product_id))],
+            canReadCosts,
+          };
+        });
+        json(res, 200, snapshot);
+        return true;
+      }
+
+      await requireCsrf(req, session);
+      const body = await readJson(req, false, 256 * 1024);
+      requireKeys(body, ["idempotencyKey", "entries"]);
+      if (typeof body.idempotencyKey !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.idempotencyKey)) throw new HttpError(400, "validation_failed", { idempotencyKey: "Refresh the form and try again." });
+      if (!Array.isArray(body.entries) || body.entries.length < 1 || body.entries.length > 500) throw new HttpError(400, "validation_failed", { entries: "Enter between 1 and 500 product entries." });
+      const inputLines = [];
+      const productIds = new Set();
+      const productTotals = new Map();
+      const errors = {};
+      for (const entry of body.entries) {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) { errors.entries = "Each entry must contain a product and stock rows."; break; }
+        try { requireKeys(entry, ["productId", "stocks"]); } catch { errors.entries = "Each entry must contain only a product ID and stock rows."; break; }
+        if (typeof entry.productId !== "string" || !new RegExp(`^${UUID}$`, "i").test(entry.productId) || productIds.has(entry.productId.toLowerCase())) { errors.entries = "Products must be valid and appear only once."; break; }
+        productIds.add(entry.productId.toLowerCase());
+        if (!Array.isArray(entry.stocks) || !entry.stocks.length || entry.stocks.length > 500 || inputLines.length + entry.stocks.length > 500) { errors.entries = "Each product needs stock rows; a request may contain at most 500 rows."; break; }
+        const batchNames = new Set();
+        for (const row of entry.stocks) {
+          if (!row || typeof row !== "object" || Array.isArray(row)) { errors.entries = "Each stock row must be an object."; break; }
+          try { requireKeys(row, ["quantity"], ["unitCost", "mrp", "batchNumber", "manufacturedAt", "expiresAt"]); } catch { errors.entries = "Stock rows contain an unsupported field."; break; }
+          const quantity = decimalText(row.quantity, 3, 12);
+          const unitCost = row.unitCost === undefined ? null : decimalText(row.unitCost, 4, 10);
+          const mrp = row.mrp === undefined ? null : decimalText(row.mrp, 4, 10);
+          if (!quantity || scaledDecimal(quantity, 3) <= 0n) { errors.entries = "Quantity must be greater than zero, at most 12 integer digits, and up to 3 decimal places."; break; }
+          if (row.unitCost !== undefined && !unitCost) { errors.entries = "Unit cost must be zero or more, at most 10 integer digits, and up to 4 decimal places."; break; }
+          if (row.mrp !== undefined && !mrp) { errors.entries = "MRP must be zero or more, at most 10 integer digits, and up to 4 decimal places."; break; }
+          if (row.manufacturedAt !== undefined && !validDate(row.manufacturedAt)) { errors.entries = "Manufacturing date must be a real YYYY-MM-DD date."; break; }
+          if (row.expiresAt !== undefined && !validDate(row.expiresAt)) { errors.entries = "Expiry date must be a real YYYY-MM-DD date."; break; }
+          const manufacturedAt = row.manufacturedAt || null;
+          const expiresAt = row.expiresAt || null;
+          if (manufacturedAt && expiresAt && expiresAt < manufacturedAt) { errors.entries = "Expiry date cannot be before the manufacturing date."; break; }
+          let batchNumber = null;
+          if (row.batchNumber !== undefined) {
+            if (typeof row.batchNumber !== "string" || !row.batchNumber.trim() || [...row.batchNumber.trim()].length > 80 || /[\u0000-\u001f\u007f]/u.test(row.batchNumber)) { errors.entries = "Batch number must contain 1 to 80 printable characters."; break; }
+            batchNumber = row.batchNumber.trim();
+            const normalizedBatch = batchNumber.toLowerCase();
+            if (batchNames.has(normalizedBatch)) { errors.entries = "A product cannot repeat a batch number in one opening stock request."; break; }
+            batchNames.add(normalizedBatch);
+          }
+          const qtyScaled = scaledDecimal(quantity, 3);
+          const costScaled = unitCost === null ? null : scaledDecimal(unitCost, 4);
+          const valueScaled = costScaled === null ? 0n : (qtyScaled * costScaled + 500n) / 1000n;
+          const totals = productTotals.get(entry.productId.toLowerCase()) || { quantity: 0n, value: 0n, allCostsKnown: true };
+          totals.quantity += qtyScaled;
+          totals.value += valueScaled;
+          totals.allCostsKnown &&= costScaled !== null;
+          productTotals.set(entry.productId.toLowerCase(), totals);
+          inputLines.push({ productId: entry.productId.toLowerCase(), quantity, unitCost, mrp, batchNumber, manufacturedAt, expiresAt });
+        }
+        if (errors.entries) break;
+        if (entry.stocks.length > 1 && entry.stocks.some((row) => row && typeof row === "object" && typeof row.batchNumber !== "string")) { errors.entries = "Each tracked batch needs a batch number."; break; }
+      }
+      const maxQuantity = 999999999999999n;
+      const maxValue = 999999999999999999n;
+      for (const totals of productTotals.values()) if (totals.quantity > maxQuantity || totals.value > maxValue) errors.entries = "Total quantity or inventory value exceeds the supported limit.";
+      if (Object.keys(errors).length) throw new HttpError(400, "validation_failed", errors);
+
+      const normalizeLines = (lines) => JSON.stringify(lines.map((line) => ({
+        productId: line.productId.toLowerCase(), quantity: decimalText(String(line.quantity), 3, 12),
+        unitCost: line.unitCost == null ? null : decimalText(String(line.unitCost), 4, 10),
+        mrp: line.mrp == null ? null : decimalText(String(line.mrp), 4, 10),
+        batchNumber: line.batchNumber ? String(line.batchNumber).toLowerCase() : null,
+        manufacturedAt: line.manufacturedAt || null, expiresAt: line.expiresAt || null,
+      })).sort((a, b) => a.productId.localeCompare(b.productId) || String(a.batchNumber).localeCompare(String(b.batchNumber))));
+
+      let result;
+      try {
+        result = await transaction(async (client) => {
+          const actor = await tenantAccess(client, session, tenantId, "adjustments.post");
+          await warehouseAccess(client, tenantId, actor, warehouseId, true);
+          if (inputLines.some((line) => line.unitCost !== null) && !actor.permissions.has("reports.cost.read")) throw new HttpError(404, "not_found");
+          await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`opening-stock:${tenantId}:${body.idempotencyKey.toLowerCase()}`]);
+          const { rows: [prior] } = await client.query(
+            `SELECT id,document_number,document_type,status,warehouse_id FROM stockroom.stock_documents
+              WHERE tenant_id=$1 AND idempotency_key=$2 FOR UPDATE`, [tenantId, body.idempotencyKey.toLowerCase()]
+          );
+          if (prior) {
+            if (prior.document_type !== "opening_stock" || prior.status !== "posted" || prior.warehouse_id !== warehouseId) throw new HttpError(409, "idempotency_conflict");
+            const { rows } = await client.query(
+              `SELECT l.id AS stock_id,l.product_id,l.quantity::text,l.acquisition_unit_cost::text AS unit_cost,l.mrp::text,
+                      pb.batch_number,pb.manufactured_on::text AS manufactured_on,pb.expires_on::text AS expires_on
+                 FROM stockroom.stock_document_lines l
+                 LEFT JOIN stockroom.product_batches pb ON pb.tenant_id=l.tenant_id AND pb.id=l.product_batch_id
+                WHERE l.tenant_id=$1 AND l.document_id=$2 ORDER BY l.line_number`, [tenantId, prior.id]
+            );
+            const existingLines = rows.map((row) => ({ productId: row.product_id, quantity: row.quantity, unitCost: row.unit_cost, mrp: row.mrp, batchNumber: row.batch_number, manufacturedAt: row.manufactured_on, expiresAt: row.expires_on }));
+            if (normalizeLines(existingLines) !== normalizeLines(inputLines)) throw new HttpError(409, "idempotency_conflict");
+            return { replay: true, documentId: prior.id, documentNumber: prior.document_number, stocks: rows.map((row) => stockResponse(row, warehouseId, actor.permissions.has("reports.cost.read"))), lockedProductIds: [...productIds], canReadCosts: actor.permissions.has("reports.cost.read") };
+          }
+
+          const { rows: productRows } = await client.query(
+            `SELECT p.id,p.track_batches,u.allows_fraction
+               FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
+              WHERE p.tenant_id=$1 AND p.status='active' AND p.id=ANY($2::uuid[])
+              ORDER BY p.id FOR UPDATE OF p`, [tenantId, [...productIds]]
+          );
+          if (productRows.length !== productIds.size) throw new HttpError(404, "not_found");
+          const productsById = new Map(productRows.map((product) => [product.id, product]));
+          for (const line of inputLines) {
+            const product = productsById.get(line.productId);
+            if (!product.track_batches && (line.batchNumber || line.manufacturedAt || line.expiresAt)) throw new HttpError(400, "validation_failed", { entries: "Batch details are only allowed for batch-tracked products." });
+            if (product.track_batches && !line.batchNumber) throw new HttpError(400, "validation_failed", { entries: "Every batch-tracked stock row needs a batch number." });
+            if (!product.allows_fraction && scaledDecimal(line.quantity, 3) % 1000n !== 0n) throw new HttpError(400, "validation_failed", { entries: "This product uses whole units; enter a whole quantity." });
+          }
+          const { rows: existingStock } = await client.query(
+            `SELECT product_id FROM stockroom.stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=ANY($3::uuid[])
+             UNION SELECT product_id FROM stockroom.stock_movements WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=ANY($3::uuid[])
+             UNION SELECT product_id FROM stockroom.stock_valuations WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=ANY($3::uuid[]) AND (quantity_on_hand>0 OR inventory_value>0)`,
+            [tenantId, warehouseId, [...productIds]]
+          );
+          if (existingStock.length) throw new HttpError(409, "opening_stock_exists");
+
+          const batchIds = new Map();
+          for (const line of inputLines.filter((item) => item.batchNumber)) {
+            const product = productsById.get(line.productId);
+            const { rows: [batch] } = await client.query(
+              `INSERT INTO stockroom.product_batches(tenant_id,product_id,batch_number,manufactured_on,expires_on,mrp)
+               VALUES ($1,$2,$3,$4,$5,$6)
+               ON CONFLICT (tenant_id,product_id,lower(batch_number)) DO NOTHING
+               RETURNING id,status,manufactured_on::text,expires_on::text,mrp::text`,
+              [tenantId, product.id, line.batchNumber, line.manufacturedAt, line.expiresAt, line.mrp]
+            );
+            let savedBatch = batch;
+            if (!savedBatch) {
+              const { rows: [existing] } = await client.query(
+                `SELECT id,status,manufactured_on::text,expires_on::text,mrp::text FROM stockroom.product_batches
+                  WHERE tenant_id=$1 AND product_id=$2 AND lower(batch_number)=lower($3)`, [tenantId, product.id, line.batchNumber]
+              );
+              const existingMrp = existing?.mrp == null ? null : decimalText(String(existing.mrp), 4, 10);
+              if (!existing || existing.status !== "active" || existing.manufactured_on !== line.manufacturedAt || existing.expires_on !== line.expiresAt || existingMrp !== line.mrp) throw new HttpError(409, "batch_conflict");
+              savedBatch = existing;
+            }
+            batchIds.set(`${line.productId}:${line.batchNumber.toLowerCase()}`, savedBatch.id);
+          }
+
+          const { rows: [sequence] } = await client.query(
+            `INSERT INTO stockroom.document_number_sequences(tenant_id,document_type,series,next_value,prefix)
+             VALUES ($1,'opening_stock','default',2,'OS-')
+             ON CONFLICT (tenant_id,document_type,series) DO UPDATE
+               SET next_value=stockroom.document_number_sequences.next_value+1,updated_at=now()
+             RETURNING prefix,next_value-1 AS allocated`, [tenantId]
+          );
+          const documentNumber = `${sequence.prefix}${String(sequence.allocated).padStart(6, "0")}`;
+          const { rows: [document] } = await client.query(
+            `INSERT INTO stockroom.stock_documents(tenant_id,document_type,document_number,status,business_date,warehouse_id,idempotency_key,created_by,posted_by,posted_at)
+             VALUES ($1,'opening_stock',$2,'posted',current_date,$3,$4,$5,$5,now()) RETURNING id`,
+            [tenantId, documentNumber, warehouseId, body.idempotencyKey.toLowerCase(), session.user_id]
+          );
+
+          const responseRows = [];
+          let lineNumber = 0;
+          for (const line of inputLines) {
+            lineNumber += 1;
+            const productBatchId = line.batchNumber ? batchIds.get(`${line.productId}:${line.batchNumber.toLowerCase()}`) : null;
+            const { rows: [documentLine] } = await client.query(
+              `INSERT INTO stockroom.stock_document_lines(tenant_id,document_id,line_number,product_id,product_batch_id,quantity,acquisition_unit_cost,mrp)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+              [tenantId, document.id, lineNumber, line.productId, productBatchId, line.quantity, line.unitCost, line.mrp]
+            );
+            await client.query(
+              `INSERT INTO stockroom.stock_movements(tenant_id,document_line_id,warehouse_id,product_id,product_batch_id,event_type,quantity_delta,unit_cost,value_delta,business_date,actor_id,posting_key)
+               VALUES ($1,$2,$3,$4,$5,'adjustment',$6,$7,CASE WHEN $7::numeric IS NULL THEN 0 ELSE round($6::numeric*$7::numeric,4) END,current_date,$8,$2::text)`,
+              [tenantId, documentLine.id, warehouseId, line.productId, productBatchId, line.quantity, line.unitCost, session.user_id]
+            );
+            if (productBatchId) {
+              await client.query(
+                `INSERT INTO stockroom.stock_balances(tenant_id,warehouse_id,product_id,product_batch_id,quantity_on_hand)
+                 VALUES ($1,$2,$3,$4,$5)
+                 ON CONFLICT (tenant_id,warehouse_id,product_id,product_batch_id) WHERE product_batch_id IS NOT NULL
+                 DO UPDATE SET quantity_on_hand=stockroom.stock_balances.quantity_on_hand+EXCLUDED.quantity_on_hand,updated_at=now()`,
+                [tenantId, warehouseId, line.productId, productBatchId, line.quantity]
+              );
+            } else {
+              await client.query(
+                `INSERT INTO stockroom.stock_balances(tenant_id,warehouse_id,product_id,product_batch_id,quantity_on_hand)
+                 VALUES ($1,$2,$3,NULL,$4)
+                 ON CONFLICT (tenant_id,warehouse_id,product_id) WHERE product_batch_id IS NULL
+                 DO UPDATE SET quantity_on_hand=stockroom.stock_balances.quantity_on_hand+EXCLUDED.quantity_on_hand,updated_at=now()`,
+                [tenantId, warehouseId, line.productId, line.quantity]
+              );
+            }
+            responseRows.push(stockResponse({ stock_id: documentLine.id, product_id: line.productId, quantity: line.quantity, unit_cost: line.unitCost, mrp: line.mrp, batch_number: line.batchNumber, manufactured_on: line.manufacturedAt, expires_on: line.expiresAt }, warehouseId, actor.permissions.has("reports.cost.read")));
+          }
+
+          for (const [productId, totals] of productTotals) {
+            if (!totals.allCostsKnown) continue;
+            const quantity = `${totals.quantity / 1000n}.${String(totals.quantity % 1000n).padStart(3, "0")}`;
+            const value = `${totals.value / 10000n}.${String(totals.value % 10000n).padStart(4, "0")}`;
+            await client.query(
+              `INSERT INTO stockroom.stock_valuations(tenant_id,warehouse_id,product_id,quantity_on_hand,inventory_value,average_unit_cost)
+               VALUES ($1,$2,$3,$4,$5,CASE WHEN $4::numeric=0 THEN 0 ELSE round($5::numeric/$4::numeric,4) END)
+               ON CONFLICT (tenant_id,warehouse_id,product_id) DO UPDATE SET
+                 quantity_on_hand=stockroom.stock_valuations.quantity_on_hand+EXCLUDED.quantity_on_hand,
+                 inventory_value=stockroom.stock_valuations.inventory_value+EXCLUDED.inventory_value,
+                 average_unit_cost=CASE WHEN stockroom.stock_valuations.quantity_on_hand+EXCLUDED.quantity_on_hand=0 THEN 0
+                   ELSE round((stockroom.stock_valuations.inventory_value+EXCLUDED.inventory_value)/(stockroom.stock_valuations.quantity_on_hand+EXCLUDED.quantity_on_hand),4) END,
+                 updated_at=now()`, [tenantId, warehouseId, productId, quantity, value]
+            );
+          }
+          await client.query(
+            `UPDATE stockroom.stock_documents SET updated_at=now() WHERE tenant_id=$1 AND id=$2`, [tenantId, document.id]
+          );
+          await client.query(
+            `INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary)
+             VALUES ($1,$2,'stock.opening_posted','stock_document',$3,$4,$5::jsonb)`,
+            [tenantId, session.user_id, document.id, req.requestId || null, JSON.stringify({ warehouseId, documentNumber, products: productIds.size, lines: inputLines.length })]
+          );
+          return { replay: false, documentId: document.id, documentNumber, stocks: responseRows, lockedProductIds: [...productIds], canReadCosts: actor.permissions.has("reports.cost.read") };
+        });
+      } catch (error) {
+        if (error.code === "23505" && error.constraint === "stock_documents_tenant_id_idempotency_key_key") throw new HttpError(409, "idempotency_conflict");
+        if (error.code === "22003") throw new HttpError(400, "validation_failed", { entries: "Quantity or inventory value exceeds the supported limit." });
+        throw error;
+      }
+      json(res, result.replay ? 200 : 201, { documentId: result.documentId, documentNumber: result.documentNumber, stocks: result.stocks, lockedProductIds: result.lockedProductIds, canReadCosts: result.canReadCosts });
       return true;
     }
 

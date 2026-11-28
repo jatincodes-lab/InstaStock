@@ -1,0 +1,232 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { AuthError, createAuthClient } from "../../web/src/lib/auth.mjs";
+
+const token = "a".repeat(43);
+const sessionBody = {
+  user: { id: "user-1", email: "person@example.com" },
+  memberships: [{ tenantId: "tenant-1", name: "Northstar", role: "tenant_owner", tenantWide: true, branches: [], warehouses: [] }],
+};
+
+function response(status, body, retryAfter) {
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    headers: { get: (name) => name === "Retry-After" ? retryAfter || null : null },
+    async json() { if (body === undefined) throw new Error("empty response"); return body; },
+  };
+}
+
+test("session restore treats an expired or absent session as signed out", async () => {
+  let options;
+  const client = createAuthClient({ fetchImpl: async (_url, init) => { options = init; return response(401, { error: "unauthenticated" }); } });
+
+  assert.equal(await client.session(), null);
+  assert.equal(options.credentials, "same-origin");
+});
+
+test("session restore rejects malformed success payloads and keeps service errors visible", async () => {
+  const malformed = createAuthClient({ fetchImpl: async () => response(200, { user: {}, memberships: [] }) });
+  await assert.rejects(malformed.session(), (error) => error instanceof AuthError && error.code === "invalid_response");
+
+  const unavailable = createAuthClient({ fetchImpl: async () => response(503, { error: "service_unavailable" }) });
+  await assert.rejects(unavailable.session(), (error) => error instanceof AuthError && error.status === 503);
+});
+
+test("login bootstraps CSRF, preserves password bytes, and returns server memberships", async () => {
+  const calls = [];
+  const client = createAuthClient({
+    readCsrf: () => token,
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      if (url.endsWith("/csrf")) return response(200, { csrfToken: token });
+      return response(200, sessionBody);
+    },
+  });
+
+  assert.deepEqual(await client.login("person@example.com", "  exact password  "), sessionBody);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].options.credentials, "same-origin");
+  assert.equal(calls[1].options.headers["X-CSRF-Token"], token);
+  assert.deepEqual(JSON.parse(calls[1].options.body), { email: "person@example.com", password: "  exact password  " });
+});
+
+test("login maps generic rejection and rate limiting without exposing server details", async () => {
+  const invalid = createAuthClient({ fetchImpl: async (url) => url.endsWith("/csrf") ? response(200, { csrfToken: token }) : response(401, { error: "invalid_credentials", private: "secret" }) });
+  await assert.rejects(invalid.login("person@example.com", "wrong password"), (error) => error instanceof AuthError && error.code === "invalid_credentials");
+
+  const limited = createAuthClient({ fetchImpl: async (url) => url.endsWith("/csrf") ? response(200, { csrfToken: token }) : response(429, { error: "rate_limited" }, "45") });
+  await assert.rejects(limited.login("person@example.com", "password"), (error) => error instanceof AuthError && error.retryAfter === "45");
+});
+
+test("signup sends the five form values after CSRF bootstrap and returns the new session", async () => {
+  const calls = [];
+  const client = createAuthClient({
+    readCsrf: () => token,
+    fetchImpl: async (url, options) => {
+      calls.push({ url, options });
+      if (url.endsWith("/csrf")) return response(200, { csrfToken: token });
+      return response(201, sessionBody);
+    },
+  });
+  const input = { email: "new@example.com", password: "long unique test password", companyName: "Company", branchName: "Branch", warehouseName: "Warehouse" };
+
+  assert.deepEqual(await client.signup(input), sessionBody);
+  assert.equal(calls[1].url, "/api/v1/auth/signup");
+  assert.equal(calls[1].options.method, "POST");
+  assert.equal(calls[1].options.headers["X-CSRF-Token"], token);
+  assert.deepEqual(JSON.parse(calls[1].options.body), input);
+});
+
+test("signup preserves safe field errors and duplicate-account response", async () => {
+  const invalid = createAuthClient({ fetchImpl: async (url) => url.endsWith("/csrf") ? response(200, { csrfToken: token }) : response(400, { error: "validation_failed", fields: { companyName: "Enter a name." } }) });
+  await assert.rejects(invalid.signup({ email: "new@example.com", password: "long unique test password", companyName: "", branchName: "Branch", warehouseName: "Warehouse" }), (error) => error instanceof AuthError && error.fields.companyName === "Enter a name.");
+
+  const duplicate = createAuthClient({ fetchImpl: async (url) => url.endsWith("/csrf") ? response(200, { csrfToken: token }) : response(409, { error: "account_exists" }) });
+  await assert.rejects(duplicate.signup({ email: "used@example.com", password: "long unique test password", companyName: "Company", branchName: "Branch", warehouseName: "Warehouse" }), (error) => error instanceof AuthError && error.status === 409 && error.code === "account_exists");
+});
+
+test("workspace loader requests the selected tenant and rejects malformed locations", async () => {
+  const workspace = {
+    businessName: "Northstar",
+    branches: [{ id: "branch-1", name: "Main", active: true, warehouses: [{ id: "warehouse-1", name: "Store", active: true }] }],
+    activeBranchId: "branch-1",
+    activeWarehouseId: "warehouse-1",
+  };
+  let call;
+  const client = createAuthClient({ fetchImpl: async (url, options) => { call = { url, options }; return response(200, workspace); } });
+  assert.deepEqual(await client.workspace("tenant-1"), { ...workspace, tenantId: "tenant-1" });
+  assert.equal(call.url, "/api/v1/tenants/tenant-1/workspace");
+  assert.equal(call.options.credentials, "same-origin");
+
+  const invalid = createAuthClient({ fetchImpl: async () => response(200, { ...workspace, activeWarehouseId: "missing" }) });
+  await assert.rejects(invalid.workspace("tenant-1"), (error) => error instanceof AuthError && error.code === "invalid_response");
+});
+
+test("product client loads tenant products and creates with CSRF", async () => {
+  const product = { id: "product-1", sku: "SKU-0123456789ABCDEF", name: "Tape", unit: "Piece", trackBatches: false, stockByLocation: [] };
+  const calls = [];
+  const client = createAuthClient({ readCsrf: () => token, fetchImpl: async (url, options = {}) => {
+    calls.push({ url, options });
+    return url.endsWith("/csrf") ? response(200, { csrfToken: token }) : url.endsWith("/products") && options.method === "POST" ? response(201, { product }) : response(200, { products: [product] });
+  } });
+  assert.deepEqual(await client.products("tenant/1"), [product]);
+  assert.equal(calls[0].url, "/api/v1/tenants/tenant%2F1/products");
+  assert.deepEqual(await client.createProduct("tenant-1", { sku: product.sku, name: "Tape", unit: "Piece", trackBatches: false }), product);
+  const write = calls.find((call) => call.options.method === "POST");
+  assert.equal(write.options.headers["X-CSRF-Token"], token);
+  assert.equal(JSON.parse(write.options.body).sku, product.sku);
+});
+
+test("product client exposes a real SKU collision without masking it", async () => {
+  const product = { id: "product-1", sku: "SKU-0123456789ABCDEF", name: "Tape", unit: "Piece", trackBatches: false, stockByLocation: [] };
+  const input = { sku: product.sku, name: "Tape", unit: "Piece", trackBatches: false };
+  const client = createAuthClient({ readCsrf: () => token, fetchImpl: async (url) => {
+    if (url.endsWith("/csrf")) return response(200, { csrfToken: token });
+    return response(409, { error: "sku_conflict" });
+  } });
+  await assert.rejects(client.createProduct("tenant-1", input), (error) => error instanceof AuthError && error.code === "sku_conflict");
+});
+
+test("product client rejects malformed product responses", async () => {
+  const client = createAuthClient({ fetchImpl: async () => response(200, { products: [{ id: "p", stockByLocation: [] }] }) });
+  await assert.rejects(client.products("tenant-1"), (error) => error instanceof AuthError && error.code === "invalid_response");
+});
+
+test("opening stock client loads the authorized location and posts a CSRF-protected idempotent document", async () => {
+  const tenantId = "11111111-1111-1111-1111-111111111111";
+  const warehouseId = "22222222-2222-2222-2222-222222222222";
+  const productId = "33333333-3333-3333-3333-333333333333";
+  const snapshot = { stocks: [{ id: "55555555-5555-5555-5555-555555555555", productId, warehouseId, quantity: 2 }], lockedProductIds: [productId], canReadCosts: false };
+  const calls = [];
+  const client = createAuthClient({ readCsrf: () => token, fetchImpl: async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.endsWith("/csrf")) return response(200, { csrfToken: token });
+    if (options.method === "POST") return response(201, { ...snapshot, documentId: "44444444-4444-4444-8444-444444444444", documentNumber: "OS-000001" });
+    return response(200, snapshot);
+  } });
+  assert.deepEqual(await client.openingStock(tenantId, warehouseId), snapshot);
+  const input = { idempotencyKey: "77777777-7777-4777-8777-777777777777", entries: [{ productId, stocks: [{ quantity: "2" }] }] };
+  assert.deepEqual(await client.postOpeningStock(tenantId, warehouseId, input), { ...snapshot, documentId: "44444444-4444-4444-8444-444444444444", documentNumber: "OS-000001" });
+  const write = calls.find((call) => call.options.method === "POST");
+  assert.equal(write.url, `/api/v1/tenants/${tenantId}/warehouses/${warehouseId}/opening-stock`);
+  assert.equal(write.options.headers["X-CSRF-Token"], token);
+  assert.deepEqual(JSON.parse(write.options.body), input);
+});
+
+test("opening stock client rejects malformed snapshots and preserves conflict errors", async () => {
+  const client = createAuthClient({ fetchImpl: async () => response(200, { stocks: [], lockedProductIds: "bad", canReadCosts: false }) });
+  await assert.rejects(client.openingStock("tenant-1", "warehouse-1"), (error) => error instanceof AuthError && error.code === "invalid_response");
+
+  const tokenClient = createAuthClient({ readCsrf: () => token, fetchImpl: async (url) => url.endsWith("/csrf") ? response(200, { csrfToken: token }) : response(409, { error: "opening_stock_exists" }) });
+  await assert.rejects(tokenClient.postOpeningStock("tenant-1", "warehouse-1", { idempotencyKey: "key", entries: [] }), (error) => error instanceof AuthError && error.code === "opening_stock_exists");
+});
+
+test("stock on hand client loads scoped rows and posts a CSRF-protected adjustment", async () => {
+  const tenantId = "11111111-1111-1111-1111-111111111111";
+  const warehouseId = "22222222-2222-2222-2222-222222222222";
+  const productId = "33333333-3333-3333-3333-333333333333";
+  const snapshot = { rows: [{ productId, sku: "SKU-1", name: "Tape", unit: "Piece", trackBatches: false, productActive: true, quantity: 0 }], canReadCosts: false, canAdjust: true };
+  const calls = [];
+  const client = createAuthClient({ readCsrf: () => token, fetchImpl: async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.endsWith("/csrf")) return response(200, { csrfToken: token });
+    if (options.method === "POST") return response(201, { documentId: "44444444-4444-4444-8444-444444444444", documentNumber: "ADJ-000001", reason: "Count" });
+    return response(200, snapshot);
+  } });
+  assert.deepEqual(await client.stockOnHand(tenantId, warehouseId), snapshot);
+  const input = { idempotencyKey: "77777777-7777-4777-8777-777777777777", reason: "Count", entries: [{ productId, quantityDelta: "1" }] };
+  assert.deepEqual(await client.postStockAdjustment(tenantId, warehouseId, input), { documentId: "44444444-4444-4444-8444-444444444444", documentNumber: "ADJ-000001", reason: "Count" });
+  const write = calls.find((call) => call.options.method === "POST");
+  assert.equal(write.url, `/api/v1/tenants/${tenantId}/warehouses/${warehouseId}/stock-adjustments`);
+  assert.equal(write.options.headers["X-CSRF-Token"], token);
+  assert.deepEqual(JSON.parse(write.options.body), input);
+});
+
+test("stock client rejects malformed snapshots, movement pages, and adjustment responses", async () => {
+  const badStock = createAuthClient({ fetchImpl: async () => response(200, { rows: [{ productId: "p" }], canReadCosts: false, canAdjust: false }) });
+  await assert.rejects(badStock.stockOnHand("t", "w"), (error) => error instanceof AuthError && error.code === "invalid_response");
+  const badMovements = createAuthClient({ fetchImpl: async () => response(200, { movements: [{ id: "bad" }], nextCursor: null, canReadCosts: false }) });
+  await assert.rejects(badMovements.stockMovements("t", "w"), (error) => error instanceof AuthError && error.code === "invalid_response");
+  const badAdjustment = createAuthClient({ readCsrf: () => token, fetchImpl: async (url) => url.endsWith("/csrf") ? response(200, { csrfToken: token }) : response(201, { documentId: "bad" }) });
+  await assert.rejects(badAdjustment.postStockAdjustment("t", "w", { idempotencyKey: "x", reason: "x", entries: [] }), (error) => error instanceof AuthError && error.code === "invalid_response");
+});
+
+test("network failures and malformed CSRF responses become safe client errors", async () => {
+  const offline = createAuthClient({ fetchImpl: async () => { throw new Error("private network detail"); } });
+  await assert.rejects(offline.session(), (error) => error instanceof AuthError && error.code === "network_error");
+
+  const invalidCsrf = createAuthClient({ fetchImpl: async () => response(200, { csrfToken: "short" }) });
+  await assert.rejects(invalidCsrf.login("person@example.com", "password"), (error) => error instanceof AuthError && error.code === "invalid_response");
+});
+
+test("logout sends the session-bound CSRF cookie and treats no-content as success", async () => {
+  let call;
+  const client = createAuthClient({ readCsrf: () => token, fetchImpl: async (url, options) => { call = { url, options }; return response(204); } });
+
+  await client.logout();
+  assert.equal(call.url, "/api/v1/auth/logout");
+  assert.equal(call.options.method, "POST");
+  assert.equal(call.options.headers["X-CSRF-Token"], token);
+
+  const missingCookie = createAuthClient({ readCsrf: () => "", fetchImpl: async () => assert.fail("must not send logout without CSRF") });
+  await assert.rejects(missingCookie.logout(), (error) => error instanceof AuthError && error.code === "csrf_unavailable");
+});
+
+test("password reset request keeps the response generic and confirms a valid reset token", async () => {
+  const calls = [];
+  const client = createAuthClient({ readCsrf: () => token, fetchImpl: async (url, options) => { calls.push({ url, options }); return url.endsWith("/csrf") ? response(200, { csrfToken: token }) : response(url.endsWith("/confirm") ? 204 : 202, { message: "If eligible, instructions will be sent." }); } });
+
+  await client.requestPasswordReset("person@example.com");
+  await client.confirmPasswordReset(token, "a sufficiently long password");
+  assert.equal(calls.filter((call) => call.url.endsWith("/csrf")).length, 2);
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body), { token, newPassword: "a sufficiently long password" });
+
+  const invalidToken = createAuthClient({ fetchImpl: async () => assert.fail("must reject malformed token locally") });
+  await assert.rejects(invalidToken.confirmPasswordReset("expired", "a sufficiently long password"), (error) => error instanceof AuthError && error.code === "invalid_or_expired_token");
+});
+
+test("reset request reports provider or CSRF failures for retry", async () => {
+  const unavailable = createAuthClient({ fetchImpl: async (url) => url.endsWith("/csrf") ? response(200, { csrfToken: token }) : response(503, { error: "email_delivery_unavailable" }) });
+  await assert.rejects(unavailable.requestPasswordReset("person@example.com"), (error) => error instanceof AuthError && error.code === "email_delivery_unavailable");
+});

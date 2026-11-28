@@ -1,6 +1,6 @@
 # Sign-in flow plan
 
-Status: visual prototype created; backend authentication is not connected. Authentication API behavior is specified in [AUTH_API_PLAN.md](AUTH_API_PLAN.md). Access is invitation-only; public self-registration is disabled.
+Status: sign-in, session restore, scoped workspace loading, sign-out, password recovery, and self-service signup are connected to the authentication API. Signup creates the first workspace without email verification. Product, stock, and location edits remain an in-memory preview. Authentication API behavior is specified in [AUTH_API_PLAN.md](AUTH_API_PLAN.md).
 
 ## Visual direction from the user's reference
 
@@ -8,7 +8,7 @@ Status: visual prototype created; backend authentication is not connected. Authe
 - Keep the reference's soft flowing bands, pale blue/cyan light, whitespace, and simple typography. Create an original abstract inventory-inspired visual; do not reuse Razorpay branding, logo, text, or exact artwork.
 - Put the product mark at the upper left. The left-side message sits toward the lower left and explains a real product benefit (for example, “Your stock, in view.”). Do not invent customer counts, testimonials, trust claims, or payment-style promotional ribbons.
 - Keep sign-in details on the right: small product mark, short welcome line, clear heading, one email field and one Continue button. After a valid email, reveal the password step in the same panel with Back and Sign in actions. This keeps the first step focused while retaining a minimal two-field login overall.
-- Keep password recovery in the password step. Invitation-only onboarding remains the access path; omit social login until it is a confirmed product requirement.
+- Keep password recovery in the password step. Signup creates a tenant owner; invitations add other members. Omit social login until it is a confirmed product requirement.
 - Suggested implementation for the moving canvas: lightweight CSS/SVG flowing bands or a small locally served decorative animation, with a static image/CSS still as fallback. Avoid a large third-party video or network request on initial load. If a video is later chosen, mute it, loop it, omit controls, provide a poster, pause it offscreen, and fall back to a static image.
 - The visual is decorative: hide it from assistive technology and keep all sign-in text and actions outside the canvas. Respect `prefers-reduced-motion` by showing the still state; animation must never delay or block sign-in.
 - On narrow screens, reduce or hide the visual area and let the form take priority. Keep it one-column, preserve contrast, and avoid cropping the form behind an overlay.
@@ -17,16 +17,16 @@ Status: visual prototype created; backend authentication is not connected. Authe
 
 1. **Sign-in form** - collect email and password, with password recovery available. The visual may reveal the password field after email entry, but must not call an account-existence endpoint.
 2. **Sign in** - submit email and password together. Return the same generic failure for unknown email, wrong password, disabled user, or unusable membership. On success, open the only active tenant or let the user choose among authorized tenants.
-3. **Uninvited email** - do not create an account or tenant and do not reveal whether the email exists. Explain how to request an invitation.
+3. **Create account** - enter email, password, business name, branch name, and warehouse name. Create the user and initial workspace atomically, sign in immediately, and send no verification email.
 4. **Password recovery request** - email only; always return the same safe response without exposing account status.
 5. **Set a new password** - open a short-lived, single-use email link; enter and confirm a new password; invalidate prior sessions after a successful reset.
 6. **Invite acceptance** - validate a short-lived one-time invite and accept membership. A new invited user sets a password; an existing user must sign in and cannot have their password changed by accepting an invite.
 
-Do not expose an account-existence lookup or public signup endpoint. Invitation acceptance is the only self-service path that can create a user. Provision the first tenant owner through a controlled, one-time operator bootstrap process.
+Public signup collects email, password, business name, first branch, and first warehouse. It creates a tenant owner immediately without sending an email or verification link. Require same-origin CSRF protection, rate limits, server-side validation, and an atomic transaction. Do not expose a standalone account-existence lookup. Operator bootstrap remains a one-time recovery path, not normal signup.
 
 ## First-time workspace setup screen
 
-After an invited tenant owner accepts their invitation and is authorized to complete setup, show a short setup flow inside the signed-in product's light, rounded inset shell. Reuse the curved panel framing from the user's first reference: visible neutral outer margin, one large white rounded workspace panel, and the form fully inside it. Keep the bright split-screen canvas for sign-in; setup uses the light product shell and calm form styling.
+After tenant signup creates the business, first branch, and first warehouse—or an invited owner accepts an invitation—show any remaining authorized setup inside the signed-in product's light, rounded inset shell. Reuse the curved panel framing from the user's first reference: visible neutral outer margin, one large white rounded workspace panel, and the form fully inside it. Keep the bright split-screen canvas for sign-in; setup uses the light product shell and calm form styling.
 
 1. **Business** — ask only for the business/workspace name (required). Offer currency and timezone as optional-on-screen settings with sensible defaults and the ability to change them later. Do not ask for tax, address, logo, staff, or subscription details at this point.
 2. **First branch** — branch name required; code and address optional. Explain that branches group operating locations.
@@ -35,7 +35,7 @@ After an invited tenant owner accepts their invitation and is authorized to comp
 
 Keep this as one short guided setup with a visible step indicator, Back/Continue, and a clear “finish later” path where safe. Save each completed step so refresh/re-entry resumes safely; prevent duplicate business/branch/warehouse creation on retry. Do not expose data until membership and setup ownership are validated by the backend.
 
-Existing users skip setup when their workspace is complete. A user with one authorized workspace enters it directly; a user with multiple workspaces chooses one first. An invited user without setup permission goes to their assigned workspace or a clear access state rather than tenant creation. Only the controlled first-owner bootstrap can create the initial owner membership.
+Existing users skip setup when their workspace is complete. A user with one authorized workspace enters it directly; a user with multiple workspaces chooses one first. An invited user without setup permission goes to their assigned workspace or a clear access state rather than tenant creation. Signup creates the initial owner membership; operator bootstrap is reserved for recovery.
 
 Show field-level validation and preserve entries after recoverable network errors. Use skeletons only while loading saved setup state; never replace active form input with a skeleton. Mobile layout is one column with the same framed panel and reduced outer gutter.
 
@@ -63,4 +63,4 @@ Show field-level validation and preserve entries after recoverable network error
 
 ## Prototype boundary
 
-The React screen is currently a client-side prototype. Temporarily, submitting any syntactically valid email opens workspace setup so the flow can be previewed. It does not look up accounts, authenticate, send credentials, create a user/tenant, or save setup values. Replace this temporary routing with the server-backed email/password login and invitation-acceptance flow in [AUTH_API_PLAN.md](AUTH_API_PLAN.md). Never label the prototype as a successful sign-in or persist its data as real records.
+The sign-in screen uses the server-backed email/password flow and never creates a tenant from an email address. After authentication, users can see their active memberships; the current workspace data screens are not yet connected to persisted business APIs, so the client must not present the setup or inventory prototype as saved data. Invitation acceptance still needs a browser flow. Keep the backend contract in [AUTH_API_PLAN.md](AUTH_API_PLAN.md) aligned with implementation.

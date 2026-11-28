@@ -14,7 +14,7 @@ const titles: Record<Exclude<Step, "done">, string> = {
   warehouse: "First warehouse",
 };
 
-export default function SetupWizard({ onBack, onComplete }: { onBack: () => void; onComplete: (workspace: Workspace) => void }) {
+export default function SetupWizard({ onBack, onComplete }: { onBack: () => void; onComplete: (workspace: Omit<Workspace, "tenantId">) => void }) {
   const [step, setStep] = useState<Step>("business");
   const [businessName, setBusinessName] = useState("");
   const [branchName, setBranchName] = useState("");

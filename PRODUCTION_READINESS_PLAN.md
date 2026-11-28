@@ -6,14 +6,14 @@ This plan turns the existing product and security contracts into an incremental 
 
 ## Current audit
 
-- `web/src/App.tsx` accepts an email and routes into setup without authenticating. The workspace is held in React state, so refresh/sign-out loses it.
-- `web/src/App.tsx` changes browser history but does not subscribe to `popstate`; using Back/Forward can change the URL without changing the displayed screen.
+- `web/src/App.tsx` now restores sessions and connects sign-in, sign-out, and password recovery to the authentication API. Workspace setup and inventory screens are still not backed by persisted business APIs.
+- Sign-in and recovery routes respond to browser Back/Forward navigation. The authenticated view loads the selected tenant and permitted locations; product, stock, and location edits are still in-memory previews.
 - `web/src/SetupWizard.tsx` renders currency and timezone selectors but does not read or include their values in the workspace. A user can select USD/UTC and still finish with only a business name and locations.
 - `web/src/Dashboard.tsx` currently shows placeholder values for low stock, receipts, and dispatches. These must not be presented as live operational metrics.
 - Product, location, and opening-stock screens currently communicate through frontend state. A save is not durable or authoritative.
-- `api/src/server.mjs` exposes only a database health route; there are no auth, tenant, product, location, or stock endpoints.
+- The API has authentication, session, invitation, and password recovery routes plus health checks; tenant setup, product, location, and stock endpoints are still absent.
 - `api/migrations/001_initial_schema.sql` contains a broad initial schema, but the schema has not been proven through application workflows, concurrency tests, tenant-isolation tests, or restore testing. Review it before relying on it; migrations must be additive and forward-only after production data exists.
-- There is no repository-level test script or established test suite. `api/package.json` has dev/start/migrate scripts only; `web/package.json` has build/preview scripts only.
+- `npm run verify` and CI run API unit tests plus the frontend build. Tests use mocked database behavior; browser end-to-end and live database migration/concurrency coverage are still absent.
 - `web/src/OpeningStock.tsx` permits editing quantities already marked recorded. The prototype updates local state, but carrying this behavior into persistence would rewrite history; opening stock must be a one-time posted movement, with later corrections through the authorized adjustment/count workflow.
 - The written plan confirms PostgreSQL for authoritative business data and MongoDB only for optional descriptive product attributes. MongoDB must never become a source for balances, cost, access control, or transactional history.
 
@@ -37,6 +37,8 @@ Each phase is a small reviewable vertical slice. Do not start the next phase unt
 ### 1. Authentication, sessions, invitations, and tenant authorization
 
 Implement the flow in `AUTH_FLOW.md` and `RBAC.md` before adding tenant data endpoints:
+
+**Progress:** authentication handlers, sign-in/session/recovery UI, direct signup, and scoped workspace loading are implemented. Invitation acceptance has no browser flow; persisted product/location writes, stock posting, and database/browser integration coverage remain before this phase passes its exit gate.
 
 1. Sign in with normalized email and password; secure password hashing; generic failure messages; rate limits; HTTP-only, Secure, SameSite cookies; CSRF protection for state-changing cookie-authenticated requests; session expiry, rotation, revocation, and sign-out.
 2. Invitation issue, resend/revoke, expiry, single-use acceptance, password setup, duplicate user handling, and suspended/removed membership handling. Use a real email adapter with a test sink.
@@ -153,4 +155,4 @@ Use isolated databases and deterministic fixtures with at least two tenants, mul
 
 ## Scope intentionally deferred
 
-Do not add public self-registration, custom role builders, cross-tenant transfers, manufacturing, serial tracking, bins/shelves, multi-currency, retroactive recosting, support impersonation, or a separate microservice architecture in the first release. Revisit only when a concrete business requirement justifies the added data and operational risk.
+Do not add custom role builders, cross-tenant transfers, manufacturing, serial tracking, bins/shelves, multi-currency, retroactive recosting, support impersonation, or a separate microservice architecture in the first release. Revisit only when a concrete business requirement justifies the added data and operational risk.

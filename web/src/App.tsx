@@ -1,72 +1,314 @@
-import { useState, type FormEvent } from "react";
-import { ArrowRight, Package } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowLeft, ArrowRight, KeyRound, LogOut, Package } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
-import SetupWizard from "./SetupWizard";
+import { AuthError, createAuthClient, type Session } from "./lib/auth.mjs";
 import Dashboard from "./Dashboard";
 import type { Workspace } from "./Workspace";
-import InventoryCanvas from "./InventoryCanvas";
+import StockDesk from "./StockDesk";
+
+type Screen = "signin" | "signup" | "forgot" | "reset" | "signedin";
+type SignupValues = { companyName: string; branchName: string; warehouseName: string };
+const auth = createAuthClient();
+
+function routeScreen(): Screen {
+  if (window.location.pathname === "/reset-password") return "reset";
+  if (window.location.pathname === "/forgot-password") return "forgot";
+  if (window.location.pathname === "/signup") return "signup";
+  return "signin";
+}
+
+function errorMessage(error: unknown, action: "signin" | "session" | "logout" | "reset" | "confirm") {
+  if (!(error instanceof AuthError)) return "Something went wrong. Please try again.";
+  if (error.code === "network_error") return "We couldn’t reach Stockroom. Check your connection and try again.";
+  if (error.code === "invalid_credentials") return action === "signin" ? "Email or password is incorrect." : "Your session has ended. Please sign in again.";
+  if (error.code === "account_exists") return "An account already uses this email. Sign in or reset its password.";
+  if (error.code === "workspace_incomplete") return "This workspace has no active branch and warehouse. Ask an administrator to restore a location.";
+  if (error.code === "rate_limited") {
+    const seconds = Number(error.retryAfter);
+    return Number.isFinite(seconds) && seconds > 0 ? `Too many attempts. Try again in ${seconds} seconds.` : "Too many attempts. Please wait and try again.";
+  }
+  if (error.code === "csrf_rejected" || error.code === "csrf_unavailable") return "This request expired. Refresh the page and try again.";
+  if (error.code === "invalid_or_expired_token") return "This reset link is invalid or has expired. Request a new one.";
+  if (error.code === "validation_failed") return action === "confirm" ? "Choose a password that meets the password requirements." : "Check the information and try again.";
+  if (error.code === "authentication_busy") return "Sign-in is temporarily busy. Please try again shortly.";
+  return "Stockroom is temporarily unavailable. Please try again shortly.";
+}
+
+function WelcomePanel() {
+  return <section className="welcome-panel" aria-labelledby="welcome-title" aria-label="Stockroom live inventory preview">
+    <a className="brand" href="/" aria-label="Stockroom home">
+      <span className="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" /><path d="m4.3 7.7 7.7 4.4 7.7-4.4M12 12v9M8 5.3l8 4.5v4.4" /></svg></span>
+      <span>stockroom<span className="brand-period">.</span></span>
+    </a>
+    <StockDesk />
+    <div className="welcome-copy">
+      <h1 id="welcome-title">Your stock,<br />in view.</h1>
+      <p>Keep products, branches, and warehouses moving together.</p>
+    </div>
+  </section>;
+}
 
 export default function App() {
-  const [previewSetup, setPreviewSetup] = useState(() => window.location.pathname === "/setup");
-  const [email, setEmail] = useState("");
+  const [screen, setScreen] = useState<Screen>(routeScreen);
+  const [session, setSession] = useState<Session | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [selectedTenant, setSelectedTenant] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [signupValues, setSignupValues] = useState<SignupValues>({ companyName: "", branchName: "", warehouseName: "" });
+  const [signupErrors, setSignupErrors] = useState<Record<string, string>>({});
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [loginErrors, setLoginErrors] = useState<{ email?: string; password?: string }>({});
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [resetToken, setResetToken] = useState(() => window.location.hash.slice(1));
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setEmail((value) => value.trim());
-    window.history.pushState(null, "", "/setup");
-    setPreviewSetup(true);
+  useEffect(() => {
+    let active = true;
+    auth.session().then(async (current) => {
+      if (active && current) {
+        setSession(current);
+        setSelectedTenant(current.memberships[0]?.tenantId || "");
+        if (current.memberships.length === 1) {
+          try {
+            const savedWorkspace = await auth.workspace(current.memberships[0].tenantId);
+            if (active) setWorkspace(savedWorkspace);
+          } catch (error) {
+            if (active) { setScreen("signedin"); setMessage(errorMessage(error, "session")); }
+          }
+        } else setScreen("signedin");
+      }
+    }).catch((error: unknown) => {
+      if (active) setMessage(errorMessage(error, "session"));
+    }).finally(() => { if (active) setCheckingSession(false); });
+    const onPopState = () => {
+      setScreen(routeScreen());
+      setResetToken(window.location.hash.slice(1));
+      setMessage("");
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => { active = false; window.removeEventListener("popstate", onPopState); };
+  }, []);
+
+  function navigate(next: Screen) {
+    const path = next === "forgot" ? "/forgot-password" : next === "reset" ? "/reset-password" : next === "signup" ? "/signup" : "/";
+    window.history.pushState(null, "", path);
+    setScreen(next);
+    setPassword("");
+    setConfirmPassword("");
+    setMessage("");
+    setLoginErrors({});
   }
 
-  if (workspace) return <Dashboard workspace={workspace} onSignOut={() => { setWorkspace(null); setPreviewSetup(false); window.history.replaceState(null, "", "/"); }} />;
-  if (previewSetup) return <SetupWizard onComplete={(details) => { setWorkspace(details); window.history.replaceState(null, "", "/dashboard"); }} onBack={() => { window.history.replaceState(null, "", "/"); setPreviewSetup(false); }} />;
+  function updateSignup<K extends keyof SignupValues>(key: K, value: SignupValues[K]) {
+    setSignupValues((current) => ({ ...current, [key]: value }));
+    setSignupErrors((current) => ({ ...current, [key]: "" }));
+  }
 
-  return (
-    <main className="page-frame">
-      <section className="app-shell" aria-label="Stockroom sign in">
-        <div className="login-layout">
-          <section className="welcome-panel" aria-labelledby="welcome-title">
-          <a className="brand" href="#home" aria-label="Stockroom home">
-            <span className="brand-mark"><Package size={17} strokeWidth={1.8} /></span>
-            <span>stockroom<span className="brand-period">.</span></span>
-          </a>
-            <InventoryCanvas />
-            <div className="welcome-copy">
-              <div className="eyebrow"><span className="eyebrow-line" /> INVENTORY, IN SYNC</div>
-              <h1 id="welcome-title">Your stock,<br />in view.</h1>
-              <p>Keep products, branches, and warehouses moving together.</p>
-              <div className="welcome-tags"><span>Products</span><i /><span>Locations</span><i /><span>Stock</span></div>
-            </div>
-            <span className="welcome-footer">A clearer view of every location.</span>
-          </section>
+  async function submitLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const errors: { email?: string; password?: string } = {};
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = "Enter a valid work email, like you@company.com.";
+    if (!password) errors.password = "Enter your password.";
+    setLoginErrors(errors);
+    if (errors.email) { emailInputRef.current?.focus(); return; }
+    if (errors.password) { passwordInputRef.current?.focus(); return; }
+    setPending(true);
+    setMessage("");
+    try {
+      const current = await auth.login(email.trim(), password, rememberMe);
+      setSession(current);
+      setSelectedTenant(current.memberships[0]?.tenantId || "");
+      setPassword("");
+      window.history.replaceState(null, "", "/");
+      if (current.memberships.length === 1) {
+        try { setWorkspace(await auth.workspace(current.memberships[0].tenantId)); }
+        catch (error) { setScreen("signedin"); setMessage(errorMessage(error, "session")); }
+      } else setScreen("signedin");
+    } catch (error) {
+      setMessage(errorMessage(error, "signin"));
+      if (error instanceof AuthError && error.code === "invalid_credentials") setPassword("");
+    } finally { setPending(false); }
+  }
 
-          <section className="form-panel" aria-labelledby="signin-title">
-            <div className="form-content">
+  async function submitSignup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    setMessage("");
+    setSignupErrors({});
+    try {
+      const current = await auth.signup({ email: email.trim(), password, ...signupValues });
+      setSession(current);
+      setSelectedTenant(current.memberships[0]?.tenantId || "");
+      setPassword("");
+      setSignupValues({ companyName: "", branchName: "", warehouseName: "" });
+      window.history.replaceState(null, "", "/");
+      if (current.memberships.length === 1) {
+        try { setWorkspace(await auth.workspace(current.memberships[0].tenantId)); }
+        catch (error) { setScreen("signedin"); setMessage(errorMessage(error, "session")); }
+      } else setScreen("signedin");
+    } catch (error) {
+      setMessage(errorMessage(error, "signin"));
+      if (error instanceof AuthError) setSignupErrors(error.fields);
+    } finally { setPending(false); }
+  }
+
+  async function submitResetRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    setMessage("");
+    try {
+      await auth.requestPasswordReset(email.trim());
+      setMessage("If the account is eligible, password reset instructions will be sent.");
+    } catch (error) { setMessage(errorMessage(error, "reset")); }
+    finally { setPending(false); }
+  }
+
+  async function submitNewPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (password !== confirmPassword) { setMessage("The passwords do not match."); return; }
+    setPending(true);
+    setMessage("");
+    try {
+      await auth.confirmPasswordReset(resetToken, password);
+      setPassword("");
+      setConfirmPassword("");
+      setEmail("");
+      window.history.replaceState(null, "", "/");
+      setScreen("signin");
+      setMessage("Password updated. Sign in with your new password.");
+    } catch (error) { setMessage(errorMessage(error, "confirm")); }
+    finally { setPending(false); }
+  }
+
+  async function signOut() {
+    setPending(true);
+    setMessage("");
+    try {
+      await auth.logout();
+      setSession(null);
+      setWorkspace(null);
+      setSelectedTenant("");
+      setPassword("");
+      setScreen("signin");
+      window.history.replaceState(null, "", "/");
+    } catch (error) { setMessage(errorMessage(error, "logout")); }
+    finally { setPending(false); }
+  }
+
+  async function openSelectedWorkspace() {
+    const membership = session?.memberships.find((item) => item.tenantId === selectedTenant);
+    if (!membership) return;
+    setPending(true);
+    setMessage("");
+    try { setWorkspace(await auth.workspace(membership.tenantId)); }
+    catch (error) { setMessage(errorMessage(error, "session")); }
+    finally { setPending(false); }
+  }
+
+  const activeMembership = session?.memberships.find((membership) => membership.tenantId === selectedTenant);
+
+  if (workspace && session) return <Dashboard workspace={workspace} onSignOut={signOut} />;
+
+  return <main className="page-frame">
+    <section className="app-shell" aria-label="Stockroom account">
+      <div className="login-layout">
+        <WelcomePanel />
+        <section className="form-panel" aria-labelledby="account-title">
+          <div className="form-content">
+            {checkingSession ? <div className="auth-working" role="status">Checking your session…</div> : screen === "signedin" && session ? <>
               <div className="form-intro">
                 <div className="form-icon"><Package size={20} strokeWidth={1.8} /></div>
-                <p className="form-kicker">WELCOME TO STOCKROOM</p>
-                <h2 id="signin-title">Sign in to your workspace</h2>
-                <p className="form-subtitle">Get started with your work email.</p>
+                <p className="form-kicker">SIGNED IN AS {session.user.email.toUpperCase()}</p>
+                <h2 id="account-title">Your workspaces</h2>
+                <p className="form-subtitle">Choose a workspace linked to your account.</p>
               </div>
-
-              <form onSubmit={submit} className="signin-form">
-                <div className="field-group">
-                  <Label htmlFor="email">Email address</Label>
-                  <Input id="email" name="email" type="email" autoComplete="email" placeholder="you@company.com" value={email} onChange={(event) => setEmail(event.target.value)} required autoFocus />
-                </div>
-                <Button type="submit" className="submit-button">
-                  <span>Continue</span><ArrowRight size={17} />
-                </Button>
+              {session.memberships.length ? <>
+                {session.memberships.length > 1 && <div className="membership-list" role="group" aria-label="Workspaces">{session.memberships.map((membership) => <button key={membership.tenantId} type="button" className="membership-option" aria-pressed={membership.tenantId === selectedTenant} onClick={() => setSelectedTenant(membership.tenantId)}><span><strong>{membership.name}</strong><small>{membership.role.replaceAll("_", " ")}</small></span><span className="membership-check" aria-hidden="true">{membership.tenantId === selectedTenant ? "✓" : ""}</span></button>)}</div>}
+                {activeMembership && <p className="workspace-notice" role="status"><strong>{activeMembership.name}</strong> is linked to your account.</p>}
+                {message && <p className="form-message" role="alert">{message}</p>}
+                <Button type="button" className="submit-button" onClick={openSelectedWorkspace} disabled={pending}>{pending ? "Opening workspace…" : "Open workspace"}<ArrowRight size={17} /></Button>
+              </> : <p className="workspace-notice" role="status">Your session is active, but no workspace is currently available. Ask your administrator for an invitation.</p>}
+              <Button type="button" className="submit-button" onClick={signOut} disabled={pending}><LogOut size={16} />{pending ? "Signing out…" : "Sign out"}</Button>
+            </> : screen === "signup" ? <>
+              <div className="form-intro">
+                <div className="form-icon"><Package size={20} strokeWidth={1.8} /></div>
+                <p className="form-kicker">GET STARTED</p>
+                <h2 id="account-title">Create your workspace</h2>
+                <p className="form-subtitle">Your account and workspace are ready as soon as you sign up. No email verification.</p>
+              </div>
+              <form onSubmit={submitSignup} className="signin-form">
+                <div className="field-group"><Label htmlFor="signup-email">Email address</Label><Input id="signup-email" name="email" type="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} required autoFocus aria-invalid={Boolean(signupErrors.email)} aria-describedby={signupErrors.email ? "signup-email-error" : undefined} />{signupErrors.email && <span className="field-error" id="signup-email-error">{signupErrors.email}</span>}</div>
+                <div className="field-group"><Label htmlFor="signup-password">Password</Label><Input id="signup-password" name="password" type="password" autoComplete="new-password" minLength={15} maxLength={128} value={password} onChange={(event) => { setPassword(event.target.value); setSignupErrors((current) => ({ ...current, password: "" })); }} required aria-invalid={Boolean(signupErrors.password)} aria-describedby={signupErrors.password ? "signup-password-error" : "signup-password-hint"} /><span className={signupErrors.password ? "field-error" : "field-hint"} id={signupErrors.password ? "signup-password-error" : "signup-password-hint"}>{signupErrors.password || "Use at least 15 characters."}</span></div>
+                <div className="field-group"><Label htmlFor="company-name">Company name</Label><Input id="company-name" name="companyName" autoComplete="organization" maxLength={150} value={signupValues.companyName} onChange={(event) => updateSignup("companyName", event.target.value)} required aria-invalid={Boolean(signupErrors.companyName)} aria-describedby={signupErrors.companyName ? "company-name-error" : undefined} />{signupErrors.companyName && <span className="field-error" id="company-name-error">{signupErrors.companyName}</span>}</div>
+                <div className="field-group"><Label htmlFor="branch-name">First branch name</Label><Input id="branch-name" name="branchName" maxLength={150} value={signupValues.branchName} onChange={(event) => updateSignup("branchName", event.target.value)} required aria-invalid={Boolean(signupErrors.branchName)} aria-describedby={signupErrors.branchName ? "branch-name-error" : undefined} />{signupErrors.branchName && <span className="field-error" id="branch-name-error">{signupErrors.branchName}</span>}</div>
+                <div className="field-group"><Label htmlFor="warehouse-name">First warehouse name</Label><Input id="warehouse-name" name="warehouseName" maxLength={150} value={signupValues.warehouseName} onChange={(event) => updateSignup("warehouseName", event.target.value)} required aria-invalid={Boolean(signupErrors.warehouseName)} aria-describedby={signupErrors.warehouseName ? "warehouse-name-error" : undefined} />{signupErrors.warehouseName && <span className="field-error" id="warehouse-name-error">{signupErrors.warehouseName}</span>}</div>
+                {message && <p className="form-message" role="alert">{message}</p>}
+                <Button type="submit" className="submit-button" disabled={pending}>{pending ? "Creating workspace…" : "Create account"}<ArrowRight size={17} /></Button>
+                <button type="button" className="back-link" onClick={() => navigate("signin")}><ArrowLeft size={14} />Already have an account? Sign in</button>
               </form>
-
-              <p className="invite-note">Need access? Ask your workspace administrator for an invite.</p>
-            </div>
-            <div className="form-footnote"><span>SECURE WORKSPACE</span><span>© 2026 Stockroom</span></div>
-          </section>
-        </div>
-      </section>
-    </main>
-  );
+            </> : screen === "forgot" ? <>
+              <div className="form-intro">
+                <div className="form-icon"><KeyRound size={20} strokeWidth={1.8} /></div>
+                <p className="form-kicker">ACCOUNT RECOVERY</p>
+                <h2 id="account-title">Reset your password</h2>
+                <p className="form-subtitle">We’ll send instructions if this email can access a workspace.</p>
+              </div>
+              <form onSubmit={submitResetRequest} className="signin-form">
+                <div className="field-group"><Label htmlFor="reset-email">Email address</Label><Input id="reset-email" name="email" type="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} required autoFocus /></div>
+                {message && <p className={message.startsWith("If the account") ? "workspace-notice" : "form-message"} role="status">{message}</p>}
+                <Button type="submit" className="submit-button" disabled={pending}>{pending ? "Sending…" : "Send reset instructions"}<ArrowRight size={17} /></Button>
+                <button type="button" className="back-link" onClick={() => navigate("signin")}><ArrowLeft size={14} />Back to sign in</button>
+              </form>
+            </> : screen === "reset" ? <>
+              <div className="form-intro">
+                <div className="form-icon"><KeyRound size={20} strokeWidth={1.8} /></div>
+                <p className="form-kicker">ACCOUNT RECOVERY</p>
+                <h2 id="account-title">Choose a new password</h2>
+                <p className="form-subtitle">Use at least 15 characters. Your other sessions will be signed out.</p>
+              </div>
+              {!/^[A-Za-z0-9_-]{43}$/.test(resetToken) ? <><p className="form-message" role="alert">This reset link is invalid or has expired. Request a new one.</p><button type="button" className="back-link" onClick={() => navigate("forgot")}>Request another link<ArrowRight size={14} /></button></> : <form onSubmit={submitNewPassword} className="signin-form">
+                <div className="field-group"><Label htmlFor="new-password">New password</Label><Input id="new-password" name="newPassword" type="password" autoComplete="new-password" minLength={15} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} required autoFocus /></div>
+                <div className="field-group"><Label htmlFor="confirm-password">Confirm new password</Label><Input id="confirm-password" name="confirmPassword" type="password" autoComplete="new-password" minLength={15} maxLength={128} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required /></div>
+                {message && <p className="form-message" role="alert">{message}</p>}
+                <Button type="submit" className="submit-button" disabled={pending}>{pending ? "Updating…" : "Update password"}<ArrowRight size={17} /></Button>
+              </form>}
+            </> : <>
+              <div className="form-intro">
+                <h1 id="account-title">Sign in to your workspace</h1>
+                <p className="form-subtitle">Use the email and password from your invitation.</p>
+              </div>
+              <button type="button" className="google-button" onClick={() => setMessage("Google sign-in is not connected yet. Sign in with your email and password.")}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.35 12.2c0-.7-.06-1.37-.18-2.02H12v3.82h5.24a4.48 4.48 0 0 1-1.95 2.94v2.4h3.16c1.85-1.7 2.9-4.2 2.9-7.14Z"/><path fill="#34A853" d="M12 21.75c2.64 0 4.86-.88 6.48-2.4l-3.16-2.41c-.88.59-2 .94-3.32.94-2.55 0-4.71-1.72-5.48-4.04H3.25v2.48A9.78 9.78 0 0 0 12 21.75Z"/><path fill="#FBBC05" d="M6.52 13.84a5.88 5.88 0 0 1 0-3.68V7.68H3.25a9.8 9.8 0 0 0 0 8.64l3.27-2.48Z"/><path fill="#EA4335" d="M12 6.12c1.44 0 2.73.5 3.75 1.5l2.82-2.83C16.85 3.2 14.64 2.25 12 2.25a9.78 9.78 0 0 0-8.75 5.43l3.27 2.48C7.29 7.84 9.45 6.12 12 6.12Z"/></svg>Continue with Google</button>
+              <div className="login-divider"><span>or use your email</span></div>
+              <form onSubmit={submitLogin} className="signin-form login-form" noValidate>
+                <div className="login-field">
+                  <Input ref={emailInputRef} id="email" name="email" type="email" autoComplete="username" maxLength={254} placeholder=" " value={email} onChange={(event) => { setEmail(event.target.value); setLoginErrors((current) => ({ ...current, email: undefined })); }} aria-invalid={Boolean(loginErrors.email)} aria-describedby={loginErrors.email ? "email-error" : undefined} autoFocus />
+                  <Label htmlFor="email">Email address</Label>
+                  {loginErrors.email && <span className="field-error" id="email-error" role="alert">{loginErrors.email}</span>}
+                </div>
+                <div className="login-field">
+                  <Input ref={passwordInputRef} id="password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" maxLength={1024} placeholder=" " value={password} onChange={(event) => { setPassword(event.target.value); setLoginErrors((current) => ({ ...current, password: undefined })); }} aria-invalid={Boolean(loginErrors.password)} aria-describedby={loginErrors.password ? "password-error" : undefined} />
+                  <Label htmlFor="password">Password</Label>
+                  <button type="button" className="password-visibility" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword}>{showPassword ? "Hide" : "Show"}</button>
+                  {loginErrors.password && <span className="field-error" id="password-error" role="alert">{loginErrors.password}</span>}
+                </div>
+                <div className="login-options"><label><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} /><span>Keep me signed in</span></label><button type="button" className="text-link" onClick={() => navigate("forgot")}>Forgot password?</button></div>
+                {message && <p className="form-message login-message" role="alert">{message}</p>}
+                <Button type="submit" className="submit-button login-submit" disabled={pending}>{pending ? <><span className="login-spinner" aria-hidden="true" />Signing in</> : "Sign in"}</Button>
+              </form>
+              <p className="invite-note">New to Stockroom? <button type="button" className="text-link" onClick={() => navigate("signup")}>Create an account</button></p>
+            </>}
+          </div>
+          <div className="form-footnote"><span>SECURE WORKSPACE</span><span>© 2026 Stockroom</span></div>
+        </section>
+      </div>
+    </section>
+  </main>;
 }

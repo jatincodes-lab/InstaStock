@@ -6,7 +6,7 @@ This contract resolves the authentication behavior in [AUTH_FLOW.md](AUTH_FLOW.m
 
 ## Decisions
 
-- **Access is invitation-only.** There is no public account or tenant signup endpoint. A valid invitation may create a user as part of acceptance. Provision the first tenant owner through a controlled operator-run bootstrap procedure; do not expose an unauthenticated “become owner” endpoint.
+- **Signup is self-service.** `POST /auth/signup` creates a user, tenant, first branch, first warehouse, active owner membership, audit record, and session in one transaction. Do not send a verification email. The one-time operator bootstrap remains for controlled recovery only.
 - **Sign-in is one request with email and password.** Do not provide an email-existence lookup endpoint. Return the same sign-in error for unknown email, wrong password, disabled user, and unusable membership state.
 - **Use server-side opaque sessions.** Generate at least 256 bits of cryptographic randomness, send the value only in an HTTP-only cookie, and store only its SHA-256 hash in PostgreSQL. Revoke sessions on password reset, account disable, and membership removal as policy requires.
 - **Hash passwords with Node's stable `scrypt` implementation** at minimum `N=2^17, r=8, p=1`, using a unique 16-byte salt and a bounded concurrency gate. OWASP prefers Argon2id, but its current Node core API is release-candidate and no maintained Argon2 dependency is installed here; use Argon2id after adopting a stable maintained implementation. Do not invent password cryptography. [OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
@@ -21,6 +21,7 @@ All routes are under `/api/v1`. Request bodies have a small configured size limi
 | Method and path | Authentication | Purpose |
 | --- | --- | --- |
 | `GET /auth/csrf` | No | Issue/refresh the pre-auth CSRF token needed for login and recovery requests. |
+| `POST /auth/signup` | No, but CSRF and rate limits apply | Create an account and initial workspace, then sign in immediately. |
 | `POST /auth/login` | No, but CSRF and rate limits apply | Verify credentials and create a session. |
 | `GET /auth/session` | Session cookie | Return the signed-in user and currently active memberships needed for tenant selection. |
 | `POST /auth/logout` | Optional session; CSRF required | Revoke the current session and clear cookies. Safe to repeat. |
@@ -38,6 +39,7 @@ No API may create an owner/admin membership through ordinary invitation input un
 ### Request and response shape
 
 - `POST /auth/login`: `{ "email": "person@example.com", "password": "exact user input" }`. Success is `200` with `{ user, memberships }` and a new session cookie. A user with several memberships selects one in the client; a user with none receives a useful authenticated access state without tenant data. Failure is the same `401 { "error": "invalid_credentials" }` for unknown, disabled, or incorrect credentials.
+- `POST /auth/signup`: `{ "email", "password", "companyName", "branchName", "warehouseName" }`. Require a 15–128 character password and nonblank names up to 150 characters. Success is `201` with `{ user, memberships }` and a new session cookie. No verification email is sent. Existing normalized email returns `409 { "error": "account_exists" }` and creates no second account or workspace.
 - `GET /auth/session`: `200 { user, memberships }` for a live session, otherwise `401 { "error": "unauthenticated" }`. Memberships include only active tenant names, role display, and permitted branch/warehouse IDs needed by the UI. Sensitive cost data is never part of this response.
 - `POST /auth/logout`: `204` whether the session is live or already expired. Clear session and CSRF cookies with the same Path/SameSite/Secure attributes used when setting them.
 - `POST /auth/password-resets`: `{ "email": "person@example.com" }`; always return `202` with the same generic confirmation. Invalid syntax may return `400` before lookup. Do not send synchronously in the request path.
@@ -58,7 +60,7 @@ Use stable public error codes. Examples: `invalid_credentials`, `unauthenticated
 
 ## Invitation and recovery transaction rules
 
-1. Generate a random one-time token with a cryptographic RNG. Store only its SHA-256 hash; send the raw value only in the email. Give it a configured short expiry and revoke/replace it on resend.
+1. For password reset and invitations, generate a random one-time token with a cryptographic RNG. Store only its SHA-256 hash; send the raw value only in the email. Give it a configured short expiry and revoke/replace it on resend. Signup sends no email.
 2. Commit the invitation/reset record and an email-outbox message in one PostgreSQL transaction. A worker sends email and retries transient provider failures without exposing tokens to logs. Persist delivery state and alert on stuck messages.
 3. On acceptance/reset, lock the token row, then verify hash, expiry, unused/revoked state, and normalized email. Consume it, create/update the user and membership or password, add authorized location scope, write the audit event, and create/revoke sessions in the same transaction as applicable.
 4. A retry after a lost response must not create a second user, membership, or reset. A consumed token is never reusable. Two simultaneous accepts/resets allow exactly one commit.
@@ -112,6 +114,7 @@ Use the repository's `npm run verify` gate and extend it with database/API integ
 - mail provider failure/retry, outbox worker crash/lease expiry, request timeout after commit, retry without duplicate membership;
 - reset request for known and unknown email returns the same response; reset token is single use; successful reset revokes every old session;
 - first-owner bootstrap cannot be repeated or invoked by an ordinary tenant member.
+- signup creates one user, tenant, branch, warehouse, owner membership, and session; duplicate or concurrent attempts cannot create duplicates or partial records.
 
 ### Migration, logging, and client
 
@@ -121,7 +124,7 @@ Use the repository's `npm run verify` gate and extend it with database/API integ
 
 ## Implementation order and release gate
 
-1. Resolve deployment values (public origin, trusted proxy, email provider, rate-limit storage, session lifetimes, token expiries, first-owner bootstrap, password max length). Add the schema migration and migration tests.
+1. Resolve deployment values (public origin, trusted proxy, email provider for invitations and resets, rate-limit storage, session lifetimes, token expiries, bootstrap recovery, password max length). Add any required forward-only schema migration and migration tests.
 2. Implement shared request parsing, error mapping, trusted-proxy handling, rate limiting, CSRF/origin checks, audit, and email outbox.
 3. Implement invitation administration/acceptance and password reset with transaction/concurrency tests.
 4. Implement login/session/logout and tenant membership listing; prove generic errors, revocation, and tenant isolation.
