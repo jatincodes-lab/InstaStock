@@ -156,7 +156,8 @@ test("valid unbatched opening stock posts one document, movement, balance, valua
   assert.deepEqual(insertDocument.params, [tenantId, "OS-000001", warehouseId, validBody.idempotencyKey, "user-1"]);
   const line = pool.statements.find(({ sql }) => sql.includes("INSERT INTO stockroom.stock_document_lines"));
   assert.equal(line.params[5], "2.125"); assert.equal(line.params[6], "4.5");
-  assert.equal(pool.statements.some(({ sql }) => sql.includes("INSERT INTO stockroom.stock_movements")), true);
+  const movement = pool.statements.find(({ sql }) => sql.includes("INSERT INTO stockroom.stock_movements"));
+  assert.match(movement.sql, /\(\$2::uuid\)::text/);
   assert.equal(pool.statements.some(({ sql }) => sql.includes("INSERT INTO stockroom.stock_balances")), true);
   assert.equal(pool.statements.some(({ sql }) => sql.includes("INSERT INTO stockroom.stock_valuations")), true);
   assert.equal(pool.statements.some(({ sql }) => sql.includes("'stock.opening_posted'")), true);

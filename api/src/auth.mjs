@@ -800,7 +800,7 @@ export async function createAuthApi(pool, options = {}) {
             );
             await client.query(
               `INSERT INTO stockroom.stock_movements(tenant_id,document_line_id,warehouse_id,product_id,product_batch_id,event_type,quantity_delta,unit_cost,value_delta,business_date,actor_id,posting_key)
-               VALUES ($1,$2,$3,$4,$5,'adjustment',$6,$7,$8,current_date,$9,$2::text)`,
+               VALUES ($1,$2,$3,$4,$5,'adjustment',$6,$7,$8,current_date,$9,($2::uuid)::text)`,
               [tenantId, documentLine.id, warehouseId, line.productId, line.batchId, line.quantityDelta, costScaled === null ? null : `${costScaled / 10000n}.${String(costScaled % 10000n).padStart(4, "0")}`, `${valueDeltaScaled < 0n ? "-" : ""}${(valueDeltaScaled < 0n ? -valueDeltaScaled : valueDeltaScaled) / 10000n}.${String((valueDeltaScaled < 0n ? -valueDeltaScaled : valueDeltaScaled) % 10000n).padStart(4, "0")}`, session.user_id]
             );
             if (deltaScaled > 0n && line.batchId) await client.query(
@@ -1034,7 +1034,7 @@ export async function createAuthApi(pool, options = {}) {
             );
             await client.query(
               `INSERT INTO stockroom.stock_movements(tenant_id,document_line_id,warehouse_id,product_id,product_batch_id,event_type,quantity_delta,unit_cost,value_delta,business_date,actor_id,posting_key)
-               VALUES ($1,$2,$3,$4,$5,'adjustment',$6,$7,CASE WHEN $7::numeric IS NULL THEN 0 ELSE round($6::numeric*$7::numeric,4) END,current_date,$8,$2::text)`,
+                 VALUES ($1,$2,$3,$4,$5,'adjustment',$6,$7,CASE WHEN $7::numeric IS NULL THEN 0 ELSE round($6::numeric*$7::numeric,4) END,current_date,$8,($2::uuid)::text)`,
               [tenantId, documentLine.id, warehouseId, line.productId, productBatchId, line.quantity, line.unitCost, session.user_id]
             );
             if (productBatchId) {

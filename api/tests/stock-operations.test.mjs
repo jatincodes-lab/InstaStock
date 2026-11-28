@@ -157,6 +157,7 @@ test("positive adjustment atomically updates ledger, balance, valuation, documen
   assert.equal(response.status, 201, response.body);
   assert.equal(bodyOf(response).documentNumber, "ADJ-000003");
   const movement = pool.statements.find(({ sql }) => sql.includes("INSERT INTO stockroom.stock_movements"));
+  assert.match(movement.sql, /\(\$2::uuid\)::text/);
   assert.equal(movement.params[5], "2");
   assert.equal(movement.params[7], "8.0000");
   assert.equal(pool.statements.find(({ sql }) => sql.includes("UPDATE stockroom.stock_valuations SET")).params[3], "2.000");
