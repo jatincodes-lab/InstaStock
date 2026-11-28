@@ -3,7 +3,6 @@
   "services": {
     "api": {
       "root": "api",
-      "runtime": "node",
       "entrypoint": "src/server.mjs"
     },
     "web": {
