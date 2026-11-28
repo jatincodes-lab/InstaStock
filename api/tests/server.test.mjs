@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Readable } from "node:stream";
 import { createHandler } from "../src/app.mjs";
+import { createAuthApi } from "../src/auth.mjs";
 import { hashToken, readCookie } from "../src/security.mjs";
 
 const authOptions = {
@@ -90,6 +91,29 @@ test("unknown routes return a JSON 404", async () => {
 
   assert.equal(res.status, 404);
   assert.deepEqual(JSON.parse(res.body), { error: "not_found" });
+});
+
+test("unexpected API errors are logged with a request ID while response details stay generic", async () => {
+  const auth = await createAuthApi({ query: async () => {} }, authOptions);
+  const res = response();
+  const log = console.error;
+  let logged;
+  console.error = (message, details) => { logged = { message, details }; };
+  try {
+    await auth.onError(Object.assign(new Error("column stock_documents.missing does not exist"), { code: "42703" }), {
+      requestId: "request-123", method: "POST", url: "/api/v1/tenants/11111111-1111-1111-1111-111111111111/warehouses/22222222-2222-2222-2222-222222222222/opening-stock?secret=hidden",
+    }, res);
+  } finally {
+    console.error = log;
+  }
+
+  assert.equal(res.status, 503);
+  assert.deepEqual(JSON.parse(res.body), { error: "service_unavailable" });
+  assert.equal(logged.message, "[api] request failed");
+  assert.deepEqual(logged.details, {
+    requestId: "request-123", method: "POST", route: "/api/v1/tenants/:id/warehouses/:id/opening-stock",
+    code: "42703", name: "Error", message: "column stock_documents.missing does not exist",
+  });
 });
 
 test("CSRF bootstrap sets a token cookie and disables caching", async () => {

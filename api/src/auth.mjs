@@ -1368,6 +1368,14 @@ export async function createAuthApi(pool, options = {}) {
       }
       if (error.code === "23505") { json(res, 409, { error: "conflict" }); return; }
       if (error.code === "23503" || error.code === "23514") { json(res, 400, { error: "validation_failed" }); return; }
+      console.error("[api] request failed", {
+        requestId: req.requestId || null,
+        method: req.method || null,
+        route: String(req.url || "").split("?", 1)[0].replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ":id"),
+        code: typeof error.code === "string" ? error.code : null,
+        name: typeof error.name === "string" ? error.name : "Error",
+        message: typeof error.message === "string" ? error.message.slice(0, 300) : "Unknown error",
+      });
       json(res, 503, { error: "service_unavailable" });
     },
   };
