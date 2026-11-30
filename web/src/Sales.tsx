@@ -1,0 +1,152 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ChevronLeft, ChevronRight, Eye, Package, Pencil, Plus, Truck } from "lucide-react";
+import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
+import { Label } from "./components/ui/label";
+import type { Contact, ContactFilters } from "./Contacts";
+import type { Product } from "./ProductCatalog";
+import { AuthError } from "./lib/auth.mjs";
+import "./sales.css";
+
+export type SalesStatus = "draft" | "confirmed" | "partially_dispatched" | "closed" | "cancelled";
+export type SalesFilters = { status: "all" | "open" | SalesStatus; limit: number; offset: number };
+export type SalesLineInput = { productId: string; quantity: string; unitPrice?: string | null };
+export type SalesOrderInput = { idempotencyKey?: string; customerId: string; warehouseId: string; orderedOn: string; lines: SalesLineInput[] };
+export type SalesDispatchInput = { idempotencyKey: string; businessDate: string; lines: { salesOrderLineId: string; quantity: string }[] };
+export type SalesLine = { id: string; productId: string; sku: string; name: string; unit: string; trackBatches: boolean; orderedQuantity: string; dispatchedQuantity: string; remainingQuantity: string; reservedQuantity: string; unitPrice?: string };
+export type SalesOrder = { id: string; orderNumber: string; status: SalesStatus; customer: { id: string; name: string }; warehouse: { id: string; name: string }; orderedOn: string; createdAt: string; canReadPrices: boolean; lines: SalesLine[]; dispatches: { id: string; documentNumber: string; businessDate: string; postedAt: string; lineCount: number; totalQuantity: string }[] };
+export type SalesSummary = Omit<SalesOrder, "lines" | "dispatches" | "canReadPrices" | "createdAt"> & { lineCount: number };
+export type SalesPage = { orders: SalesSummary[]; total: number; limit: number; offset: number; canReadPrices: boolean; canCreate: boolean; canConfirm: boolean; canDispatch: boolean };
+type WarehouseOption = { id: string; name: string; branchName: string };
+
+const emptyLine = (): SalesLineInput => ({ productId: "", quantity: "", unitPrice: "" });
+const today = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; };
+const displayStatus = (status: SalesStatus) => status.replaceAll("_", " ");
+function errorMessage(error: unknown) {
+  const code = error instanceof AuthError ? error.code : "";
+  if (code === "unauthenticated") return "Your session expired. Sign in again to manage sales.";
+  if (code === "forbidden" || code === "not_found") return "You do not have permission to perform this sales action.";
+  if (code === "insufficient_stock") return "There is not enough unreserved stock to confirm this order.";
+  if (code === "reserved_stock_unavailable") return "Reserved stock is no longer available. Reload the order and check the batch or stock status.";
+  if (code === "stock_reserved") return "This adjustment would use stock reserved for a confirmed sales order.";
+  if (code === "idempotency_conflict") return "This request key was already used for different details. Reload and try again.";
+  if (code.includes("quantity_exceeded")) return "The dispatch quantity exceeds the remaining order quantity.";
+  if (code.startsWith("sales_order_") || code.startsWith("sales_customer_") || code.startsWith("sales_products_")) return "The order changed or is no longer available for this action. Reload it and try again.";
+  if (code === "validation_failed") return "Check the sales order details and try again.";
+  return "The sales action could not be completed. Check your connection and try again.";
+}
+
+export default function Sales({ orders, total, filters, loading, loadError, products, warehouses, canReadPrices, canCreate, canConfirm, canDispatch, onFilter, onReload, onLoadOrder, onSearchCustomers, onSaveOrder, onSetStatus, onDispatch }: {
+  orders: SalesSummary[]; total: number; filters: SalesFilters; loading: boolean; loadError: string; products: Product[]; warehouses: WarehouseOption[];
+  canReadPrices: boolean; canCreate: boolean; canConfirm: boolean; canDispatch: boolean;
+  onFilter: (filters: SalesFilters) => void; onReload: () => void; onLoadOrder: (id: string) => Promise<SalesOrder>;
+  onSearchCustomers: (filters: Partial<ContactFilters>) => Promise<Contact[]>; onSaveOrder: (input: SalesOrderInput, orderId?: string) => Promise<void>;
+  onSetStatus: (orderId: string, status: "confirmed" | "cancelled" | "closed") => Promise<SalesOrder>;
+  onDispatch: (orderId: string, input: SalesDispatchInput) => Promise<void>;
+}) {
+  const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "dispatch" | null>(null);
+  const [editingId, setEditingId] = useState<string>(); const [selectedId, setSelectedId] = useState<string>(); const [selectedOrder, setSelectedOrder] = useState<SalesOrder>();
+  const [detailLoading, setDetailLoading] = useState(false); const [customerSearch, setCustomerSearch] = useState(""); const [customers, setCustomers] = useState<Contact[]>([]); const [customerError, setCustomerError] = useState("");
+  const [orderInput, setOrderInput] = useState<SalesOrderInput>({ idempotencyKey: crypto.randomUUID(), customerId: "", warehouseId: "", orderedOn: today(), lines: [emptyLine()] });
+  const [dispatchInput, setDispatchInput] = useState<SalesDispatchInput>({ idempotencyKey: "", businessDate: today(), lines: [] });
+  const [formError, setFormError] = useState(""); const [busy, setBusy] = useState(false); const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => { const dialog = dialogRef.current; if (dialogMode && dialog && !dialog.open) dialog.showModal(); if (!dialogMode && dialog?.open) dialog.close(); }, [dialogMode]);
+  useEffect(() => {
+    if (dialogMode !== "edit") return;
+    let current = true; setCustomerError("");
+    const timer = window.setTimeout(() => onSearchCustomers({ q: customerSearch, role: "customer", status: "active", limit: 100, offset: 0 }).then((items) => { if (current) setCustomers(items); }).catch(() => { if (current) { setCustomers([]); setCustomerError("Customer list could not be loaded. Close this form and try again."); } }), 180);
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [dialogMode, customerSearch, onSearchCustomers]);
+  useEffect(() => {
+    if (dialogMode !== "detail" || !selectedId) return;
+    let current = true; setDetailLoading(true); setFormError("");
+    onLoadOrder(selectedId).then((order) => { if (current) setSelectedOrder(order); }).catch((error) => { if (current) setFormError(errorMessage(error)); }).finally(() => { if (current) setDetailLoading(false); });
+    return () => { current = false; };
+  }, [dialogMode, selectedId, onLoadOrder]);
+
+  function openNew() {
+    setEditingId(undefined); setCustomerSearch(""); setFormError("");
+    setOrderInput({ idempotencyKey: crypto.randomUUID(), customerId: "", warehouseId: warehouses[0]?.id || "", orderedOn: today(), lines: [emptyLine()] }); setDialogMode("edit");
+  }
+  function openEdit(order: SalesOrder) {
+    setEditingId(order.id); setCustomerSearch(order.customer.name); setFormError("");
+    setOrderInput({ customerId: order.customer.id, warehouseId: order.warehouse.id, orderedOn: order.orderedOn, lines: order.lines.map((line) => ({ productId: line.productId, quantity: line.orderedQuantity, unitPrice: line.unitPrice || "" })) }); setDialogMode("edit");
+  }
+  function openDetail(id: string) { setSelectedId(id); setSelectedOrder(undefined); setFormError(""); setDialogMode("detail"); }
+  function openDispatch(order: SalesOrder) {
+    setDispatchInput({ idempotencyKey: crypto.randomUUID(), businessDate: today(), lines: order.lines.filter((line) => Number(line.remainingQuantity) > 0).map((line) => ({ salesOrderLineId: line.id, quantity: "" })) });
+    setFormError(""); setDialogMode("dispatch");
+  }
+  async function saveOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (busy) return;
+    const lines = orderInput.lines.filter((line) => line.productId && line.quantity.trim());
+    if (!orderInput.customerId || !orderInput.warehouseId || !lines.length) { setFormError("Choose a customer, warehouse, and at least one product line."); return; }
+    setBusy(true); setFormError("");
+    try { await onSaveOrder({ ...orderInput, lines: lines.map((line) => ({ ...line, unitPrice: line.unitPrice?.trim() || null })) }, editingId); setDialogMode(null); onReload(); }
+    catch (error) { setFormError(errorMessage(error)); } finally { setBusy(false); }
+  }
+  async function runStatus(status: "confirmed" | "cancelled" | "closed") {
+    if (!selectedOrder || busy) return;
+    const question = status === "confirmed" ? `Confirm ${selectedOrder.orderNumber} and reserve stock?` : status === "cancelled" ? `Cancel ${selectedOrder.orderNumber}? Reserved stock will be released.` : `Close ${selectedOrder.orderNumber}? Any unshipped quantity will be cancelled and its reservation released.`;
+    if (status !== "confirmed" && !window.confirm(question)) return;
+    setBusy(true); setFormError("");
+    try { setSelectedOrder(await onSetStatus(selectedOrder.id, status)); onReload(); } catch (error) { setFormError(errorMessage(error)); } finally { setBusy(false); }
+  }
+  async function postDispatch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (busy || !selectedOrder) return;
+    const lines = dispatchInput.lines.filter((line) => line.quantity.trim());
+    if (!lines.length) { setFormError("Enter a dispatch quantity for at least one line."); return; }
+    setBusy(true); setFormError("");
+    try { await onDispatch(selectedOrder.id, { ...dispatchInput, lines }); const updated = await onLoadOrder(selectedOrder.id); setSelectedOrder(updated); onReload(); setDialogMode("detail"); }
+    catch (error) { setFormError(errorMessage(error)); } finally { setBusy(false); }
+  }
+  const start = total ? filters.offset + 1 : 0; const end = Math.min(filters.offset + filters.limit, total);
+  const statuses: Exclude<SalesFilters["status"], "all">[] = ["open", "draft", "confirmed", "partially_dispatched", "closed", "cancelled"];
+
+  return <>
+    <div className="dash-page-heading sales-heading"><div><p className="dash-eyebrow">CUSTOMER WORKFLOW</p><h1>Sales</h1><p>Reserve stock for customer orders and record each dispatch.</p></div>{canCreate && <Button onClick={openNew} disabled={!products.length || !warehouses.length}><Plus size={15} />New sales order</Button>}</div>
+    <div className="sales-filters"><label><span>Status</span><select value={filters.status} onChange={(event) => onFilter({ ...filters, status: event.target.value as SalesFilters["status"], offset: 0 })}><option value="all">All orders</option>{statuses.map((status) => <option key={status} value={status}>{status === "open" ? "Open orders" : displayStatus(status)}</option>)}</select></label><span className="sales-count">{total} {total === 1 ? "order" : "orders"}</span></div>
+    {loadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load sales</h2><p>{loadError}</p><Button variant="ghost" onClick={onReload}>Try again</Button></section> : loading ? <p className="auth-working" role="status">Loading sales orders…</p> : orders.length === 0 ? <section className="dash-card sales-empty"><Truck size={29} /><h2>No sales orders yet</h2><p>Start a customer order to reserve stock and prepare dispatches.</p>{canCreate && <Button onClick={openNew} disabled={!products.length || !warehouses.length}><Plus size={15} />Create sales order</Button>}</section> : <>
+      <section className="sales-list" aria-label="Sales orders">{orders.map((order) => <article className="dash-card sales-card" key={order.id}>
+        <div className="sales-card-icon"><Package size={17} /></div><div className="sales-card-main"><strong>{order.orderNumber}</strong><span>{order.customer.name}</span></div>
+        <div className="sales-card-location"><span>{order.warehouse.name}</span><small>{order.lineCount} {order.lineCount === 1 ? "line" : "lines"} · {order.orderedOn}</small></div>
+        <span className={`sales-status is-${order.status}`}>{displayStatus(order.status)}</span><Button variant="ghost" onClick={() => openDetail(order.id)}><Eye size={14} />View</Button>
+      </article>)}</section>
+      <div className="sales-pagination"><span>{start}–{end} of {total}</span><Button variant="ghost" disabled={filters.offset === 0} onClick={() => onFilter({ ...filters, offset: Math.max(0, filters.offset - filters.limit) })}><ChevronLeft size={14} />Previous</Button><Button variant="ghost" disabled={filters.offset + filters.limit >= total} onClick={() => onFilter({ ...filters, offset: filters.offset + filters.limit })}>Next<ChevronRight size={14} /></Button></div>
+    </>}
+
+    <dialog ref={dialogRef} className="product-dialog sales-dialog" aria-labelledby="sales-dialog-title" onCancel={(event) => { event.preventDefault(); if (!busy) setDialogMode(null); }} onClose={() => setDialogMode(null)}>
+      {dialogMode === "edit" && <form className="product-dialog-form" onSubmit={saveOrder}>
+        <header className="product-dialog-header"><div><p className="dash-eyebrow">SALES ORDER</p><h2 id="sales-dialog-title">{editingId ? "Edit draft order" : "New sales order"}</h2><p>Confirm the order after checking its customer and quantities.</p></div></header>
+        <div className="product-dialog-body sales-form-body">
+          <div className="sales-form-grid"><div className="product-field"><Label htmlFor="sales-customer-search">Find customer</Label><Input id="sales-customer-search" placeholder="Search customers" value={customerSearch} onChange={(event) => { setCustomerSearch(event.target.value); setOrderInput((current) => ({ ...current, customerId: "" })); }} /><Label htmlFor="sales-customer">Customer <span aria-hidden="true">*</span></Label><select id="sales-customer" value={orderInput.customerId} onChange={(event) => { setOrderInput({ ...orderInput, customerId: event.target.value }); setCustomerSearch(customers.find((item) => item.id === event.target.value)?.name || ""); }} required><option value="">Choose customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select>{customerError && <p className="product-error" role="alert">{customerError}</p>}</div>
+            <div className="product-field"><Label htmlFor="sales-warehouse">Dispatch from <span aria-hidden="true">*</span></Label><select id="sales-warehouse" value={orderInput.warehouseId} onChange={(event) => setOrderInput({ ...orderInput, warehouseId: event.target.value })} required><option value="">Choose warehouse</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.branchName} · {warehouse.name}</option>)}</select></div>
+            <div className="product-field"><Label htmlFor="sales-ordered-on">Order date <span aria-hidden="true">*</span></Label><Input id="sales-ordered-on" type="date" value={orderInput.orderedOn} onChange={(event) => setOrderInput({ ...orderInput, orderedOn: event.target.value })} required /></div></div>
+          <div className="sales-line-heading"><h3>Products</h3><Button type="button" variant="ghost" onClick={() => setOrderInput((current) => ({ ...current, lines: [...current.lines, emptyLine()] }))}><Plus size={14} />Add line</Button></div>
+          {orderInput.lines.map((line, index) => <div className="sales-order-line" key={index}><div className="product-field"><Label htmlFor={`sales-product-${index}`}>Product</Label><select id={`sales-product-${index}`} value={line.productId} onChange={(event) => setOrderInput((current) => ({ ...current, lines: current.lines.map((item, row) => row === index ? { ...item, productId: event.target.value } : item) }))}><option value="">Choose product</option>{products.map((product) => <option key={product.id} value={product.id} disabled={orderInput.lines.some((item, row) => row !== index && item.productId === product.id)}>{product.sku} · {product.name}</option>)}</select></div>
+            <div className="product-field"><Label htmlFor={`sales-quantity-${index}`}>Quantity</Label><Input id={`sales-quantity-${index}`} type="number" min="0.001" step={line.productId && !["Kg", "Gram", "Litre", "Meter"].includes(products.find((item) => item.id === line.productId)?.unit || "") ? "1" : "0.001"} value={line.quantity} onChange={(event) => setOrderInput((current) => ({ ...current, lines: current.lines.map((item, row) => row === index ? { ...item, quantity: event.target.value } : item) }))} /></div>
+            {canReadPrices && <div className="product-field"><Label htmlFor={`sales-price-${index}`}>Unit sale price</Label><Input id={`sales-price-${index}`} type="number" min="0" step="0.0001" value={line.unitPrice || ""} onChange={(event) => setOrderInput((current) => ({ ...current, lines: current.lines.map((item, row) => row === index ? { ...item, unitPrice: event.target.value } : item) }))} placeholder="Optional" /></div>}
+            <button type="button" className="sales-remove-line" aria-label="Remove product line" disabled={orderInput.lines.length < 2} onClick={() => setOrderInput((current) => ({ ...current, lines: current.lines.filter((_, row) => row !== index) }))}>×</button></div>)}
+          {formError && <p className="product-error" role="alert">{formError}</p>}
+        </div><footer className="product-dialog-footer"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDialogMode(null)}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save draft"}</Button></footer>
+      </form>}
+
+      {dialogMode === "detail" && <div className="product-dialog-form"><header className="product-dialog-header"><div><p className="dash-eyebrow">SALES ORDER</p><h2 id="sales-dialog-title">{selectedOrder?.orderNumber || "Sales order"}</h2>{selectedOrder && <p>{selectedOrder.customer.name} · {selectedOrder.warehouse.name}</p>}</div></header>
+        <div className="product-dialog-body sales-detail-body">{detailLoading ? <p role="status">Loading order…</p> : formError ? <div className="product-error" role="alert">{formError}<Button type="button" variant="ghost" onClick={() => selectedId && openDetail(selectedId)}>Try again</Button></div> : selectedOrder && <>
+          <div className="sales-detail-meta"><span className={`sales-status is-${selectedOrder.status}`}>{displayStatus(selectedOrder.status)}</span><span>Ordered {selectedOrder.orderedOn}</span></div>
+          <div className="sales-detail-lines">{selectedOrder.lines.map((line) => <div className="sales-detail-line" key={line.id}><div><strong>{line.name}</strong><small>{line.sku} · {line.unit}{line.trackBatches ? " · batch tracked" : ""}</small></div><span>Ordered {line.orderedQuantity}</span><span>Dispatched {line.dispatchedQuantity}</span><strong>Due {line.remainingQuantity}</strong>{selectedOrder.canReadPrices && line.unitPrice !== undefined && <small>₹{Number(line.unitPrice).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} / unit</small>}{Number(line.reservedQuantity) > 0 && <small>{line.reservedQuantity} reserved</small>}</div>)}</div>
+          {selectedOrder.dispatches.length > 0 && <section className="sales-dispatch-history"><h3>Dispatch history</h3>{selectedOrder.dispatches.map((dispatch) => <div key={dispatch.id}><strong>{dispatch.documentNumber}</strong><span>{dispatch.businessDate} · {dispatch.totalQuantity} units</span></div>)}</section>}
+          <div className="sales-detail-actions">{selectedOrder.status === "draft" && canCreate && <Button type="button" variant="ghost" disabled={busy} onClick={() => openEdit(selectedOrder)}><Pencil size={14} />Edit draft</Button>}{selectedOrder.status === "draft" && canConfirm && <Button type="button" disabled={busy} onClick={() => void runStatus("confirmed")}>Confirm and reserve</Button>}{["confirmed", "partially_dispatched"].includes(selectedOrder.status) && canDispatch && <Button type="button" disabled={busy} onClick={() => openDispatch(selectedOrder)}><Truck size={14} />Record dispatch</Button>}{["draft", "confirmed"].includes(selectedOrder.status) && canConfirm && <Button type="button" variant="ghost" disabled={busy} onClick={() => void runStatus("cancelled")}>Cancel order</Button>}{selectedOrder.status === "partially_dispatched" && canConfirm && <Button type="button" variant="ghost" disabled={busy} onClick={() => void runStatus("closed")}>Close remaining</Button>}</div>
+        </>}</div><footer className="product-dialog-footer"><Button type="button" variant="ghost" onClick={() => setDialogMode(null)}>Done</Button></footer>
+      </div>}
+
+      {dialogMode === "dispatch" && selectedOrder && <form className="product-dialog-form" onSubmit={postDispatch}><header className="product-dialog-header"><div><p className="dash-eyebrow">STOCK DISPATCH</p><h2 id="sales-dialog-title">{selectedOrder.orderNumber}</h2><p>Enter what is leaving this warehouse. Reserved batches are allocated by earliest expiry.</p></div></header>
+        <div className="product-dialog-body sales-form-body"><div className="sales-form-grid"><div className="product-field"><Label htmlFor="dispatch-date">Dispatch date</Label><Input id="dispatch-date" type="date" required value={dispatchInput.businessDate} onChange={(event) => setDispatchInput({ ...dispatchInput, businessDate: event.target.value })} /></div></div>
+          {dispatchInput.lines.map((line, index) => { const orderLine = selectedOrder.lines.find((item) => item.id === line.salesOrderLineId)!; return <div className="sales-dispatch-line" key={line.salesOrderLineId}><div><strong>{orderLine.name}</strong><small>{orderLine.sku} · {orderLine.remainingQuantity} remaining{orderLine.trackBatches ? " · reserved by batch" : ""}</small></div><div className="product-field"><Label htmlFor={`dispatch-quantity-${index}`}>Dispatch quantity</Label><Input id={`dispatch-quantity-${index}`} type="number" min="0.001" max={orderLine.remainingQuantity} step={! ["Kg", "Gram", "Litre", "Meter"].includes(orderLine.unit) ? "1" : "0.001"} value={line.quantity} onChange={(event) => setDispatchInput((current) => ({ ...current, lines: current.lines.map((item, row) => row === index ? { ...item, quantity: event.target.value } : item) }))} /></div></div>; })}
+          {formError && <p className="product-error" role="alert">{formError}</p>}
+        </div><footer className="product-dialog-footer"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDialogMode("detail")}>Back</Button><Button type="submit" disabled={busy}>{busy ? "Posting…" : "Post dispatch"}</Button></footer>
+      </form>}
+    </dialog>
+  </>;
+}

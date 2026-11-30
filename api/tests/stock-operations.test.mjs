@@ -20,7 +20,7 @@ const validBody = { idempotencyKey: key, reason: "Physical count correction", en
 
 function poolFor({ permissions = ["stock.read", "adjustments.post", "reports.cost.read"], role = "tenant_owner", scopeAllowed = true,
   products = [{ id: productId, track_batches: false, allows_fraction: true }], batches = [], balance = null, valuation = null,
-  stockRows = [], movementRows = [], prior = null, priorLines = [], failAt = null, session = true } = {}) {
+  stockRows = [], movementRows = [], prior = null, priorLines = [], failAt = null, session = true, reservedQuantity = "0.000" } = {}) {
   const statements = [];
   const pool = {
     statements,
@@ -48,6 +48,7 @@ function poolFor({ permissions = ["stock.read", "adjustments.post", "reports.cos
           if (sql.includes("INSERT INTO stockroom.document_number_sequences") && sql.includes("'adjustment'")) return { rows: [{ prefix: "ADJ-", allocated: "3" }] };
           if (sql.includes("INSERT INTO stockroom.stock_documents") && sql.includes("'adjustment'")) return { rows: [{ id: documentId }] };
           if (sql.includes("SELECT quantity_on_hand::text FROM stockroom.stock_balances")) return { rows: balance ? [balance] : [] };
+          if (sql.includes("SELECT COALESCE(sum(quantity),0)::text AS quantity FROM stockroom.stock_reservations")) return { rows: [{ quantity: reservedQuantity }] };
           if (sql.includes("SELECT quantity_on_hand::text,inventory_value::text,average_unit_cost::text FROM stockroom.stock_valuations")) return { rows: valuation ? [valuation] : [] };
           if (sql.includes("UPDATE stockroom.stock_valuations SET")) return { rows: [], rowCount: 1 };
           if (sql.includes("INSERT INTO stockroom.stock_document_lines")) return { rows: [{ id: lineId }] };
@@ -178,6 +179,8 @@ test("negative adjustment removes quantity at average cost and rejects taking st
   assert.equal(movement.params[5], "-2"); assert.equal(movement.params[7], "-8.0000");
   const underflow = await call(poolFor({ balance: { quantity_on_hand: "1.000" } }), adjustmentPath, { method: "POST", body: decrease });
   assert.equal(underflow.status, 409); assert.deepEqual(bodyOf(underflow), { error: "insufficient_stock" });
+  const reserved = await call(poolFor({ balance: { quantity_on_hand: "5.000" }, reservedQuantity: "4.000" }), adjustmentPath, { method: "POST", body: decrease });
+  assert.equal(reserved.status, 409); assert.deepEqual(bodyOf(reserved), { error: "stock_reserved" });
 });
 
 test("unvalued adjustments keep valuation unknown and batch balances use the batch-specific row", async () => {

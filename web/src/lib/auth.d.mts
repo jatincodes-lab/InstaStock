@@ -4,6 +4,7 @@ import type { OpeningStockRequest, OpeningStockSnapshot } from "../OpeningStock"
 import type { StockAdjustmentRequest, StockMovementPage, StockOnHandSnapshot } from "../StockOnHand";
 import type { Contact, ContactFilters, ContactInput } from "../Contacts";
 import type { PurchaseFilters, PurchaseOrder, PurchaseOrderInput, PurchasePage, PurchaseReceiptInput } from "../Purchases";
+import type { SalesDispatchInput, SalesFilters, SalesOrder, SalesOrderInput, SalesPage } from "../Sales";
 
 export type Membership = {
   tenantId: string;
@@ -48,6 +49,12 @@ export function createAuthClient(options?: {
   updatePurchaseOrder(tenantId: string, orderId: string, input: PurchaseOrderInput): Promise<PurchaseOrder>;
   setPurchaseOrderStatus(tenantId: string, orderId: string, status: "confirmed" | "cancelled" | "closed"): Promise<PurchaseOrder>;
   receivePurchaseOrder(tenantId: string, orderId: string, input: PurchaseReceiptInput): Promise<{ id: string; documentNumber: string; replay: boolean }>;
+  sales(tenantId: string, filters?: Partial<SalesFilters>): Promise<SalesPage>;
+  salesOrder(tenantId: string, orderId: string): Promise<SalesOrder>;
+  createSalesOrder(tenantId: string, input: SalesOrderInput & { idempotencyKey: string }): Promise<SalesOrder>;
+  updateSalesOrder(tenantId: string, orderId: string, input: SalesOrderInput): Promise<SalesOrder>;
+  setSalesOrderStatus(tenantId: string, orderId: string, status: "confirmed" | "cancelled" | "closed"): Promise<SalesOrder>;
+  dispatchSalesOrder(tenantId: string, orderId: string, input: SalesDispatchInput): Promise<{ id: string; documentNumber: string; replay: boolean }>;
   products(tenantId: string): Promise<Product[]>;
   createProduct(tenantId: string, product: {
     sku: string;

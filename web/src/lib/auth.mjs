@@ -69,6 +69,22 @@ function isPurchaseOrder(value) {
       (line.unitCostEstimate === undefined || typeof line.unitCostEstimate === "string" && /^\d+(?:\.\d+)?$/.test(line.unitCostEstimate)));
 }
 
+const SALES_STATUSES = ["draft", "confirmed", "partially_dispatched", "closed", "cancelled"];
+function isSalesSummary(value) {
+  return value && UUID.test(value.id) && typeof value.orderNumber === "string" && SALES_STATUSES.includes(value.status) &&
+    value.customer && UUID.test(value.customer.id) && typeof value.customer.name === "string" && value.warehouse && UUID.test(value.warehouse.id) && typeof value.warehouse.name === "string" &&
+    typeof value.orderedOn === "string" && /^\d{4}-\d\d-\d\d$/.test(value.orderedOn) && Number.isInteger(value.lineCount) && value.lineCount >= 1;
+}
+function isSalesOrder(value) {
+  return isSalesSummary(value && { ...value, lineCount: Array.isArray(value.lines) ? value.lines.length : -1 }) &&
+    typeof value.canReadPrices === "boolean" && Array.isArray(value.lines) && value.lines.every((line) => line && UUID.test(line.id) && UUID.test(line.productId) &&
+      typeof line.sku === "string" && typeof line.name === "string" && typeof line.unit === "string" && typeof line.trackBatches === "boolean" &&
+      [line.orderedQuantity, line.dispatchedQuantity, line.remainingQuantity, line.reservedQuantity].every((quantity) => typeof quantity === "string" && /^\d+(?:\.\d+)?$/.test(quantity)) &&
+      (line.unitPrice === undefined || typeof line.unitPrice === "string" && /^\d+(?:\.\d+)?$/.test(line.unitPrice))) &&
+    Array.isArray(value.dispatches) && value.dispatches.every((dispatch) => dispatch && UUID.test(dispatch.id) && typeof dispatch.documentNumber === "string" &&
+      typeof dispatch.businessDate === "string" && Number.isInteger(dispatch.lineCount) && dispatch.lineCount >= 1 && typeof dispatch.totalQuantity === "string");
+}
+
 function isProduct(value) {
   return value && typeof value.id === "string" && typeof value.sku === "string" && typeof value.name === "string" &&
     ["Piece", "Box", "Kg", "Gram", "Litre", "Meter"].includes(value.unit) && typeof value.trackBatches === "boolean" &&
@@ -266,6 +282,44 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/purchases/${encodeURIComponent(orderId)}/receipts`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
       if (!result?.receipt || !UUID.test(result.receipt.id) || typeof result.receipt.documentNumber !== "string" || typeof result.receipt.replay !== "boolean") throw new AuthError(0, "invalid_response");
       return result.receipt;
+    },
+
+    async sales(tenantId, filters = {}) {
+      const query = new URLSearchParams({ status: filters.status || "all", limit: String(filters.limit || 50), offset: String(filters.offset || 0) });
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/sales?${query}`, { root: "/api/v1" });
+      if (!Array.isArray(result?.orders) || !result.orders.every(isSalesSummary) || !Number.isInteger(result.total) || result.total < 0 || !Number.isInteger(result.limit) || !Number.isInteger(result.offset) ||
+        typeof result.canReadPrices !== "boolean" || typeof result.canCreate !== "boolean" || typeof result.canConfirm !== "boolean" || typeof result.canDispatch !== "boolean") throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async salesOrder(tenantId, orderId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/sales/${encodeURIComponent(orderId)}`, { root: "/api/v1" });
+      if (!isSalesOrder(result?.order) || !Number.isFinite(Date.parse(result.order.createdAt))) throw new AuthError(0, "invalid_response");
+      return result.order;
+    },
+
+    async createSalesOrder(tenantId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/sales`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+      if (!isSalesOrder(result?.order) || typeof result.replay !== "boolean") throw new AuthError(0, "invalid_response");
+      return result.order;
+    },
+
+    async updateSalesOrder(tenantId, orderId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/sales/${encodeURIComponent(orderId)}`, { root: "/api/v1", method: "PATCH", body: input, csrfToken: await csrfToken() });
+      if (!isSalesOrder(result?.order)) throw new AuthError(0, "invalid_response");
+      return result.order;
+    },
+
+    async setSalesOrderStatus(tenantId, orderId, status) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/sales/${encodeURIComponent(orderId)}/status`, { root: "/api/v1", method: "PATCH", body: { status }, csrfToken: await csrfToken() });
+      if (!isSalesOrder(result?.order)) throw new AuthError(0, "invalid_response");
+      return result.order;
+    },
+
+    async dispatchSalesOrder(tenantId, orderId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/sales/${encodeURIComponent(orderId)}/dispatches`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+      if (!result?.dispatch || !UUID.test(result.dispatch.id) || typeof result.dispatch.documentNumber !== "string" || typeof result.dispatch.replay !== "boolean" || typeof result.replay !== "boolean") throw new AuthError(0, "invalid_response");
+      return result.dispatch;
     },
 
     async products(tenantId) {
