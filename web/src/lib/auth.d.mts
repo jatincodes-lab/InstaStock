@@ -2,6 +2,7 @@ import type { BranchLocation, WarehouseLocation, Workspace } from "../Workspace"
 import type { Product } from "../ProductCatalog";
 import type { OpeningStockRequest, OpeningStockSnapshot } from "../OpeningStock";
 import type { StockAdjustmentRequest, StockMovementPage, StockOnHandSnapshot } from "../StockOnHand";
+import type { Contact, ContactFilters, ContactInput } from "../Contacts";
 
 export type Membership = {
   tenantId: string;
@@ -36,6 +37,10 @@ export function createAuthClient(options?: {
   createWarehouse(tenantId: string, branchId: string, input: { name: string; code?: string; address?: string }): Promise<WarehouseLocation>;
   setBranchActive(tenantId: string, branchId: string, active: boolean): Promise<BranchLocation>;
   setWarehouseActive(tenantId: string, branchId: string, warehouseId: string, active: boolean): Promise<WarehouseLocation>;
+  contacts(tenantId: string, filters?: Partial<ContactFilters>): Promise<{ contacts: Contact[]; total: number; limit: number; offset: number }>;
+  createContact(tenantId: string, input: ContactInput): Promise<Contact>;
+  updateContact(tenantId: string, contactId: string, input: ContactInput): Promise<Contact>;
+  setContactActive(tenantId: string, contactId: string, active: boolean): Promise<Contact>;
   products(tenantId: string): Promise<Product[]>;
   createProduct(tenantId: string, product: {
     sku: string;

@@ -239,6 +239,101 @@ paths:
         '403': { $ref: '#/components/responses/CsrfError' }
         '404': { description: Tenant or catalog permission not found. }
         '409': { description: SKU already belongs to a different product. }
+  /api/v1/tenants/{tenantId}/contacts:
+    get:
+      summary: List contacts for the authorized tenant
+      description: Requires contacts.read. Archived contacts are excluded by default. Search treats percent and underscore as literal characters.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - in: query
+          name: q
+          schema: { type: string, maxLength: 100 }
+        - in: query
+          name: role
+          schema: { type: string, enum: [all, supplier, customer], default: all }
+        - in: query
+          name: status
+          schema: { type: string, enum: [all, active, archived], default: active }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
+      responses:
+        '200':
+          description: Paginated tenant contacts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactPage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Tenant or contacts.read permission not found. }
+    post:
+      summary: Create a supplier or customer contact
+      description: Requires contacts.manage and same-origin CSRF. Contact, roles, optional primary address, and audit record are written atomically.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContactCreateInput' }
+      responses:
+        '201': { description: Contact created and audited. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Tenant or contacts.manage permission not found. }
+  /api/v1/tenants/{tenantId}/contacts/{contactId}:
+    patch:
+      summary: Replace contact details, roles, and primary address
+      description: Requires contacts.manage and same-origin CSRF. Existing transaction references are preserved.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: contactId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContactUpdateInput' }
+      responses:
+        '200': { description: Updated contact. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Contact or contacts.manage permission not found. }
+  /api/v1/tenants/{tenantId}/contacts/{contactId}/status:
+    patch:
+      summary: Archive or reactivate a contact
+      description: Requires contacts.manage and same-origin CSRF. Archiving preserves the contact and its historical references; repeating the current status is idempotent.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: contactId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContactStatus' }
+      responses:
+        '200': { description: Contact with its saved status. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Contact or contacts.manage permission not found. }
   /api/v1/tenants/{tenantId}/warehouses/{warehouseId}/stock:
     get:
       summary: Read stock on hand for an authorized warehouse
@@ -590,6 +685,70 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    ContactAddressInput:
+      type: object
+      additionalProperties: false
+      properties:
+        label: { type: string, maxLength: 80 }
+        address: { type: string, maxLength: 300 }
+        city: { type: string, maxLength: 100 }
+        state: { type: string, maxLength: 100 }
+        postalCode: { type: string, maxLength: 20 }
+        countryCode: { type: string, minLength: 2, maxLength: 2, default: IN }
+    ContactCreateInput:
+      type: object
+      additionalProperties: false
+      required: [name, roles]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        roles: { type: array, minItems: 1, maxItems: 2, uniqueItems: true, items: { type: string, enum: [supplier, customer] } }
+        email: { type: [string, 'null'], format: email, maxLength: 254 }
+        mobile: { type: [string, 'null'], maxLength: 25 }
+        gstin: { type: [string, 'null'], minLength: 15, maxLength: 15 }
+        address: { $ref: '#/components/schemas/ContactAddressInput' }
+    ContactUpdateInput:
+      type: object
+      additionalProperties: false
+      required: [name, roles, email, mobile, gstin, address]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        roles: { type: array, minItems: 1, maxItems: 2, uniqueItems: true, items: { type: string, enum: [supplier, customer] } }
+        email: { type: [string, 'null'], format: email, maxLength: 254 }
+        mobile: { type: [string, 'null'], maxLength: 25 }
+        gstin: { type: [string, 'null'], minLength: 15, maxLength: 15 }
+        address: { oneOf: [{ $ref: '#/components/schemas/ContactAddressInput' }, { type: 'null' }] }
+    ContactStatus:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [active, archived] }
+    Contact:
+      type: object
+      required: [id, name, roles, active]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        roles: { type: array, items: { type: string, enum: [supplier, customer] } }
+        email: { type: string, format: email }
+        mobile: { type: string }
+        gstin: { type: string }
+        active: { type: boolean }
+        address: { $ref: '#/components/schemas/ContactAddress' }
+    ContactAddress:
+      allOf:
+        - $ref: '#/components/schemas/ContactAddressInput'
+        - type: object
+          properties:
+            countryCode: { type: string }
+    ContactPage:
+      type: object
+      required: [contacts, total, limit, offset]
+      properties:
+        contacts: { type: array, items: { $ref: '#/components/schemas/Contact' } }
+        total: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0 }
     LocationInput:
       type: object
       additionalProperties: false

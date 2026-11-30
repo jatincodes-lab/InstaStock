@@ -103,6 +103,27 @@ test("workspace loader requests the selected tenant and rejects malformed locati
   await assert.rejects(invalid.workspace("tenant-1"), (error) => error instanceof AuthError && error.code === "invalid_response");
 });
 
+test("contacts client supports filtered pages and CSRF-protected create, edit, and status updates", async () => {
+  const contact = { id: "33333333-3333-4333-8333-333333333333", name: "Northstar", roles: ["supplier", "customer"], email: "team@example.com", active: true };
+  const calls = [];
+  const client = createAuthClient({ readCsrf: () => token, fetchImpl: async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.endsWith("/csrf")) return response(200, { csrfToken: token });
+    if (options.method === "POST" || (options.method === "PATCH" && !url.endsWith("/status"))) return response(options.method === "POST" ? 201 : 200, { contact });
+    if (url.endsWith("/status")) return response(200, { contact: { ...contact, active: false } });
+    return response(200, { contacts: [contact], total: 1, limit: 25, offset: 0 });
+  } });
+  const page = await client.contacts("tenant-1", { q: "North", role: "supplier", status: "all", limit: 25, offset: 0 });
+  assert.deepEqual(page.contacts, [contact]);
+  await client.createContact("tenant-1", { name: contact.name, roles: contact.roles, email: contact.email, mobile: "", gstin: "", address: null });
+  await client.updateContact("tenant-1", contact.id, { name: contact.name, roles: contact.roles, email: contact.email, mobile: "", gstin: "", address: null });
+  assert.equal((await client.setContactActive("tenant-1", contact.id, false)).active, false);
+  const mutations = calls.filter(({ options }) => ["POST", "PATCH"].includes(options.method));
+  assert.equal(mutations.length, 3);
+  assert.ok(mutations.every(({ options }) => options.headers["X-CSRF-Token"] === token));
+  assert.ok(calls.some(({ url }) => url.includes("role=supplier") && url.includes("status=all") && url.includes("q=North")));
+});
+
 test("location client persists create and status changes with CSRF and validates saved responses", async () => {
   const branchId = "11111111-1111-4111-8111-111111111111";
   const warehouseId = "22222222-2222-4222-8222-222222222222";

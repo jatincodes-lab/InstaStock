@@ -5,6 +5,7 @@ import ProductCatalog, { type Product } from "./ProductCatalog";
 import OpeningStock, { type OpeningStockRequest, type OpeningStockSnapshot } from "./OpeningStock";
 import StockOnHand, { type StockAdjustmentRequest, type StockMovementPage, type StockOnHandSnapshot } from "./StockOnHand";
 import Locations from "./Locations";
+import Contacts, { type Contact, type ContactFilters, type ContactInput } from "./Contacts";
 import type { BranchLocation, Workspace } from "./Workspace";
 import { AuthError, createAuthClient } from "./lib/auth.mjs";
 import "./dashboard.css";
@@ -41,6 +42,12 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
   const [stockMovementLoading, setStockMovementLoading] = useState(false);
   const [stockMovementError, setStockMovementError] = useState("");
   const [branches, setBranches] = useState<BranchLocation[]>(workspace.branches);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [contactsTotal, setContactsTotal] = useState(0);
+  const [contactFilters, setContactFilters] = useState<ContactFilters>({ q: "", role: "all", status: "active", limit: 50, offset: 0 });
+  const [contactsLoading, setContactsLoading] = useState(false);
+  const [contactsError, setContactsError] = useState("");
+  const [contactsReload, setContactsReload] = useState(0);
   const [activeBranchId, setActiveBranchId] = useState(workspace.activeBranchId);
   const [activeWarehouseId, setActiveWarehouseId] = useState(workspace.activeWarehouseId);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -82,6 +89,19 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
     }).finally(() => { if (current) setStockLoading(false); });
     return () => { current = false; };
   }, [page, workspace.tenantId, currentWarehouse.id, stockReload]);
+  useEffect(() => {
+    if (page !== "Contacts") return;
+    let current = true;
+    setContactsLoading(true); setContactsError("");
+    auth.contacts(workspace.tenantId, contactFilters).then((result) => {
+      if (current) { setContacts(result.contacts); setContactsTotal(result.total); }
+    }).catch((error: unknown) => {
+      if (!current) return;
+      const code = error instanceof AuthError ? error.code : "";
+      setContactsError(code === "unauthenticated" ? "Your session expired. Sign in again to read contacts." : code === "not_found" || code === "forbidden" ? "You do not have permission to read contacts in this workspace." : "Check your connection and try again.");
+    }).finally(() => { if (current) setContactsLoading(false); });
+    return () => { current = false; };
+  }, [page, workspace.tenantId, contactFilters, contactsReload]);
   function navigate(next: string) {
     if (page === "Opening stock" && next !== page && openingStockDirty && !window.confirm("Leave opening stock? Unsaved changes will be lost.")) return;
     if (next !== page) setOpeningStockDirty(false);
@@ -149,6 +169,15 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
       ...branch, warehouses: branch.warehouses.map((warehouse) => warehouse.id === warehouseId ? { ...warehouse, active } : warehouse),
     } : branch));
   }
+  async function saveContact(input: ContactInput, contactId?: string) {
+    if (contactId) await auth.updateContact(workspace.tenantId, contactId, input);
+    else await auth.createContact(workspace.tenantId, input);
+    setContactsReload((version) => version + 1);
+  }
+  async function setContactActive(contactId: string, active: boolean) {
+    await auth.setContactActive(workspace.tenantId, contactId, active);
+    setContactsReload((version) => version + 1);
+  }
 
   const openingStockPage = productsLoading ? <p className="auth-working" role="status">Loading product catalog…</p> : productsLoadError ? <section className="dash-card product-no-results" role="alert"><h2>Product catalog unavailable</h2><p>Load the catalog before recording opening stock.</p><Button variant="ghost" onClick={() => setProductsReload((version) => version + 1)}>Try again</Button></section> : openingStockLoading || openingStockLoadedWarehouse !== currentWarehouse.id ? <p className="auth-working" role="status">Loading stock for {currentWarehouse.name}…</p> : openingStockLoadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load stock</h2><p>{openingStockLoadError}</p><Button variant="ghost" onClick={() => setOpeningStockReload((version) => version + 1)}>Try again</Button></section> : openingStockSnapshot ? <OpeningStock key={currentWarehouse.id} products={products} snapshot={openingStockSnapshot} warehouseId={currentWarehouse.id} branchName={currentBranch.name} warehouseName={currentWarehouse.name} onSave={saveOpeningStock} onAddProducts={() => navigate("Products")} onReload={() => setOpeningStockReload((version) => version + 1)} onDirtyChange={setOpeningStockDirty} /> : null;
 
@@ -181,7 +210,7 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
               <section className="dash-card activity-card"><div className="card-heading"><h2>Recent activity</h2><span className="quiet-pill">This workspace</span></div><div className="activity-empty"><span className="empty-illustration"><Package size={27} strokeWidth={1.2} /></span><h3>A fresh start.</h3><p>Receipts, dispatches, and stock changes will appear here as your team works.</p></div></section>
             </div>
             <div className="dash-location-note"><span className="location-note-icon"><Building2 size={19} /></span><div><strong>Room to grow</strong><p>Add branches and warehouses whenever your business needs them.</p></div><button onClick={() => navigate("Locations")}>Manage locations<ArrowRight size={14} /></button></div>
-          </> : page === "Products" ? <ProductCatalog products={products} onAdd={createProduct} loading={productsLoading} loadError={productsLoadError} onReload={() => setProductsReload((version) => version + 1)} warehouseId={currentWarehouse.id} branchName={currentBranch.name} warehouseName={currentWarehouse.name} locationLabels={locationLabels} /> : page === "Opening stock" ? openingStockPage : page === "Stock on hand" ? stockLoading || stockLoadedWarehouse !== currentWarehouse.id ? <p className="auth-working" role="status">Loading stock for {currentWarehouse.name}…</p> : stockError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load stock</h2><p>{stockError}</p><Button variant="ghost" onClick={() => setStockReload((version) => version + 1)}>Try again</Button></section> : stockSnapshot ? <StockOnHand key={currentWarehouse.id} snapshot={stockSnapshot} movements={stockMovements} movementLoading={stockMovementLoading} movementError={stockMovementError} branchName={currentBranch.name} warehouseName={currentWarehouse.name} onReload={() => setStockReload((version) => version + 1)} onLoadMovements={loadStockMovements} onAdjust={saveStockAdjustment} /> : null : page === "Locations" ? <Locations branches={branches} products={products} currentWarehouseId={currentWarehouse.id} onAddBranch={createBranch} onAddWarehouse={createWarehouse} onSetBranchActive={setBranchActive} onSetWarehouseActive={setWarehouseActive} onSelectLocation={selectLocation} onBack={() => navigate("Settings")} /> : page === "Settings" ? <><div className="dash-page-heading"><div><p className="dash-eyebrow">WORKSPACE</p><h1>Settings</h1><p>Manage your business locations and workspace preferences.</p></div></div><section className="dash-card location-settings-card"><div><span className="location-icon"><Building2 size={18} /></span><div><h2>Branches &amp; warehouses</h2><p>Add branches and the warehouses where you keep stock.</p></div></div><Button onClick={() => navigate("Locations")}>Manage locations<ArrowRight size={15} /></Button></section></> : <><div className="dash-page-heading"><div><p className="dash-eyebrow">YOUR WORKSPACE</p><h1>{page}</h1><p>{workspace.businessName} · {currentBranch.name}</p></div></div><section className="dash-card section-preview"><Package size={32} strokeWidth={1.3} /><h2>{page} is coming next</h2><p>This section is part of the planned workspace. Its tools are not connected yet.</p><Button variant="ghost" onClick={() => navigate("Overview")}>Back to overview<ArrowRight size={15} /></Button></section></>}
+          </> : page === "Products" ? <ProductCatalog products={products} onAdd={createProduct} loading={productsLoading} loadError={productsLoadError} onReload={() => setProductsReload((version) => version + 1)} warehouseId={currentWarehouse.id} branchName={currentBranch.name} warehouseName={currentWarehouse.name} locationLabels={locationLabels} /> : page === "Opening stock" ? openingStockPage : page === "Stock on hand" ? stockLoading || stockLoadedWarehouse !== currentWarehouse.id ? <p className="auth-working" role="status">Loading stock for {currentWarehouse.name}…</p> : stockError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load stock</h2><p>{stockError}</p><Button variant="ghost" onClick={() => setStockReload((version) => version + 1)}>Try again</Button></section> : stockSnapshot ? <StockOnHand key={currentWarehouse.id} snapshot={stockSnapshot} movements={stockMovements} movementLoading={stockMovementLoading} movementError={stockMovementError} branchName={currentBranch.name} warehouseName={currentWarehouse.name} onReload={() => setStockReload((version) => version + 1)} onLoadMovements={loadStockMovements} onAdjust={saveStockAdjustment} /> : null : page === "Locations" ? <Locations branches={branches} products={products} currentWarehouseId={currentWarehouse.id} onAddBranch={createBranch} onAddWarehouse={createWarehouse} onSetBranchActive={setBranchActive} onSetWarehouseActive={setWarehouseActive} onSelectLocation={selectLocation} onBack={() => navigate("Settings")} /> : page === "Contacts" ? <Contacts contacts={contacts} total={contactsTotal} filters={contactFilters} loading={contactsLoading} loadError={contactsError} onSearch={setContactFilters} onReload={() => setContactsReload((version) => version + 1)} onSave={saveContact} onSetActive={setContactActive} /> : page === "Settings" ? <><div className="dash-page-heading"><div><p className="dash-eyebrow">WORKSPACE</p><h1>Settings</h1><p>Manage your business locations and workspace preferences.</p></div></div><section className="dash-card location-settings-card"><div><span className="location-icon"><Building2 size={18} /></span><div><h2>Branches &amp; warehouses</h2><p>Add branches and the warehouses where you keep stock.</p></div></div><Button onClick={() => navigate("Locations")}>Manage locations<ArrowRight size={15} /></Button></section></> : <><div className="dash-page-heading"><div><p className="dash-eyebrow">YOUR WORKSPACE</p><h1>{page}</h1><p>{workspace.businessName} · {currentBranch.name}</p></div></div><section className="dash-card section-preview"><Package size={32} strokeWidth={1.3} /><h2>{page} is coming next</h2><p>This section is part of the planned workspace. Its tools are not connected yet.</p><Button variant="ghost" onClick={() => navigate("Overview")}>Back to overview<ArrowRight size={15} /></Button></section></>}
           <footer className="dash-footer">Stockroom<span>Keep every location in view.</span></footer>
         </section>
       </div>

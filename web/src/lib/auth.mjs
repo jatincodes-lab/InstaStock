@@ -47,6 +47,13 @@ function isBranchLocation(value) {
   return isLocation(value) && Array.isArray(value.warehouses) && value.warehouses.every(isLocation);
 }
 
+function isContact(value) {
+  return value && UUID.test(value.id) && typeof value.name === "string" && value.name.length > 0 &&
+    Array.isArray(value.roles) && value.roles.length > 0 && value.roles.length <= 2 && new Set(value.roles).size === value.roles.length && value.roles.every((role) => ["supplier", "customer"].includes(role)) &&
+    typeof value.active === "boolean" && ["email", "mobile", "gstin"].every((key) => value[key] === undefined || typeof value[key] === "string") &&
+    (value.address === undefined || (value.address && typeof value.address === "object" && !Array.isArray(value.address) && ["label", "address", "city", "state", "postalCode", "countryCode"].every((key) => value.address[key] === undefined || typeof value.address[key] === "string")));
+}
+
 function isProduct(value) {
   return value && typeof value.id === "string" && typeof value.sku === "string" && typeof value.name === "string" &&
     ["Piece", "Box", "Kg", "Gram", "Litre", "Meter"].includes(value.unit) && typeof value.trackBatches === "boolean" &&
@@ -182,6 +189,31 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/branches/${encodeURIComponent(branchId)}/warehouses/${encodeURIComponent(warehouseId)}`, { root: "/api/v1", method: "PATCH", body: { status: active ? "active" : "archived" }, csrfToken: await csrfToken() });
       if (!isLocation(result?.warehouse)) throw new AuthError(0, "invalid_response");
       return result.warehouse;
+    },
+
+    async contacts(tenantId, filters = {}) {
+      const query = new URLSearchParams({ status: filters.status || "active", role: filters.role || "all", limit: String(filters.limit || 50), offset: String(filters.offset || 0), ...(filters.q?.trim() ? { q: filters.q.trim() } : {}) });
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/contacts?${query}`, { root: "/api/v1" });
+      if (!Array.isArray(result?.contacts) || !result.contacts.every(isContact) || !Number.isInteger(result.total) || result.total < 0 || !Number.isInteger(result.limit) || !Number.isInteger(result.offset)) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async createContact(tenantId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/contacts`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+      if (!isContact(result?.contact)) throw new AuthError(0, "invalid_response");
+      return result.contact;
+    },
+
+    async updateContact(tenantId, contactId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/contacts/${encodeURIComponent(contactId)}`, { root: "/api/v1", method: "PATCH", body: input, csrfToken: await csrfToken() });
+      if (!isContact(result?.contact)) throw new AuthError(0, "invalid_response");
+      return result.contact;
+    },
+
+    async setContactActive(tenantId, contactId, active) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/contacts/${encodeURIComponent(contactId)}/status`, { root: "/api/v1", method: "PATCH", body: { status: active ? "active" : "archived" }, csrfToken: await csrfToken() });
+      if (!isContact(result?.contact)) throw new AuthError(0, "invalid_response");
+      return result.contact;
     },
 
     async products(tenantId) {

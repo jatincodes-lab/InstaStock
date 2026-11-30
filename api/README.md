@@ -40,6 +40,10 @@ The browser uses an HTTP-only server-side session cookie, never a token in local
 
 `GET /api/v1/tenants/{tenantId}/warehouses/{warehouseId}/stock` returns active products and batches with current warehouse balances (including zero balances). `GET .../stock-movements?limit=50&cursor=...` returns a newest-first, cursor-paginated ledger. Both require `stock.read`; costs are omitted without `reports.cost.read`.
 
+## Contacts
+
+`GET /api/v1/tenants/{tenantId}/contacts?q=&role=all&status=active&limit=50&offset=0` lists tenant-scoped contacts and requires `contacts.read`. `POST` to the collection creates a supplier, customer, or both and requires `contacts.manage` plus same-origin CSRF. `PATCH /.../contacts/{contactId}` replaces contact details, roles, and the optional primary address; `PATCH /.../contacts/{contactId}/status` archives or reactivates the record. Mutations keep historical references intact and write audit records in the same transaction. Contact fields are not unique, since the same supplier or customer may legitimately have multiple records.
+
 `POST /api/v1/tenants/{tenantId}/warehouses/{warehouseId}/stock-adjustments` posts a signed quantity delta and required reason. It requires `adjustments.post` and same-origin CSRF. Whole-unit products reject fractions, batch-tracked products require an active batch belonging to the product, and removals cannot take a balance below zero. Product and balance rows are locked in a transaction; the document, movement, balance, known valuation, and audit record commit together. A request key makes retries safe. Adjustment reasons are stored on stock documents (migration `003_stock_adjustment_reason.sql`).
 
 ## Checks

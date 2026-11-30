@@ -95,6 +95,61 @@ function warehousePayload(row) {
   return { id: row.id, name: row.name, ...(row.code ? { code: row.code } : {}), ...(row.address ? { address: row.address } : {}), active: row.status === "active" };
 }
 
+function contactInput(body, update = false) {
+  const keys = ["name", "roles", ...(update ? ["email", "mobile", "gstin", "address"] : [])];
+  const optional = update ? [] : ["email", "mobile", "gstin", "address"];
+  requireKeys(body, keys, optional);
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const roles = body.roles;
+  if (!name || [...name].length > 150 || /[\u0000-\u001f\u007f]/u.test(name) || !Array.isArray(roles) || !roles.length || roles.length > 2 || new Set(roles).size !== roles.length || roles.some((role) => !["supplier", "customer"].includes(role))) {
+    throw new HttpError(400, "validation_failed");
+  }
+  const optionalText = (key, maxLength) => {
+    const value = body[key] === undefined ? "" : body[key];
+    if (value === null) return null;
+    if (typeof value !== "string" || [...value.trim()].length > maxLength || /[\u0000-\u001f\u007f]/u.test(value)) throw new HttpError(400, "validation_failed");
+    return value.trim() || null;
+  };
+  const emailValue = optionalText("email", 254);
+  const email = emailValue ? normalizeEmail(emailValue) : null;
+  if (emailValue && !email) throw new HttpError(400, "validation_failed");
+  const mobile = optionalText("mobile", 25);
+  if (mobile && (!/^\+?[0-9][0-9 ().-]{5,24}$/.test(mobile) || mobile.replace(/\D/g, "").length < 7 || mobile.replace(/\D/g, "").length > 15)) throw new HttpError(400, "validation_failed");
+  const gstinValue = optionalText("gstin", 15);
+  const gstin = gstinValue?.toUpperCase() || null;
+  if (gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) throw new HttpError(400, "validation_failed");
+
+  let address = null;
+  if (body.address !== undefined && body.address !== null) {
+    if (!body.address || typeof body.address !== "object" || Array.isArray(body.address)) throw new HttpError(400, "validation_failed");
+    requireKeys(body.address, [], ["label", "address", "city", "state", "postalCode", "countryCode"]);
+    const read = (key, max) => {
+      const raw = body.address[key] === undefined ? "" : body.address[key];
+      if (typeof raw !== "string" || [...raw.trim()].length > max || /[\u0000-\u001f\u007f]/u.test(raw)) throw new HttpError(400, "validation_failed");
+      return raw.trim();
+    };
+    const values = {
+      label: read("label", 80) || "Primary",
+      address: read("address", 300), city: read("city", 100), state: read("state", 100),
+      postalCode: read("postalCode", 20), countryCode: (read("countryCode", 2) || "IN").toUpperCase(),
+    };
+    if (!/^[A-Z]{2}$/.test(values.countryCode)) throw new HttpError(400, "validation_failed");
+    if ([values.address, values.city, values.state, values.postalCode].some(Boolean)) address = values;
+  }
+  return { name, roles: [...roles].sort(), email, mobile, gstin, address };
+}
+
+function contactPayload(row) {
+  return {
+    id: row.id, name: row.name, roles: row.roles, email: row.email || undefined, mobile: row.mobile || undefined,
+    gstin: row.gstin || undefined, active: row.status === "active",
+    ...(row.address || row.city || row.state || row.postal_code ? { address: {
+      ...(row.label ? { label: row.label } : {}), ...(row.address ? { address: row.address } : {}), ...(row.city ? { city: row.city } : {}),
+      ...(row.state ? { state: row.state } : {}), ...(row.postal_code ? { postalCode: row.postal_code } : {}), countryCode: row.country_code || "IN",
+    } } : {}),
+  };
+}
+
 function productResponse(row) {
   return {
     id: row.id, sku: row.sku, name: row.name, unit: row.unit,
@@ -681,6 +736,129 @@ export async function createAuthApi(pool, options = {}) {
         return warehousePayload(updated);
       });
       json(res, 200, { warehouse });
+      return true;
+    }
+
+    const contactsMatch = new RegExp(`^${API}/tenants/(${UUID})/contacts$`, "i").exec(path);
+    if (method === "GET" && contactsMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const allowedQuery = new Set(["q", "role", "status", "limit", "offset"]);
+      for (const key of url.searchParams.keys()) if (!allowedQuery.has(key) || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
+      const q = (url.searchParams.get("q") || "").trim();
+      const role = url.searchParams.get("role") || "all";
+      const status = url.searchParams.get("status") || "active";
+      const limitText = url.searchParams.get("limit") || "50";
+      const offsetText = url.searchParams.get("offset") || "0";
+      if ([...q].length > 100 || !["all", "supplier", "customer"].includes(role) || !["all", "active", "archived"].includes(status) || !/^\d{1,3}$/.test(limitText) || !/^\d{1,7}$/.test(offsetText)) throw new HttpError(400, "validation_failed");
+      const limit = Number(limitText); const offset = Number(offsetText);
+      if (limit < 1 || limit > 100 || offset > 1000000) throw new HttpError(400, "validation_failed");
+      const contacts = await transaction(async (client) => {
+        const tenantId = contactsMatch[1].toLowerCase();
+        await tenantAccess(client, session, tenantId, "contacts.read");
+        const escaped = q ? `%${q.replace(/[\\%_]/g, (char) => `\\${char}`)}%` : null;
+        const filters = `c.tenant_id=$1 AND ($2='all' OR c.status=$2)
+          AND ($3::text IS NULL OR EXISTS(SELECT 1 FROM stockroom.contact_roles rf WHERE rf.tenant_id=c.tenant_id AND rf.contact_id=c.id AND rf.role=$3))
+          AND ($4::text IS NULL OR c.name ILIKE $4 ESCAPE chr(92) OR COALESCE(c.email,'') ILIKE $4 ESCAPE chr(92) OR COALESCE(c.mobile,'') ILIKE $4 ESCAPE chr(92) OR COALESCE(c.gstin,'') ILIKE $4 ESCAPE chr(92))`;
+        const params = [tenantId, status, role === "all" ? null : role, escaped];
+        const [{ rows: [count] }, { rows }] = await Promise.all([
+          client.query(`SELECT count(*)::int AS total FROM stockroom.contacts c WHERE ${filters}`, params),
+          client.query(
+            `SELECT c.id,c.name,c.email,c.mobile,c.gstin,c.status,array_agg(cr.role ORDER BY cr.role) AS roles,
+                    ca.label,ca.address,ca.city,ca.state,ca.postal_code,ca.country_code
+               FROM stockroom.contacts c JOIN stockroom.contact_roles cr ON cr.tenant_id=c.tenant_id AND cr.contact_id=c.id
+               LEFT JOIN stockroom.contact_addresses ca ON ca.tenant_id=c.tenant_id AND ca.contact_id=c.id AND ca.is_default
+              WHERE ${filters} GROUP BY c.id,ca.id ORDER BY c.name,c.id LIMIT $5 OFFSET $6`, [...params, limit, offset]
+          ),
+        ]);
+        return { contacts: rows.map(contactPayload), total: count.total, limit, offset };
+      });
+      json(res, 200, contacts);
+      return true;
+    }
+
+    if (method === "POST" && contactsMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const input = contactInput(await readJson(req));
+      const contact = await transaction(async (client) => {
+        const tenantId = contactsMatch[1].toLowerCase();
+        await tenantAccess(client, session, tenantId, "contacts.manage");
+        const { rows: [row] } = await client.query(
+          `INSERT INTO stockroom.contacts(tenant_id,name,email,mobile,gstin) VALUES ($1,$2,$3,$4,$5)
+           RETURNING id,name,email,mobile,gstin,status`, [tenantId, input.name, input.email, input.mobile, input.gstin]
+        );
+        for (const role of input.roles) await client.query("INSERT INTO stockroom.contact_roles(tenant_id,contact_id,role) VALUES ($1,$2,$3)", [tenantId, row.id, role]);
+        if (input.address) await client.query(
+          `INSERT INTO stockroom.contact_addresses(tenant_id,contact_id,label,address,city,state,postal_code,country_code,is_default)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true)`,
+          [tenantId, row.id, input.address.label, input.address.address || null, input.address.city || null, input.address.state || null, input.address.postalCode || null, input.address.countryCode]
+        );
+        await auditLocation(client, req, tenantId, session.user_id, "contact.created", "contact", row.id, { name: row.name, roles: input.roles });
+        return contactPayload({ ...row, roles: input.roles, label: input.address?.label, address: input.address?.address, city: input.address?.city, state: input.address?.state, postal_code: input.address?.postalCode, country_code: input.address?.countryCode });
+      });
+      json(res, 201, { contact });
+      return true;
+    }
+
+    const contactMatch = new RegExp(`^${API}/tenants/(${UUID})/contacts/(${UUID})$`, "i").exec(path);
+    if (method === "PATCH" && contactMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const input = contactInput(await readJson(req), true);
+      const contact = await transaction(async (client) => {
+        const tenantId = contactMatch[1].toLowerCase(); const contactId = contactMatch[2].toLowerCase();
+        await tenantAccess(client, session, tenantId, "contacts.manage");
+        const { rows: [current] } = await client.query("SELECT id,status FROM stockroom.contacts WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, contactId]);
+        if (!current) throw new HttpError(404, "not_found");
+        const { rows: [updated] } = await client.query(
+          `UPDATE stockroom.contacts SET name=$3,email=$4,mobile=$5,gstin=$6,updated_at=now()
+            WHERE tenant_id=$1 AND id=$2 RETURNING id,name,email,mobile,gstin,status`, [tenantId, contactId, input.name, input.email, input.mobile, input.gstin]
+        );
+        await client.query("DELETE FROM stockroom.contact_roles WHERE tenant_id=$1 AND contact_id=$2", [tenantId, contactId]);
+        for (const role of input.roles) await client.query("INSERT INTO stockroom.contact_roles(tenant_id,contact_id,role) VALUES ($1,$2,$3)", [tenantId, contactId, role]);
+        await client.query("DELETE FROM stockroom.contact_addresses WHERE tenant_id=$1 AND contact_id=$2 AND is_default=true", [tenantId, contactId]);
+        if (input.address) await client.query(
+          `INSERT INTO stockroom.contact_addresses(tenant_id,contact_id,label,address,city,state,postal_code,country_code,is_default)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true)`,
+          [tenantId, contactId, input.address.label, input.address.address || null, input.address.city || null, input.address.state || null, input.address.postalCode || null, input.address.countryCode]
+        );
+        await auditLocation(client, req, tenantId, session.user_id, "contact.updated", "contact", contactId, { name: updated.name, roles: input.roles });
+        return contactPayload({ ...updated, roles: input.roles, label: input.address?.label, address: input.address?.address, city: input.address?.city, state: input.address?.state, postal_code: input.address?.postalCode, country_code: input.address?.countryCode });
+      });
+      json(res, 200, { contact });
+      return true;
+    }
+
+    const contactStatusMatch = new RegExp(`^${API}/tenants/(${UUID})/contacts/(${UUID})/status$`, "i").exec(path);
+    if (method === "PATCH" && contactStatusMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const body = await readJson(req);
+      requireKeys(body, ["status"]);
+      if (!["active", "archived"].includes(body.status)) throw new HttpError(400, "validation_failed");
+      const contact = await transaction(async (client) => {
+        const tenantId = contactStatusMatch[1].toLowerCase(); const contactId = contactStatusMatch[2].toLowerCase();
+        await tenantAccess(client, session, tenantId, "contacts.manage");
+        const { rows: [current] } = await client.query("SELECT id,status FROM stockroom.contacts WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, contactId]);
+        if (!current) throw new HttpError(404, "not_found");
+        const { rows: [row] } = await client.query(
+          body.status === current.status
+            ? "SELECT id,name,email,mobile,gstin,status FROM stockroom.contacts WHERE tenant_id=$1 AND id=$2"
+            : "UPDATE stockroom.contacts SET status=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,name,email,mobile,gstin,status",
+          body.status === current.status ? [tenantId, contactId] : [tenantId, contactId, body.status]
+        );
+        const { rows: roles } = await client.query("SELECT role FROM stockroom.contact_roles WHERE tenant_id=$1 AND contact_id=$2 ORDER BY role", [tenantId, contactId]);
+        const { rows: [address] } = await client.query(
+          "SELECT label,address,city,state,postal_code,country_code FROM stockroom.contact_addresses WHERE tenant_id=$1 AND contact_id=$2 AND is_default=true", [tenantId, contactId]
+        );
+        if (body.status !== current.status) await auditLocation(client, req, tenantId, session.user_id, `contact.${body.status}`, "contact", contactId, { name: row.name, status: body.status });
+        return contactPayload({ ...row, roles: roles.map((item) => item.role), ...address });
+      });
+      json(res, 200, { contact });
       return true;
     }
 

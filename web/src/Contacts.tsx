@@ -1,0 +1,125 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Building2, ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Search, UserRound, Users } from "lucide-react";
+import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
+import { Label } from "./components/ui/label";
+import { AuthError } from "./lib/auth.mjs";
+import "./contacts.css";
+
+export type ContactRole = "supplier" | "customer";
+export type ContactAddress = { label: string; address: string; city: string; state: string; postalCode: string; countryCode: string };
+export type ContactInput = { name: string; roles: ContactRole[]; email: string; mobile: string; gstin: string; address: ContactAddress | null };
+export type Contact = { id: string; name: string; roles: ContactRole[]; email?: string; mobile?: string; gstin?: string; active: boolean; address?: Partial<ContactAddress> };
+export type ContactFilters = { q: string; role: "all" | ContactRole; status: "all" | "active" | "archived"; limit: number; offset: number };
+
+const emptyInput = (): ContactInput => ({ name: "", roles: ["customer"], email: "", mobile: "", gstin: "", address: null });
+
+function errorMessage(error: unknown) {
+  const code = error instanceof AuthError ? error.code : "";
+  if (code === "unauthenticated") return "Your session expired. Sign in again to manage contacts.";
+  if (code === "forbidden" || code === "not_found") return "You do not have permission to manage contacts.";
+  if (code === "conflict") return "This contact conflicts with an existing record.";
+  if (code === "csrf_rejected") return "Refresh the page and try that contact change again.";
+  if (code === "validation_failed") return "Check the contact details and try again.";
+  return "The contact could not be saved. Check your connection and try again.";
+}
+
+export default function Contacts({ contacts, total, filters, loading, loadError, onSearch, onReload, onSave, onSetActive }: {
+  contacts: Contact[]; total: number; filters: ContactFilters; loading: boolean; loadError: string;
+  onSearch: (filters: ContactFilters) => void; onReload: () => void;
+  onSave: (input: ContactInput, contactId?: string) => Promise<void>;
+  onSetActive: (contactId: string, active: boolean) => Promise<void>;
+}) {
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<Contact | null>(null);
+  const [form, setForm] = useState<ContactInput>(emptyInput);
+  const [formError, setFormError] = useState("");
+  const [pageError, setPageError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [queryDraft, setQueryDraft] = useState(filters.q);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialogOpen && dialog && !dialog.open) dialog.showModal();
+    if (!dialogOpen && dialog?.open) dialog.close();
+  }, [dialogOpen]);
+
+  useEffect(() => setQueryDraft(filters.q), [filters.q]);
+
+  function openNew() {
+    setEditing(null); setForm(emptyInput()); setFormError(""); setDialogOpen(true);
+  }
+
+  function openEdit(contact: Contact) {
+    setEditing(contact);
+    setForm({
+      name: contact.name, roles: contact.roles, email: contact.email || "", mobile: contact.mobile || "", gstin: contact.gstin || "",
+      address: contact.address ? { label: contact.address.label || "Primary", address: contact.address.address || "", city: contact.address.city || "", state: contact.address.state || "", postalCode: contact.address.postalCode || "", countryCode: contact.address.countryCode || "IN" } : null,
+    });
+    setFormError(""); setDialogOpen(true);
+  }
+
+  function changeAddress(key: keyof ContactAddress, value: string) {
+    setForm((current) => ({ ...current, address: { label: "Primary", address: "", city: "", state: "", postalCode: "", countryCode: "IN", ...current.address, [key]: value } }));
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    if (!form.roles.length) { setFormError("Choose supplier, customer, or both."); return; }
+    setSaving(true); setFormError("");
+    try {
+      const addressHasValue = Boolean(form.address && [form.address.address, form.address.city, form.address.state, form.address.postalCode].some((value) => value.trim()));
+      await onSave({ ...form, address: addressHasValue ? form.address : null }, editing?.id);
+      setDialogOpen(false);
+    } catch (error) { setFormError(errorMessage(error)); }
+    finally { setSaving(false); }
+  }
+
+  async function changeStatus(contact: Contact) {
+    if (saving) return;
+    const active = !contact.active;
+    if (!active && !window.confirm(`Archive ${contact.name}? Existing purchase and sales records will keep this contact.`)) return;
+    setSaving(true); setPageError("");
+    try { await onSetActive(contact.id, active); }
+    catch (error) { setPageError(errorMessage(error)); }
+    finally { setSaving(false); }
+  }
+
+  const start = total ? filters.offset + 1 : 0;
+  const end = Math.min(filters.offset + filters.limit, total);
+
+  return <>
+    <div className="dash-page-heading contacts-heading"><div><p className="dash-eyebrow">BUSINESS DIRECTORY</p><h1>Contacts</h1><p>Manage the suppliers and customers your team works with.</p></div><Button disabled={saving} onClick={openNew}><Plus size={15} />Add contact</Button></div>
+    <form className="contacts-filters" onSubmit={(event) => { event.preventDefault(); onSearch({ ...filters, q: queryDraft.trim(), offset: 0 }); }}>
+      <label className="contacts-search"><Search size={16} /><Input aria-label="Search contacts" maxLength={100} placeholder="Search name, email, phone, or GSTIN" value={queryDraft} onChange={(event) => setQueryDraft(event.target.value)} /></label>
+      <label><span>Type</span><select value={filters.role} onChange={(event) => onSearch({ ...filters, role: event.target.value as ContactFilters["role"], offset: 0 })}><option value="all">All types</option><option value="supplier">Suppliers</option><option value="customer">Customers</option></select></label>
+      <label><span>Status</span><select value={filters.status} onChange={(event) => onSearch({ ...filters, status: event.target.value as ContactFilters["status"], offset: 0 })}><option value="active">Active</option><option value="archived">Archived</option><option value="all">All contacts</option></select></label>
+      <Button type="submit" variant="ghost">Search</Button>
+    </form>
+    {pageError && <p className="product-error" role="alert">{pageError}</p>}
+    {loading ? <p className="auth-working" role="status">Loading contacts…</p> : loadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load contacts</h2><p>{loadError}</p><Button variant="ghost" onClick={onReload}>Try again</Button></section> : contacts.length === 0 ? <section className="dash-card contacts-empty"><Users size={27} /><h2>No contacts found</h2><p>{filters.q || filters.role !== "all" ? "Try changing your search or filters." : "Add a supplier or customer to get started."}</p>{!filters.q && filters.role === "all" && <Button onClick={openNew}><Plus size={15} />Add contact</Button>}</section> : <>
+      <div className="contacts-list" aria-live="polite">{contacts.map((contact) => <article className={`dash-card contact-card ${contact.active ? "" : "is-archived"}`} key={contact.id}>
+        <div className="contact-card-main"><span className="contact-avatar"><Building2 size={17} /></span><div className="contact-title"><h2>{contact.name}</h2><div className="contact-badges">{contact.roles.map((role) => <span className={`contact-role is-${role}`} key={role}>{role}</span>)}<span className={`location-status ${contact.active ? "is-active" : ""}`}>{contact.active ? "Active" : "Archived"}</span></div></div></div>
+        <div className="contact-details">{contact.email && <span>{contact.email}</span>}{contact.mobile && <span>{contact.mobile}</span>}{contact.gstin && <span>GSTIN {contact.gstin}</span>}{contact.address && <span>{[contact.address.address, contact.address.city, contact.address.state, contact.address.postalCode].filter(Boolean).join(", ")}</span>}</div>
+        <div className="contact-actions"><button type="button" className="location-text-action" disabled={saving} onClick={() => openEdit(contact)}><Pencil size={14} />Edit</button><button type="button" className="location-text-action" disabled={saving} onClick={() => changeStatus(contact)}>{contact.active ? <><UserRound size={14} />Archive</> : <><RotateCcw size={14} />Reactivate</>}</button></div>
+      </article>)}</div>
+      <div className="contacts-pagination"><span>Showing {start}–{end} of {total}</span><div><Button variant="ghost" disabled={loading || filters.offset === 0} onClick={() => onSearch({ ...filters, offset: Math.max(0, filters.offset - filters.limit) })}><ChevronLeft size={15} />Previous</Button><Button variant="ghost" disabled={loading || end >= total} onClick={() => onSearch({ ...filters, offset: filters.offset + filters.limit })}>Next<ChevronRight size={15} /></Button></div></div>
+    </>}
+
+    <dialog ref={dialogRef} className="product-dialog contact-dialog" aria-labelledby="contact-dialog-title" onCancel={(event) => { event.preventDefault(); if (!saving) setDialogOpen(false); }} onClose={() => setDialogOpen(false)}>
+      <form className="product-dialog-form" onSubmit={save}>
+        <header className="product-dialog-header"><div><p className="dash-eyebrow">BUSINESS DIRECTORY</p><h2 id="contact-dialog-title">{editing ? "Edit contact" : "Add contact"}</h2><p>Use this record as a supplier, customer, or both.</p></div></header>
+        <div className="product-dialog-body contact-form-body">
+          <div className="product-field"><Label htmlFor="contact-name">Name <span aria-hidden="true">*</span></Label><Input id="contact-name" maxLength={150} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></div>
+          <fieldset className="contact-role-field"><legend>Contact type <span aria-hidden="true">*</span></legend>{(["supplier", "customer"] as const).map((role) => <label key={role}><input type="checkbox" checked={form.roles.includes(role)} onChange={(event) => setForm((current) => ({ ...current, roles: event.target.checked ? [...current.roles, role] : current.roles.filter((item) => item !== role) }))} />{role}</label>)}</fieldset>
+          <div className="contact-form-grid"><div className="product-field"><Label htmlFor="contact-email">Email</Label><Input id="contact-email" type="email" maxLength={254} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></div><div className="product-field"><Label htmlFor="contact-mobile">Mobile</Label><Input id="contact-mobile" type="tel" maxLength={25} value={form.mobile} onChange={(event) => setForm({ ...form, mobile: event.target.value })} /></div><div className="product-field"><Label htmlFor="contact-gstin">GSTIN</Label><Input id="contact-gstin" maxLength={15} value={form.gstin} onChange={(event) => setForm({ ...form, gstin: event.target.value.toUpperCase() })} /></div></div>
+          <fieldset className="contact-address-field"><legend>Primary address <span className="field-optional">Optional</span></legend><div className="product-field"><Label htmlFor="contact-address">Address</Label><Input id="contact-address" maxLength={300} value={form.address?.address || ""} onChange={(event) => changeAddress("address", event.target.value)} /></div><div className="contact-form-grid"><div className="product-field"><Label htmlFor="contact-city">City</Label><Input id="contact-city" maxLength={100} value={form.address?.city || ""} onChange={(event) => changeAddress("city", event.target.value)} /></div><div className="product-field"><Label htmlFor="contact-state">State</Label><Input id="contact-state" maxLength={100} value={form.address?.state || ""} onChange={(event) => changeAddress("state", event.target.value)} /></div><div className="product-field"><Label htmlFor="contact-postal">Postal code</Label><Input id="contact-postal" maxLength={20} value={form.address?.postalCode || ""} onChange={(event) => changeAddress("postalCode", event.target.value)} /></div></div></fieldset>
+          {formError && <p className="product-error" role="alert">{formError}</p>}
+        </div>
+        <footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={saving} onClick={() => setDialogOpen(false)}>Cancel</Button><Button type="submit" disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Add contact"}<Plus size={15} /></Button></footer>
+      </form>
+    </dialog>
+  </>;
+}
