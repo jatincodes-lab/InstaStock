@@ -91,6 +91,102 @@ paths:
         '401': { description: Session is absent, expired, or revoked. }
         '404': { description: Tenant or location permission is unavailable. }
         '409': { description: No active branch and warehouse are available to this membership. }
+  /api/v1/tenants/{tenantId}/branches:
+    post:
+      summary: Create a branch
+      description: Requires locations.manage, same-origin CSRF, and a tenant owner or administrator membership. The new branch is saved as active.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LocationInput' }
+      responses:
+        '201': { description: Branch created and audited. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Tenant or permission not found. }
+        '409': { description: A branch already uses the code, or an active branch uses the name. }
+  /api/v1/tenants/{tenantId}/branches/{branchId}:
+    patch:
+      summary: Archive or reactivate a branch
+      description: Requires locations.manage and same-origin CSRF. A branch can be archived only after its warehouses are archived and another active warehouse remains. Archive preserves history.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: branchId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LocationStatus' }
+      responses:
+        '200': { description: Updated branch state. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Branch or permission not found. }
+        '409': { description: Active child warehouses or no remaining active warehouse. }
+  /api/v1/tenants/{tenantId}/branches/{branchId}/warehouses:
+    post:
+      summary: Create a warehouse in a branch
+      description: Requires locations.manage, same-origin CSRF, and access to the branch. The parent branch must be active.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: branchId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LocationInput' }
+      responses:
+        '201': { description: Warehouse created and audited. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Branch or permission not found. }
+        '409': { description: Parent branch is archived, the code is already used in the branch, or an active warehouse uses the name. }
+  /api/v1/tenants/{tenantId}/branches/{branchId}/warehouses/{warehouseId}:
+    patch:
+      summary: Archive or reactivate a warehouse
+      description: Requires locations.manage, same-origin CSRF, and access to the branch or warehouse. Archiving is blocked while stock remains or if it would leave no active warehouse. Archive preserves history.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: branchId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: warehouseId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LocationStatus' }
+      responses:
+        '200': { description: Updated warehouse state. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Warehouse or permission not found. }
+        '409': { description: Stock remains, parent branch is archived, or no other active warehouse remains. }
   /api/v1/tenants/{tenantId}/products:
     get:
       summary: List active products for the authorized tenant
@@ -494,6 +590,39 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    LocationInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        code: { type: string, maxLength: 50, pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,49}$' }
+        address: { type: string, maxLength: 500 }
+    LocationStatus:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [active, archived] }
+    BranchLocation:
+      type: object
+      required: [id, name, active, warehouses]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        code: { type: string }
+        address: { type: string }
+        active: { type: boolean }
+        warehouses: { type: array, items: { $ref: '#/components/schemas/WarehouseLocation' } }
+    WarehouseLocation:
+      type: object
+      required: [id, name, active]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        code: { type: string }
+        address: { type: string }
+        active: { type: boolean }
     StockOnHandSnapshot:
       type: object
       required: [rows, canReadCosts, canAdjust]

@@ -74,6 +74,27 @@ function requireKeys(body, required, optional = []) {
   if (required.some((key) => !(key in body)) || Object.keys(body).some((key) => !allowed.has(key))) throw new HttpError(400, "validation_failed");
 }
 
+function locationInput(body) {
+  requireKeys(body, ["name"], ["code", "address"]);
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const rawCode = body.code === undefined ? "" : body.code;
+  const code = typeof rawCode === "string" ? rawCode.trim().toUpperCase() : null;
+  const rawAddress = body.address === undefined ? "" : body.address;
+  const address = typeof rawAddress === "string" ? rawAddress.trim() : null;
+  if (!name || [...name].length > 150 || /[\u0000-\u001f\u007f]/u.test(name) || code === null || (code && !/^[A-Z0-9][A-Z0-9._/-]{0,49}$/.test(code)) || address === null || address.length > 500 || /[\u0000-\u001f\u007f]/u.test(address)) {
+    throw new HttpError(400, "validation_failed");
+  }
+  return { name, code: code || null, address: address || null };
+}
+
+function branchPayload(row) {
+  return { id: row.id, name: row.name, ...(row.code ? { code: row.code } : {}), ...(row.address ? { address: row.address } : {}), active: row.status === "active", warehouses: [] };
+}
+
+function warehousePayload(row) {
+  return { id: row.id, name: row.name, ...(row.code ? { code: row.code } : {}), ...(row.address ? { address: row.address } : {}), active: row.status === "active" };
+}
+
 function productResponse(row) {
   return {
     id: row.id, sku: row.sku, name: row.name, unit: row.unit,
@@ -289,6 +310,37 @@ export async function createAuthApi(pool, options = {}) {
     return { ...row, permissions: new Set(permissions.map((item) => item.key)) };
   }
 
+  async function lockLocationTenant(client, tenantId) {
+    const { rowCount } = await client.query("SELECT id FROM stockroom.tenants WHERE id=$1 AND status='active' FOR UPDATE", [tenantId]);
+    if (!rowCount) throw new HttpError(404, "not_found");
+  }
+
+  async function requireBranchScope(client, tenantId, actor, branchId) {
+    if (["tenant_owner", "administrator"].includes(actor.role)) return;
+    const { rows: [scope] } = await client.query(
+      "SELECT EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes WHERE tenant_id=$1 AND membership_id=$2 AND branch_id=$3) AS allowed",
+      [tenantId, actor.membership_id, branchId]
+    );
+    if (!scope?.allowed) throw new HttpError(404, "not_found");
+  }
+
+  async function requireWarehouseScope(client, tenantId, actor, branchId, warehouseId) {
+    if (["tenant_owner", "administrator"].includes(actor.role)) return;
+    const { rows: [scope] } = await client.query(
+      `SELECT EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes WHERE tenant_id=$1 AND membership_id=$2 AND branch_id=$3)
+           OR EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes WHERE tenant_id=$1 AND membership_id=$2 AND warehouse_id=$4) AS allowed`,
+      [tenantId, actor.membership_id, branchId, warehouseId]
+    );
+    if (!scope?.allowed) throw new HttpError(404, "not_found");
+  }
+
+  async function auditLocation(client, req, tenantId, userId, action, entityType, entityId, summary) {
+    await client.query(
+      "INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)",
+      [tenantId, userId, action, entityType, entityId, req.requestId || null, JSON.stringify(summary)]
+    );
+  }
+
   async function warehouseAccess(client, tenantId, actor, warehouseId, lock = false) {
     const { rows: [warehouse] } = await client.query(
       `SELECT w.id,w.branch_id,w.status,b.status AS branch_status
@@ -492,6 +544,143 @@ export async function createAuthApi(pool, options = {}) {
         return { businessName: tenant.name, branches, activeBranchId: firstBranch.id, activeWarehouseId: firstWarehouse.id };
       });
       json(res, 200, workspace);
+      return true;
+    }
+
+    const branchesMatch = new RegExp(`^${API}/tenants/(${UUID})/branches$`, "i").exec(path);
+    if (method === "POST" && branchesMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const input = locationInput(await readJson(req));
+      const branch = await transaction(async (client) => {
+        const tenantId = branchesMatch[1].toLowerCase();
+        await lockLocationTenant(client, tenantId);
+        const actor = await tenantAccess(client, session, tenantId, "locations.manage");
+        if (!["tenant_owner", "administrator"].includes(actor.role)) throw new HttpError(403, "forbidden");
+        const { rows: [row] } = await client.query(
+          `INSERT INTO stockroom.branches(tenant_id,name,code,address) VALUES ($1,$2,$3,$4)
+           RETURNING id,name,code,address,status`, [tenantId, input.name, input.code, input.address]
+        );
+        await auditLocation(client, req, tenantId, session.user_id, "location.branch_created", "branch", row.id, { name: row.name, code: row.code });
+        return branchPayload(row);
+      });
+      json(res, 201, { branch });
+      return true;
+    }
+
+    const warehouseCreateMatch = new RegExp(`^${API}/tenants/(${UUID})/branches/(${UUID})/warehouses$`, "i").exec(path);
+    if (method === "POST" && warehouseCreateMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const input = locationInput(await readJson(req));
+      const warehouse = await transaction(async (client) => {
+        const tenantId = warehouseCreateMatch[1].toLowerCase();
+        const branchId = warehouseCreateMatch[2].toLowerCase();
+        await lockLocationTenant(client, tenantId);
+        const actor = await tenantAccess(client, session, tenantId, "locations.manage");
+        const { rows: [branch] } = await client.query(
+          "SELECT id,status FROM stockroom.branches WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, branchId]
+        );
+        if (!branch) throw new HttpError(404, "not_found");
+        await requireBranchScope(client, tenantId, actor, branchId);
+        if (branch.status !== "active") throw new HttpError(409, "branch_inactive");
+        const { rows: [row] } = await client.query(
+          `INSERT INTO stockroom.warehouses(tenant_id,branch_id,name,code,address) VALUES ($1,$2,$3,$4,$5)
+           RETURNING id,branch_id,name,code,address,status`, [tenantId, branchId, input.name, input.code, input.address]
+        );
+        await auditLocation(client, req, tenantId, session.user_id, "location.warehouse_created", "warehouse", row.id, { branchId, name: row.name, code: row.code });
+        return warehousePayload(row);
+      });
+      json(res, 201, { warehouse });
+      return true;
+    }
+
+    const branchStatusMatch = new RegExp(`^${API}/tenants/(${UUID})/branches/(${UUID})$`, "i").exec(path);
+    if (method === "PATCH" && branchStatusMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const body = await readJson(req);
+      requireKeys(body, ["status"]);
+      if (!["active", "archived"].includes(body.status)) throw new HttpError(400, "validation_failed");
+      const branch = await transaction(async (client) => {
+        const tenantId = branchStatusMatch[1].toLowerCase();
+        const branchId = branchStatusMatch[2].toLowerCase();
+        await lockLocationTenant(client, tenantId);
+        const actor = await tenantAccess(client, session, tenantId, "locations.manage");
+        const { rows: [current] } = await client.query(
+          "SELECT id,name,code,address,status FROM stockroom.branches WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, branchId]
+        );
+        if (!current) throw new HttpError(404, "not_found");
+        await requireBranchScope(client, tenantId, actor, branchId);
+        if (body.status === current.status) return branchPayload(current);
+        if (body.status === "archived") {
+          const { rows: [activeChild] } = await client.query(
+            "SELECT EXISTS(SELECT 1 FROM stockroom.warehouses WHERE tenant_id=$1 AND branch_id=$2 AND status='active') AS present", [tenantId, branchId]
+          );
+          if (activeChild.present) throw new HttpError(409, "branch_has_active_warehouses");
+          const { rows: [otherActive] } = await client.query(
+            `SELECT EXISTS(SELECT 1 FROM stockroom.warehouses w JOIN stockroom.branches b ON b.tenant_id=w.tenant_id AND b.id=w.branch_id
+              WHERE w.tenant_id=$1 AND w.status='active' AND b.status='active' AND w.branch_id<>$2) AS present`, [tenantId, branchId]
+          );
+          if (!otherActive.present) throw new HttpError(409, "last_active_warehouse");
+        }
+        const { rows: [updated] } = await client.query(
+          "UPDATE stockroom.branches SET status=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,name,code,address,status",
+          [tenantId, branchId, body.status]
+        );
+        await auditLocation(client, req, tenantId, session.user_id, `location.branch_${body.status}`, "branch", branchId, { previousStatus: current.status, status: body.status });
+        return branchPayload(updated);
+      });
+      json(res, 200, { branch });
+      return true;
+    }
+
+    const warehouseStatusMatch = new RegExp(`^${API}/tenants/(${UUID})/branches/(${UUID})/warehouses/(${UUID})$`, "i").exec(path);
+    if (method === "PATCH" && warehouseStatusMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const body = await readJson(req);
+      requireKeys(body, ["status"]);
+      if (!["active", "archived"].includes(body.status)) throw new HttpError(400, "validation_failed");
+      const warehouse = await transaction(async (client) => {
+        const tenantId = warehouseStatusMatch[1].toLowerCase();
+        const branchId = warehouseStatusMatch[2].toLowerCase();
+        const warehouseId = warehouseStatusMatch[3].toLowerCase();
+        await lockLocationTenant(client, tenantId);
+        const actor = await tenantAccess(client, session, tenantId, "locations.manage");
+        const { rows: [current] } = await client.query(
+          `SELECT w.id,w.branch_id,w.name,w.code,w.address,w.status,b.status AS branch_status
+             FROM stockroom.warehouses w JOIN stockroom.branches b ON b.tenant_id=w.tenant_id AND b.id=w.branch_id
+            WHERE w.tenant_id=$1 AND w.branch_id=$2 AND w.id=$3 FOR UPDATE OF b,w`, [tenantId, branchId, warehouseId]
+        );
+        if (!current) throw new HttpError(404, "not_found");
+        await requireWarehouseScope(client, tenantId, actor, branchId, warehouseId);
+        if (body.status === "active" && current.branch_status !== "active") throw new HttpError(409, "branch_inactive");
+        if (body.status === current.status) return warehousePayload(current);
+        if (body.status === "archived") {
+          const { rows: [stock] } = await client.query(
+            `SELECT EXISTS(SELECT 1 FROM stockroom.stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND quantity_on_hand>0)
+                 OR EXISTS(SELECT 1 FROM stockroom.stock_valuations WHERE tenant_id=$1 AND warehouse_id=$2 AND quantity_on_hand>0) AS present`, [tenantId, warehouseId]
+          );
+          if (stock.present) throw new HttpError(409, "location_has_stock");
+          const { rows: [otherActive] } = await client.query(
+            `SELECT EXISTS(SELECT 1 FROM stockroom.warehouses w JOIN stockroom.branches b ON b.tenant_id=w.tenant_id AND b.id=w.branch_id
+              WHERE w.tenant_id=$1 AND w.id<>$2 AND w.status='active' AND b.status='active') AS present`, [tenantId, warehouseId]
+          );
+          if (!otherActive.present) throw new HttpError(409, "last_active_warehouse");
+        }
+        const { rows: [updated] } = await client.query(
+          "UPDATE stockroom.warehouses SET status=$4,updated_at=now() WHERE tenant_id=$1 AND branch_id=$2 AND id=$3 RETURNING id,branch_id,name,code,address,status",
+          [tenantId, branchId, warehouseId, body.status]
+        );
+        await auditLocation(client, req, tenantId, session.user_id, `location.warehouse_${body.status}`, "warehouse", warehouseId, { branchId, previousStatus: current.status, status: body.status });
+        return warehousePayload(updated);
+      });
+      json(res, 200, { warehouse });
       return true;
     }
 

@@ -1,4 +1,4 @@
-import type { Workspace } from "../Workspace";
+import type { BranchLocation, WarehouseLocation, Workspace } from "../Workspace";
 import type { Product } from "../ProductCatalog";
 import type { OpeningStockRequest, OpeningStockSnapshot } from "../OpeningStock";
 import type { StockAdjustmentRequest, StockMovementPage, StockOnHandSnapshot } from "../StockOnHand";
@@ -32,6 +32,10 @@ export function createAuthClient(options?: {
   login(email: string, password: string, rememberMe?: boolean): Promise<Session>;
   signup(input: { email: string; password: string; companyName: string; branchName: string; warehouseName: string }): Promise<Session>;
   workspace(tenantId: string): Promise<Workspace>;
+  createBranch(tenantId: string, input: { name: string; code?: string; address?: string }): Promise<BranchLocation>;
+  createWarehouse(tenantId: string, branchId: string, input: { name: string; code?: string; address?: string }): Promise<WarehouseLocation>;
+  setBranchActive(tenantId: string, branchId: string, active: boolean): Promise<BranchLocation>;
+  setWarehouseActive(tenantId: string, branchId: string, warehouseId: string, active: boolean): Promise<WarehouseLocation>;
   products(tenantId: string): Promise<Product[]>;
   createProduct(tenantId: string, product: {
     sku: string;

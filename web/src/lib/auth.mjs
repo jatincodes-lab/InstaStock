@@ -38,6 +38,15 @@ function isWorkspace(value) {
     branch?.warehouses.some((warehouse) => warehouse.id === value.activeWarehouseId && warehouse.active);
 }
 
+function isLocation(value) {
+  return value && UUID.test(value.id) && typeof value.name === "string" && typeof value.active === "boolean" &&
+    (value.code === undefined || typeof value.code === "string") && (value.address === undefined || typeof value.address === "string");
+}
+
+function isBranchLocation(value) {
+  return isLocation(value) && Array.isArray(value.warehouses) && value.warehouses.every(isLocation);
+}
+
 function isProduct(value) {
   return value && typeof value.id === "string" && typeof value.sku === "string" && typeof value.name === "string" &&
     ["Piece", "Box", "Kg", "Gram", "Litre", "Meter"].includes(value.unit) && typeof value.trackBatches === "boolean" &&
@@ -149,6 +158,30 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/workspace`, { root: "/api/v1" });
       if (!isWorkspace(result)) throw new AuthError(0, "invalid_response");
       return { ...result, tenantId };
+    },
+
+    async createBranch(tenantId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/branches`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+      if (!isBranchLocation(result?.branch)) throw new AuthError(0, "invalid_response");
+      return result.branch;
+    },
+
+    async createWarehouse(tenantId, branchId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/branches/${encodeURIComponent(branchId)}/warehouses`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+      if (!isLocation(result?.warehouse)) throw new AuthError(0, "invalid_response");
+      return result.warehouse;
+    },
+
+    async setBranchActive(tenantId, branchId, active) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/branches/${encodeURIComponent(branchId)}`, { root: "/api/v1", method: "PATCH", body: { status: active ? "active" : "archived" }, csrfToken: await csrfToken() });
+      if (!isBranchLocation(result?.branch)) throw new AuthError(0, "invalid_response");
+      return result.branch;
+    },
+
+    async setWarehouseActive(tenantId, branchId, warehouseId, active) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/branches/${encodeURIComponent(branchId)}/warehouses/${encodeURIComponent(warehouseId)}`, { root: "/api/v1", method: "PATCH", body: { status: active ? "active" : "archived" }, csrfToken: await csrfToken() });
+      if (!isLocation(result?.warehouse)) throw new AuthError(0, "invalid_response");
+      return result.warehouse;
     },
 
     async products(tenantId) {

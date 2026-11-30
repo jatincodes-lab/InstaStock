@@ -103,6 +103,32 @@ test("workspace loader requests the selected tenant and rejects malformed locati
   await assert.rejects(invalid.workspace("tenant-1"), (error) => error instanceof AuthError && error.code === "invalid_response");
 });
 
+test("location client persists create and status changes with CSRF and validates saved responses", async () => {
+  const branchId = "11111111-1111-4111-8111-111111111111";
+  const warehouseId = "22222222-2222-4222-8222-222222222222";
+  const branch = { id: branchId, name: "West", active: true, warehouses: [] };
+  const warehouse = { id: warehouseId, name: "Back room", active: true };
+  const calls = [];
+  const client = createAuthClient({ readCsrf: () => token, fetchImpl: async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.endsWith("/csrf")) return response(200, { csrfToken: token });
+    if (url.endsWith("/branches") && options.method === "POST") return response(201, { branch });
+    if (url.endsWith("/warehouses") && options.method === "POST") return response(201, { warehouse });
+    if (url.endsWith(`/branches/${branchId}`)) return response(200, { branch: { ...branch, active: false } });
+    return response(200, { warehouse: { ...warehouse, active: false } });
+  } });
+
+  assert.deepEqual(await client.createBranch("tenant-1", { name: "West" }), branch);
+  assert.deepEqual(await client.createWarehouse("tenant-1", branchId, { name: "Back room" }), warehouse);
+  assert.equal((await client.setBranchActive("tenant-1", branchId, false)).active, false);
+  assert.equal((await client.setWarehouseActive("tenant-1", branchId, warehouseId, false)).active, false);
+  const mutations = calls.filter(({ url }) => !url.endsWith("/csrf"));
+  assert.deepEqual(mutations.map(({ options }) => options.method), ["POST", "POST", "PATCH", "PATCH"]);
+  assert.ok(mutations.every(({ options }) => options.headers["X-CSRF-Token"] === token));
+  assert.deepEqual(JSON.parse(mutations[0].options.body), { name: "West" });
+  assert.deepEqual(JSON.parse(mutations[2].options.body), { status: "archived" });
+});
+
 test("product client loads tenant products and creates with CSRF", async () => {
   const product = { id: "product-1", sku: "SKU-0123456789ABCDEF", name: "Tape", unit: "Piece", trackBatches: false, stockByLocation: [] };
   const calls = [];
