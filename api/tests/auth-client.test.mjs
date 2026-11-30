@@ -124,6 +124,41 @@ test("contacts client supports filtered pages and CSRF-protected create, edit, a
   assert.ok(calls.some(({ url }) => url.includes("role=supplier") && url.includes("status=all") && url.includes("q=North")));
 });
 
+test("purchase client validates responses and sends CSRF-protected order and receipt mutations", async () => {
+  const tenantId = "11111111-1111-4111-8111-111111111111";
+  const orderId = "22222222-2222-4222-8222-222222222222";
+  const lineId = "33333333-3333-4333-8333-333333333333";
+  const order = {
+    id: orderId, orderNumber: "PO-000001", status: "confirmed", supplier: { id: "44444444-4444-4444-8444-444444444444", name: "Supplier" },
+    warehouse: { id: "55555555-5555-4555-8555-555555555555", name: "Main" }, orderedOn: "2026-11-30", expectedOn: "2026-12-04", createdAt: "2026-11-30T10:00:00.000Z", canManageCosts: true,
+    lines: [{ id: lineId, productId: "66666666-6666-4666-8666-666666666666", sku: "SKU-1", name: "Rice", unit: "Kg", trackBatches: true, orderedQuantity: "10", receivedQuantity: "0", remainingQuantity: "10", unitCostEstimate: "30" }],
+  };
+  const page = { orders: [{ ...order, lines: undefined, lineCount: 1 }], total: 1, limit: 50, offset: 0, canManageCosts: true };
+  const calls = [];
+  const client = createAuthClient({ readCsrf: () => token, fetchImpl: async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url.endsWith("/csrf")) return response(200, { csrfToken: token });
+    if (url.endsWith("/receipts")) return response(201, { receipt: { id: "77777777-7777-4777-8777-777777777777", documentNumber: "PR-000001", replay: false } });
+    if (url.endsWith("/status")) return response(200, { order: { ...order, status: JSON.parse(options.body).status } });
+    if (options.method === "POST" || options.method === "PATCH") return response(options.method === "POST" ? 201 : 200, { order });
+    if (url.endsWith(orderId)) return response(200, { order });
+    return response(200, page);
+  } });
+  assert.equal((await client.purchases(tenantId, { status: "confirmed", limit: 50, offset: 0 })).orders[0].orderNumber, "PO-000001");
+  assert.equal((await client.purchaseOrder(tenantId, orderId)).lines[0].remainingQuantity, "10");
+  const input = { idempotencyKey: "88888888-8888-4888-8888-888888888888", supplierId: order.supplier.id, warehouseId: order.warehouse.id, orderedOn: order.orderedOn, expectedOn: order.expectedOn, lines: [{ productId: order.lines[0].productId, quantity: "10", unitCostEstimate: "30" }] };
+  await client.createPurchaseOrder(tenantId, input);
+  await client.updatePurchaseOrder(tenantId, orderId, input);
+  assert.equal((await client.setPurchaseOrderStatus(tenantId, orderId, "confirmed")).status, "confirmed");
+  await client.receivePurchaseOrder(tenantId, orderId, { idempotencyKey: "99999999-9999-4999-8999-999999999999", businessDate: "2026-11-30", lines: [{ purchaseOrderLineId: lineId, quantity: "10", unitCost: "30", batchNumber: "B-1" }] });
+  const writes = calls.filter(({ options }) => ["POST", "PATCH"].includes(options.method));
+  assert.equal(writes.length, 4);
+  assert.ok(writes.every(({ options }) => options.headers["X-CSRF-Token"] === token));
+  assert.ok(calls.some(({ url }) => url.includes("status=confirmed")));
+  const invalid = createAuthClient({ fetchImpl: async () => response(200, { orders: [{}], total: 1, limit: 50, offset: 0, canManageCosts: false }) });
+  await assert.rejects(invalid.purchases(tenantId), (error) => error instanceof AuthError && error.code === "invalid_response");
+});
+
 test("location client persists create and status changes with CSRF and validates saved responses", async () => {
   const branchId = "11111111-1111-4111-8111-111111111111";
   const warehouseId = "22222222-2222-4222-8222-222222222222";

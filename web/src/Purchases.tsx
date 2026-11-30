@@ -1,0 +1,189 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ChevronLeft, ChevronRight, Eye, Package, Pencil, Plus, Truck } from "lucide-react";
+import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
+import { Label } from "./components/ui/label";
+import type { Contact, ContactFilters } from "./Contacts";
+import type { Product } from "./ProductCatalog";
+import { AuthError } from "./lib/auth.mjs";
+import "./purchases.css";
+
+export type PurchaseStatus = "draft" | "confirmed" | "partially_received" | "closed" | "cancelled";
+export type PurchaseFilters = { status: "all" | PurchaseStatus; limit: number; offset: number };
+export type PurchaseLineInput = { productId: string; quantity: string; unitCostEstimate?: string | null };
+export type PurchaseOrderInput = { idempotencyKey?: string; supplierId: string; warehouseId: string; orderedOn: string; expectedOn?: string | null; lines: PurchaseLineInput[] };
+export type PurchaseReceiptLineInput = { purchaseOrderLineId: string; quantity: string; unitCost?: string | null; mrp?: string | null; batchNumber?: string | null; manufacturedAt?: string | null; expiresAt?: string | null };
+export type PurchaseReceiptInput = { idempotencyKey: string; businessDate: string; supplierReference?: string | null; lines: PurchaseReceiptLineInput[] };
+export type PurchaseLine = { id: string; productId: string; sku: string; name: string; unit: string; trackBatches: boolean; orderedQuantity: string; receivedQuantity: string; remainingQuantity: string; unitCostEstimate?: string };
+export type PurchaseOrder = { id: string; orderNumber: string; status: PurchaseStatus; supplier: { id: string; name: string }; warehouse: { id: string; name: string }; orderedOn: string; expectedOn?: string; createdAt: string; canManageCosts: boolean; lines: PurchaseLine[] };
+export type PurchaseSummary = Omit<PurchaseOrder, "lines" | "canManageCosts" | "createdAt"> & { lineCount: number };
+export type PurchasePage = { orders: PurchaseSummary[]; total: number; limit: number; offset: number; canManageCosts: boolean };
+type WarehouseOption = { id: string; name: string; branchName: string };
+type ReceiveRow = PurchaseReceiptLineInput;
+
+const emptyLine = (): PurchaseLineInput => ({ productId: "", quantity: "", unitCostEstimate: "" });
+const dateToday = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; };
+function displayStatus(status: PurchaseStatus) { return status.replaceAll("_", " "); }
+function errorMessage(error: unknown) {
+  const code = error instanceof AuthError ? error.code : "";
+  if (code === "unauthenticated") return "Your session expired. Sign in again to manage purchases.";
+  if (code === "forbidden" || code === "not_found") return "You do not have permission to perform this purchase action.";
+  if (code.includes("idempotency_conflict")) return "This request key was already used for different details. Reload the order and try again.";
+  if (code.includes("quantity_exceeded")) return "The received quantity exceeds the amount still due.";
+  if (code.includes("batch_conflict")) return "That batch number already exists with different details.";
+  if (code.startsWith("purchase_order_") || code.startsWith("purchase_supplier_") || code.startsWith("purchase_products_")) return "The order changed or is no longer available for this action. Reload it and try again.";
+  if (code === "validation_failed") return "Check the purchase details and try again.";
+  return "The purchase action could not be completed. Check your connection and try again.";
+}
+
+export default function Purchases({ orders, total, filters, loading, loadError, products, warehouses, canManageCosts, onFilter, onReload, onLoadOrder, onSearchSuppliers, onSaveOrder, onSetStatus, onReceive }: {
+  orders: PurchaseSummary[]; total: number; filters: PurchaseFilters; loading: boolean; loadError: string; products: Product[]; warehouses: WarehouseOption[]; canManageCosts: boolean;
+  onFilter: (filters: PurchaseFilters) => void; onReload: () => void; onLoadOrder: (id: string) => Promise<PurchaseOrder>;
+  onSearchSuppliers: (filters: Partial<ContactFilters>) => Promise<Contact[]>;
+  onSaveOrder: (input: PurchaseOrderInput, orderId?: string) => Promise<void>;
+  onSetStatus: (orderId: string, status: "confirmed" | "cancelled" | "closed") => Promise<PurchaseOrder>;
+  onReceive: (orderId: string, input: PurchaseReceiptInput) => Promise<void>;
+}) {
+  const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "receive" | null>(null);
+  const [editingId, setEditingId] = useState<string>();
+  const [selectedId, setSelectedId] = useState<string>();
+  const [selectedOrder, setSelectedOrder] = useState<PurchaseOrder>();
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [supplierSearch, setSupplierSearch] = useState("");
+  const [suppliers, setSuppliers] = useState<Contact[]>([]);
+  const [supplierLoadError, setSupplierLoadError] = useState("");
+  const [orderInput, setOrderInput] = useState<PurchaseOrderInput>({ idempotencyKey: crypto.randomUUID(), supplierId: "", warehouseId: "", orderedOn: dateToday(), expectedOn: "", lines: [emptyLine()] });
+  const [receiveRows, setReceiveRows] = useState<ReceiveRow[]>([]);
+  const [receiveInput, setReceiveInput] = useState<PurchaseReceiptInput>({ idempotencyKey: "", businessDate: dateToday(), supplierReference: "", lines: [] });
+  const [formError, setFormError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialogMode && dialog && !dialog.open) dialog.showModal();
+    if (!dialogMode && dialog?.open) dialog.close();
+  }, [dialogMode]);
+  useEffect(() => {
+    if (dialogMode !== "edit") return;
+    let current = true;
+    setSupplierLoadError("");
+    const timer = window.setTimeout(() => onSearchSuppliers({ q: supplierSearch, role: "supplier", status: "active", limit: 100, offset: 0 }).then((items) => { if (current) setSuppliers(items); }).catch(() => { if (current) { setSuppliers([]); setSupplierLoadError("Supplier list could not be loaded. Close this form and try again."); } }), 180);
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [dialogMode, supplierSearch, onSearchSuppliers]);
+  useEffect(() => {
+    if (dialogMode !== "detail" || !selectedId) return;
+    let current = true; setDetailLoading(true); setFormError("");
+    onLoadOrder(selectedId).then((order) => { if (current) setSelectedOrder(order); }).catch((error) => { if (current) setFormError(errorMessage(error)); }).finally(() => { if (current) setDetailLoading(false); });
+    return () => { current = false; };
+  }, [dialogMode, selectedId, onLoadOrder]);
+
+  function openNew() {
+    setEditingId(undefined); setSupplierSearch(""); setFormError("");
+    setOrderInput({ idempotencyKey: crypto.randomUUID(), supplierId: "", warehouseId: warehouses[0]?.id || "", orderedOn: dateToday(), expectedOn: "", lines: [emptyLine()] });
+    setDialogMode("edit");
+  }
+  function openEdit(order: PurchaseOrder) {
+    setEditingId(order.id); setSupplierSearch(order.supplier.name); setFormError("");
+    setOrderInput({ supplierId: order.supplier.id, warehouseId: order.warehouse.id, orderedOn: order.orderedOn, expectedOn: order.expectedOn || "", lines: order.lines.map((line) => ({ productId: line.productId, quantity: line.orderedQuantity, unitCostEstimate: line.unitCostEstimate || "" })) });
+    setDialogMode("edit");
+  }
+  function openDetail(orderId: string) { setSelectedId(orderId); setSelectedOrder(undefined); setFormError(""); setDialogMode("detail"); }
+  function openReceive(order: PurchaseOrder) {
+    const lines = order.lines.filter((line) => Number(line.remainingQuantity) > 0);
+    setReceiveRows(lines.map((line) => ({ purchaseOrderLineId: line.id, quantity: line.remainingQuantity, unitCost: line.unitCostEstimate || "", mrp: "", batchNumber: "", manufacturedAt: "", expiresAt: "" })));
+    setReceiveInput({ idempotencyKey: crypto.randomUUID(), businessDate: dateToday(), supplierReference: "", lines: [] });
+    setFormError(""); setDialogMode("receive");
+  }
+  function updateOrderLine(index: number, key: keyof PurchaseLineInput, value: string) {
+    setOrderInput((current) => ({ ...current, lines: current.lines.map((line, position) => position === index ? { ...line, [key]: value } : line) }));
+  }
+  function addReceiveBatch(line: PurchaseLine) {
+    setReceiveRows((rows) => [...rows, { purchaseOrderLineId: line.id, quantity: "", unitCost: line.unitCostEstimate || "", mrp: "", batchNumber: "", manufacturedAt: "", expiresAt: "" }]);
+  }
+  async function saveOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (busy) return;
+    const lines = orderInput.lines.filter((line) => line.productId && line.quantity.trim());
+    if (!orderInput.supplierId || !orderInput.warehouseId || !lines.length) { setFormError("Choose a supplier, warehouse, and at least one product line."); return; }
+    setBusy(true); setFormError("");
+    try { await onSaveOrder({ ...orderInput, expectedOn: orderInput.expectedOn || null, lines }, editingId); setDialogMode(null); onReload(); }
+    catch (error) { setFormError(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+  async function runStatus(status: "confirmed" | "cancelled" | "closed") {
+    if (!selectedOrder || busy) return;
+    const confirmText = status === "cancelled" ? `Cancel ${selectedOrder.orderNumber}? Any quantities already received will remain in stock.` : status === "closed" ? `Close ${selectedOrder.orderNumber}? The remaining undelivered quantity will be cancelled.` : "Confirm this purchase order?";
+    if (status !== "confirmed" && !window.confirm(confirmText)) return;
+    setBusy(true); setFormError("");
+    try { const updated = await onSetStatus(selectedOrder.id, status); setSelectedOrder(updated); onReload(); }
+    catch (error) { setFormError(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+  async function postReceipt(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (busy || !selectedOrder) return;
+    const lines = receiveRows.filter((line) => line.quantity.trim()).map((line) => ({
+      ...line, ...(line.unitCost?.trim() ? { unitCost: line.unitCost.trim() } : { unitCost: null }),
+      ...(line.mrp?.trim() ? { mrp: line.mrp.trim() } : { mrp: null }),
+      ...(line.batchNumber?.trim() ? { batchNumber: line.batchNumber.trim() } : { batchNumber: null }),
+      ...(line.manufacturedAt?.trim() ? { manufacturedAt: line.manufacturedAt.trim() } : { manufacturedAt: null }),
+      ...(line.expiresAt?.trim() ? { expiresAt: line.expiresAt.trim() } : { expiresAt: null }),
+    }));
+    if (!lines.length) { setFormError("Enter a quantity for at least one line."); return; }
+    setBusy(true); setFormError("");
+    try {
+      await onReceive(selectedOrder.id, { ...receiveInput, supplierReference: receiveInput.supplierReference || null, lines });
+      const updated = await onLoadOrder(selectedOrder.id); setSelectedOrder(updated); onReload(); setDialogMode("detail");
+    } catch (error) { setFormError(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+  const start = total ? filters.offset + 1 : 0; const end = Math.min(filters.offset + filters.limit, total);
+  const statusOptions: PurchaseStatus[] = ["draft", "confirmed", "partially_received", "closed", "cancelled"];
+
+  return <>
+    <div className="dash-page-heading purchase-heading"><div><p className="dash-eyebrow">SUPPLIER WORKFLOW</p><h1>Purchases</h1><p>Create supplier orders and record stock as deliveries arrive.</p></div><Button onClick={openNew} disabled={!products.length || !warehouses.length}><Plus size={15} />New purchase order</Button></div>
+    <div className="purchase-filters"><label><span>Status</span><select value={filters.status} onChange={(event) => onFilter({ ...filters, status: event.target.value as PurchaseFilters["status"], offset: 0 })}><option value="all">All orders</option>{statusOptions.map((status) => <option key={status} value={status}>{displayStatus(status)}</option>)}</select></label><span className="purchase-count">{total} {total === 1 ? "order" : "orders"}</span></div>
+    {loadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load purchases</h2><p>{loadError}</p><Button variant="ghost" onClick={onReload}>Try again</Button></section> : loading ? <p className="auth-working" role="status">Loading purchase orders…</p> : orders.length === 0 ? <section className="dash-card purchase-empty"><Truck size={29} /><h2>No purchase orders yet</h2><p>Start a supplier order to track expected and received stock.</p><Button onClick={openNew} disabled={!products.length || !warehouses.length}><Plus size={15} />Create purchase order</Button></section> : <>
+      <section className="purchase-list" aria-label="Purchase orders">{orders.map((order) => <article className="dash-card purchase-card" key={order.id}>
+        <div className="purchase-card-icon"><Package size={17} /></div><div className="purchase-card-main"><strong>{order.orderNumber}</strong><span>{order.supplier.name}</span></div>
+        <div className="purchase-card-location"><span>{order.warehouse.name}</span><small>{order.lineCount} {order.lineCount === 1 ? "line" : "lines"} · {order.orderedOn}</small></div>
+        <span className={`purchase-status is-${order.status}`}>{displayStatus(order.status)}</span>
+        <Button variant="ghost" aria-label={`View ${order.orderNumber}`} onClick={() => openDetail(order.id)}><Eye size={15} />View</Button>
+      </article>)}</section>
+      <div className="contacts-pagination"><span>Showing {start}–{end} of {total}</span><div><Button variant="ghost" disabled={loading || filters.offset === 0} onClick={() => onFilter({ ...filters, offset: Math.max(0, filters.offset - filters.limit) })}><ChevronLeft size={15} />Previous</Button><Button variant="ghost" disabled={loading || end >= total} onClick={() => onFilter({ ...filters, offset: filters.offset + filters.limit })}>Next<ChevronRight size={15} /></Button></div></div>
+    </>}
+
+    <dialog ref={dialogRef} className="product-dialog purchase-dialog" aria-labelledby="purchase-dialog-title" onCancel={(event) => { event.preventDefault(); if (!busy) setDialogMode(null); }} onClose={() => setDialogMode(null)}>
+      {dialogMode === "edit" && <form className="product-dialog-form" onSubmit={saveOrder}>
+        <header className="product-dialog-header"><div><p className="dash-eyebrow">PURCHASE ORDER</p><h2 id="purchase-dialog-title">{editingId ? "Edit draft order" : "New purchase order"}</h2><p>Save a draft before confirming it with the supplier.</p></div></header>
+        <div className="product-dialog-body purchase-form-body">
+          <div className="purchase-form-grid"><div className="product-field"><Label htmlFor="purchase-supplier-search">Find supplier</Label><Input id="purchase-supplier-search" placeholder="Search suppliers" value={supplierSearch} onChange={(event) => { setSupplierSearch(event.target.value); setOrderInput((current) => ({ ...current, supplierId: "" })); }} /><Label htmlFor="purchase-supplier">Supplier <span aria-hidden="true">*</span></Label><select id="purchase-supplier" value={orderInput.supplierId} onChange={(event) => setOrderInput({ ...orderInput, supplierId: event.target.value })} required><option value="">Choose supplier</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select>{supplierLoadError && <p className="product-error" role="alert">{supplierLoadError}</p>}</div>
+            <div className="product-field"><Label htmlFor="purchase-warehouse">Receive at <span aria-hidden="true">*</span></Label><select id="purchase-warehouse" value={orderInput.warehouseId} onChange={(event) => setOrderInput({ ...orderInput, warehouseId: event.target.value })} required><option value="">Choose warehouse</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.branchName} · {warehouse.name}</option>)}</select></div>
+            <div className="product-field"><Label htmlFor="purchase-ordered-on">Order date <span aria-hidden="true">*</span></Label><Input id="purchase-ordered-on" type="date" value={orderInput.orderedOn} onChange={(event) => setOrderInput({ ...orderInput, orderedOn: event.target.value })} required /></div>
+            <div className="product-field"><Label htmlFor="purchase-expected-on">Expected date</Label><Input id="purchase-expected-on" type="date" min={orderInput.orderedOn} value={orderInput.expectedOn || ""} onChange={(event) => setOrderInput({ ...orderInput, expectedOn: event.target.value })} /></div></div>
+          <div className="purchase-line-heading"><h3>Products</h3><Button type="button" variant="ghost" onClick={() => setOrderInput((current) => ({ ...current, lines: [...current.lines, emptyLine()] }))}><Plus size={14} />Add line</Button></div>
+          {orderInput.lines.map((line, index) => <div className="purchase-order-line" key={index}><div className="product-field"><Label htmlFor={`purchase-product-${index}`}>Product</Label><select id={`purchase-product-${index}`} value={line.productId} onChange={(event) => updateOrderLine(index, "productId", event.target.value)}><option value="">Choose product</option>{products.map((product) => <option key={product.id} value={product.id} disabled={orderInput.lines.some((item, lineIndex) => lineIndex !== index && item.productId === product.id)}>{product.sku} · {product.name}</option>)}</select></div><div className="product-field"><Label htmlFor={`purchase-quantity-${index}`}>Quantity</Label><Input id={`purchase-quantity-${index}`} type="number" min="0.001" step={line.productId && !["Kg", "Gram", "Litre", "Meter"].includes(products.find((item) => item.id === line.productId)?.unit || "") ? "1" : "0.001"} value={line.quantity} onChange={(event) => updateOrderLine(index, "quantity", event.target.value)} /></div>{canManageCosts && <div className="product-field"><Label htmlFor={`purchase-cost-${index}`}>Estimated unit cost</Label><Input id={`purchase-cost-${index}`} type="number" min="0" step="0.0001" value={line.unitCostEstimate || ""} onChange={(event) => updateOrderLine(index, "unitCostEstimate", event.target.value)} placeholder="Optional" /></div>}<button type="button" className="purchase-remove-line" aria-label="Remove product line" disabled={orderInput.lines.length < 2} onClick={() => setOrderInput((current) => ({ ...current, lines: current.lines.filter((_, lineIndex) => lineIndex !== index) }))}>×</button></div>)}
+          {formError && <p className="product-error" role="alert">{formError}</p>}
+        </div><footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDialogMode(null)}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : editingId ? "Save draft" : "Create draft"}</Button></footer>
+      </form>}
+
+      {dialogMode === "detail" && <div className="product-dialog-form"><header className="product-dialog-header"><div><p className="dash-eyebrow">PURCHASE ORDER</p><h2 id="purchase-dialog-title">{selectedOrder?.orderNumber || "Purchase order"}</h2>{selectedOrder && <p>{selectedOrder.supplier.name} · {selectedOrder.warehouse.name}</p>}</div></header>
+        <div className="product-dialog-body purchase-detail-body">{detailLoading ? <p role="status">Loading order…</p> : formError ? <div className="product-error" role="alert">{formError}<Button type="button" variant="ghost" onClick={() => selectedId && openDetail(selectedId)}>Try again</Button></div> : selectedOrder && <>
+          <div className="purchase-detail-meta"><span className={`purchase-status is-${selectedOrder.status}`}>{displayStatus(selectedOrder.status)}</span><span>Ordered {selectedOrder.orderedOn}</span>{selectedOrder.expectedOn && <span>Expected {selectedOrder.expectedOn}</span>}</div>
+          <div className="purchase-detail-lines">{selectedOrder.lines.map((line) => <div className="purchase-detail-line" key={line.id}><div><strong>{line.name}</strong><small>{line.sku} · {line.unit}{line.trackBatches ? " · batch tracked" : ""}</small></div><span>Ordered {line.orderedQuantity}</span><span>Received {line.receivedQuantity}</span><strong>Due {line.remainingQuantity}</strong></div>)}</div>
+          <div className="purchase-detail-actions">{selectedOrder.status === "draft" && <><Button type="button" variant="ghost" disabled={busy} onClick={() => openEdit(selectedOrder)}><Pencil size={14} />Edit draft</Button><Button type="button" disabled={busy} onClick={() => void runStatus("confirmed")}>Confirm order</Button></>}
+            {["confirmed", "partially_received"].includes(selectedOrder.status) && <Button type="button" disabled={busy || selectedOrder.lines.every((line) => Number(line.remainingQuantity) <= 0)} onClick={() => openReceive(selectedOrder)}><Truck size={14} />Record delivery</Button>}
+            {selectedOrder.status === "partially_received" && <Button type="button" variant="ghost" disabled={busy} onClick={() => void runStatus("closed")}>Close remaining</Button>}
+            {["draft", "confirmed", "partially_received"].includes(selectedOrder.status) && <Button type="button" variant="ghost" disabled={busy} onClick={() => void runStatus("cancelled")}>Cancel order</Button>}
+          </div>{formError && <p className="product-error" role="alert">{formError}</p>}
+        </>}</div><footer className="product-dialog-actions"><Button type="button" variant="ghost" onClick={() => setDialogMode(null)}>Close</Button></footer>
+      </div>}
+
+      {dialogMode === "receive" && selectedOrder && <form className="product-dialog-form" onSubmit={postReceipt}><header className="product-dialog-header"><div><p className="dash-eyebrow">RECEIVE DELIVERY</p><h2 id="purchase-dialog-title">{selectedOrder.orderNumber}</h2><p>Record only the quantities that arrived in this delivery.</p></div></header>
+        <div className="product-dialog-body purchase-form-body"><div className="purchase-form-grid"><div className="product-field"><Label htmlFor="receipt-date">Received on</Label><Input id="receipt-date" type="date" required value={receiveInput.businessDate} onChange={(event) => setReceiveInput({ ...receiveInput, businessDate: event.target.value })} /></div><div className="product-field"><Label htmlFor="receipt-reference">Supplier reference</Label><Input id="receipt-reference" maxLength={120} value={receiveInput.supplierReference || ""} onChange={(event) => setReceiveInput({ ...receiveInput, supplierReference: event.target.value })} /></div></div>
+          {receiveRows.map((row, index) => { const line = selectedOrder.lines.find((item) => item.id === row.purchaseOrderLineId)!; return <div className="purchase-receive-line" key={`${row.purchaseOrderLineId}-${index}`}><div className="purchase-receive-title"><strong>{line.name}</strong><small>{line.sku} · {line.remainingQuantity} remaining</small>{line.trackBatches && <Button type="button" variant="ghost" onClick={() => addReceiveBatch(line)}><Plus size={13} />Add batch</Button>}</div><div className="purchase-form-grid"><div className="product-field"><Label htmlFor={`received-quantity-${index}`}>Received quantity</Label><Input id={`received-quantity-${index}`} type="number" min="0.001" step={!["Kg", "Gram", "Litre", "Meter"].includes(line.unit) ? "1" : "0.001"} value={row.quantity || ""} onChange={(event) => setReceiveRows((rows) => rows.map((item, itemIndex) => itemIndex === index ? { ...item, quantity: event.target.value } : item))} /></div>{selectedOrder.canManageCosts && <div className="product-field"><Label htmlFor={`received-cost-${index}`}>Unit cost</Label><Input id={`received-cost-${index}`} type="number" min="0" step="0.0001" value={row.unitCost || ""} onChange={(event) => setReceiveRows((rows) => rows.map((item, itemIndex) => itemIndex === index ? { ...item, unitCost: event.target.value } : item))} placeholder="Optional" /></div>}{line.trackBatches && <><div className="product-field"><Label htmlFor={`received-batch-${index}`}>Batch number</Label><Input id={`received-batch-${index}`} maxLength={80} value={row.batchNumber || ""} onChange={(event) => setReceiveRows((rows) => rows.map((item, itemIndex) => itemIndex === index ? { ...item, batchNumber: event.target.value } : item))} /></div><div className="product-field"><Label htmlFor={`received-mrp-${index}`}>MRP</Label><Input id={`received-mrp-${index}`} type="number" min="0" step="0.0001" value={row.mrp || ""} onChange={(event) => setReceiveRows((rows) => rows.map((item, itemIndex) => itemIndex === index ? { ...item, mrp: event.target.value } : item))} /></div></>}</div></div>; })}
+          {formError && <p className="product-error" role="alert">{formError}</p>}
+        </div><footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDialogMode("detail")}>Back</Button><Button type="submit" disabled={busy}>{busy ? "Posting…" : "Post receipt"}</Button></footer>
+      </form>}
+    </dialog>
+  </>;
+}

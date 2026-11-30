@@ -44,6 +44,10 @@ The browser uses an HTTP-only server-side session cookie, never a token in local
 
 `GET /api/v1/tenants/{tenantId}/contacts?q=&role=all&status=active&limit=50&offset=0` lists tenant-scoped contacts and requires `contacts.read`. `POST` to the collection creates a supplier, customer, or both and requires `contacts.manage` plus same-origin CSRF. `PATCH /.../contacts/{contactId}` replaces contact details, roles, and the optional primary address; `PATCH /.../contacts/{contactId}/status` archives or reactivates the record. Mutations keep historical references intact and write audit records in the same transaction. Contact fields are not unique, since the same supplier or customer may legitimately have multiple records.
 
+## Purchases
+
+Apply migration `004_purchase_order_cost_access.sql` before enabling purchase workflows in a deployed database. `GET` and `POST /api/v1/tenants/{tenantId}/purchases` list visible orders and create idempotent drafts. `PATCH /.../purchases/{purchaseOrderId}` replaces draft details; `/status` confirms, cancels, or closes an order. `POST /.../purchases/{purchaseOrderId}/receipts` posts full or partial deliveries. Receipt writes lock the order and commit the receipt, stock movement, balance, valuation, order status, and audit event together. Repeated identical receipt requests replay safely; a changed request key payload, over-receipt, wrong supplier role, or out-of-scope warehouse is rejected. Estimated and actual purchase costs are visible to members with `purchases.cost.manage`.
+
 `POST /api/v1/tenants/{tenantId}/warehouses/{warehouseId}/stock-adjustments` posts a signed quantity delta and required reason. It requires `adjustments.post` and same-origin CSRF. Whole-unit products reject fractions, batch-tracked products require an active batch belonging to the product, and removals cannot take a balance below zero. Product and balance rows are locked in a transaction; the document, movement, balance, known valuation, and audit record commit together. A request key makes retries safe. Adjustment reasons are stored on stock documents (migration `003_stock_adjustment_reason.sql`).
 
 ## Checks

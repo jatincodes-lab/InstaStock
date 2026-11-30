@@ -334,6 +334,121 @@ paths:
         '401': { description: Session is absent, expired, or revoked. }
         '403': { $ref: '#/components/responses/CsrfError' }
         '404': { description: Contact or contacts.manage permission not found. }
+  /api/v1/tenants/{tenantId}/purchases:
+    get:
+      summary: List purchase orders visible to the current member
+      description: Requires purchases.read. Results are restricted to the member's assigned warehouses unless the member is a tenant owner or administrator.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - in: query
+          name: status
+          schema: { type: string, enum: [all, draft, confirmed, partially_received, closed, cancelled], default: all }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
+      responses:
+        '200': { description: Paginated purchase order summaries and cost permission. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Tenant or purchases.read permission not found. }
+    post:
+      summary: Create a draft purchase order
+      description: Requires purchases.create and same-origin CSRF. A request key makes retries safe; supplier, warehouse, products, and all lines are tenant-scoped.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PurchaseOrderCreateInput' }
+      responses:
+        '201': { description: Draft order created. }
+        '200': { description: The matching order returned for an identical retry. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Tenant, supplier, warehouse, product, or permission not found. }
+        '409': { description: Idempotency key was used with different order details. }
+  /api/v1/tenants/{tenantId}/purchases/{purchaseOrderId}:
+    get:
+      summary: Read a purchase order and received quantities
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/PurchaseOrderId'
+      responses:
+        '200': { description: Order details; costs are omitted without purchases.cost.manage. }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Order, warehouse scope, or purchases.read permission not found. }
+    patch:
+      summary: Replace the details of a draft order
+      description: Requires purchases.create and same-origin CSRF. Confirmed orders cannot be edited.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/PurchaseOrderId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PurchaseOrderUpdateInput' }
+      responses:
+        '200': { description: Updated draft order. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Order, warehouse scope, or permission not found. }
+        '409': { description: Order is no longer a draft. }
+  /api/v1/tenants/{tenantId}/purchases/{purchaseOrderId}/status:
+    patch:
+      summary: Confirm, cancel, or close a purchase order
+      description: Requires purchases.confirm and same-origin CSRF. Closing a partially received order cancels only its remaining undelivered quantity.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/PurchaseOrderId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PurchaseOrderStatus' }
+      responses:
+        '200': { description: Updated order status. Repeating the current status is idempotent. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Order, warehouse scope, or permission not found. }
+        '409': { description: Requested status transition is invalid. }
+  /api/v1/tenants/{tenantId}/purchases/{purchaseOrderId}/receipts:
+    post:
+      summary: Post a full or partial delivery into warehouse stock
+      description: Requires receipts.post and same-origin CSRF. The order is locked while the receipt is checked and posted; stock balances, valuation, receipt, order status, and audit event commit together.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/PurchaseOrderId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PurchaseReceiptInput' }
+      responses:
+        '201': { description: Receipt posted; stock and order status updated. }
+        '200': { description: Matching receipt returned for an identical retry. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Order, warehouse scope, or permission not found. }
+        '409': { description: Order is not receivable, quantity exceeds remaining, batch conflicts, or request key was reused. }
   /api/v1/tenants/{tenantId}/warehouses/{warehouseId}/stock:
     get:
       summary: Read stock on hand for an authorized warehouse
@@ -641,6 +756,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    PurchaseOrderId:
+      name: purchaseOrderId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     WarehouseId:
       name: warehouseId
       in: path
@@ -685,6 +805,62 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    PurchaseOrderLineInput:
+      type: object
+      additionalProperties: false
+      required: [productId, quantity]
+      properties:
+        productId: { type: string, format: uuid }
+        quantity: { type: string, pattern: '^\d+(\.\d{1,3})?$' }
+        unitCostEstimate: { type: [string, 'null'], pattern: '^\d+(\.\d{1,4})?$' }
+    PurchaseOrderCreateInput:
+      type: object
+      additionalProperties: false
+      required: [idempotencyKey, supplierId, warehouseId, orderedOn, lines]
+      properties:
+        idempotencyKey: { type: string, format: uuid }
+        supplierId: { type: string, format: uuid }
+        warehouseId: { type: string, format: uuid }
+        orderedOn: { type: string, format: date }
+        expectedOn: { type: [string, 'null'], format: date }
+        lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/PurchaseOrderLineInput' } }
+    PurchaseOrderUpdateInput:
+      type: object
+      additionalProperties: false
+      required: [supplierId, warehouseId, orderedOn, lines]
+      properties:
+        supplierId: { type: string, format: uuid }
+        warehouseId: { type: string, format: uuid }
+        orderedOn: { type: string, format: date }
+        expectedOn: { type: [string, 'null'], format: date }
+        lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/PurchaseOrderLineInput' } }
+    PurchaseOrderStatus:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [confirmed, cancelled, closed] }
+    PurchaseReceiptLineInput:
+      type: object
+      additionalProperties: false
+      required: [purchaseOrderLineId, quantity]
+      properties:
+        purchaseOrderLineId: { type: string, format: uuid }
+        quantity: { type: string, pattern: '^\d+(\.\d{1,3})?$' }
+        unitCost: { type: [string, 'null'], pattern: '^\d+(\.\d{1,4})?$' }
+        mrp: { type: [string, 'null'], pattern: '^\d+(\.\d{1,4})?$' }
+        batchNumber: { type: [string, 'null'], minLength: 1, maxLength: 80 }
+        manufacturedAt: { type: [string, 'null'], format: date }
+        expiresAt: { type: [string, 'null'], format: date }
+    PurchaseReceiptInput:
+      type: object
+      additionalProperties: false
+      required: [idempotencyKey, businessDate, lines]
+      properties:
+        idempotencyKey: { type: string, format: uuid }
+        businessDate: { type: string, format: date }
+        supplierReference: { type: [string, 'null'], maxLength: 120 }
+        lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/PurchaseReceiptLineInput' } }
     ContactAddressInput:
       type: object
       additionalProperties: false

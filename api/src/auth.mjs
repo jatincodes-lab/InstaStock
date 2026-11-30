@@ -150,6 +150,65 @@ function contactPayload(row) {
   };
 }
 
+function purchaseOrderInput(body, create = false) {
+  requireKeys(body, [...(create ? ["idempotencyKey"] : []), "supplierId", "warehouseId", "orderedOn", "lines"], ["expectedOn"]);
+  if (create && (typeof body.idempotencyKey !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.idempotencyKey))) throw new HttpError(400, "validation_failed", { idempotencyKey: "Refresh and try again." });
+  if (typeof body.supplierId !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.supplierId) || typeof body.warehouseId !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.warehouseId)) throw new HttpError(400, "validation_failed");
+  if (!validDate(body.orderedOn)) throw new HttpError(400, "validation_failed", { orderedOn: "Enter a real date in YYYY-MM-DD format." });
+  const expectedOn = body.expectedOn === undefined || body.expectedOn === null || body.expectedOn === "" ? null : body.expectedOn;
+  if (expectedOn !== null && (!validDate(expectedOn) || expectedOn < body.orderedOn)) throw new HttpError(400, "validation_failed", { expectedOn: "Expected date must be a real date on or after the order date." });
+  if (!Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 100) throw new HttpError(400, "validation_failed", { lines: "Add between 1 and 100 order lines." });
+  const products = new Set(); const lines = [];
+  for (const row of body.lines) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) throw new HttpError(400, "validation_failed", { lines: "Each order line must be an object." });
+    requireKeys(row, ["productId", "quantity"], ["unitCostEstimate"]);
+    if (typeof row.productId !== "string" || !new RegExp(`^${UUID}$`, "i").test(row.productId)) throw new HttpError(400, "validation_failed", { lines: "Each order line needs a valid product." });
+    const productId = row.productId.toLowerCase();
+    if (products.has(productId)) throw new HttpError(400, "validation_failed", { lines: "A product can appear only once per purchase order." });
+    products.add(productId);
+    const quantity = decimalText(row.quantity, 3, 12);
+    const unitCostEstimate = row.unitCostEstimate === undefined || row.unitCostEstimate === null || row.unitCostEstimate === "" ? null : decimalText(row.unitCostEstimate, 4, 10);
+    if (!quantity || scaledDecimal(quantity, 3) <= 0n) throw new HttpError(400, "validation_failed", { lines: "Quantity must be positive with at most 12 integer and 3 fractional digits." });
+    if (row.unitCostEstimate !== undefined && row.unitCostEstimate !== null && row.unitCostEstimate !== "" && !unitCostEstimate) throw new HttpError(400, "validation_failed", { lines: "Estimated unit cost must be zero or more with at most 10 integer and 4 fractional digits." });
+    lines.push({ productId, quantity, unitCostEstimate });
+  }
+  return { idempotencyKey: body.idempotencyKey?.toLowerCase(), supplierId: body.supplierId.toLowerCase(), warehouseId: body.warehouseId.toLowerCase(), orderedOn: body.orderedOn, expectedOn, lines };
+}
+
+function purchaseReceiptInput(body) {
+  requireKeys(body, ["idempotencyKey", "businessDate", "lines"], ["supplierReference"]);
+  if (typeof body.idempotencyKey !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.idempotencyKey) || !validDate(body.businessDate)) throw new HttpError(400, "validation_failed");
+  const supplierReference = body.supplierReference === undefined || body.supplierReference === null ? null : body.supplierReference;
+  if (supplierReference !== null && (typeof supplierReference !== "string" || [...supplierReference.trim()].length > 120 || /[\u0000-\u001f\u007f]/u.test(supplierReference))) throw new HttpError(400, "validation_failed", { supplierReference: "Supplier reference must be at most 120 printable characters." });
+  if (!Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 100) throw new HttpError(400, "validation_failed", { lines: "Add between 1 and 100 receipt lines." });
+  const seen = new Set(); const lines = [];
+  for (const row of body.lines) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) throw new HttpError(400, "validation_failed", { lines: "Each receipt line must be an object." });
+    requireKeys(row, ["purchaseOrderLineId", "quantity"], ["unitCost", "mrp", "batchNumber", "manufacturedAt", "expiresAt"]);
+    if (typeof row.purchaseOrderLineId !== "string" || !new RegExp(`^${UUID}$`, "i").test(row.purchaseOrderLineId)) throw new HttpError(400, "validation_failed", { lines: "Each receipt line needs a valid purchase order line." });
+    const purchaseOrderLineId = row.purchaseOrderLineId.toLowerCase();
+    const batchNumber = row.batchNumber === undefined || row.batchNumber === null ? null : row.batchNumber;
+    if (batchNumber !== null && (typeof batchNumber !== "string" || !batchNumber.trim() || [...batchNumber.trim()].length > 80 || /[\u0000-\u001f\u007f]/u.test(batchNumber))) throw new HttpError(400, "validation_failed", { lines: "Batch number must contain 1 to 80 printable characters." });
+    const key = `${purchaseOrderLineId}:${batchNumber?.trim().toLowerCase() || ""}`;
+    if (seen.has(key)) throw new HttpError(400, "validation_failed", { lines: "A purchase order line and batch can appear only once per receipt." });
+    seen.add(key);
+    const quantity = decimalText(row.quantity, 3, 12);
+    if (!quantity || scaledDecimal(quantity, 3) <= 0n) throw new HttpError(400, "validation_failed", { lines: "Received quantity must be positive with at most 12 integer and 3 fractional digits." });
+    const decimalField = (key, scale) => {
+      if (row[key] === undefined || row[key] === null || row[key] === "") return null;
+      const value = decimalText(row[key], scale, 10);
+      if (!value) throw new HttpError(400, "validation_failed", { lines: `${key} must be zero or more with at most 10 integer digits.` });
+      return value;
+    };
+    const unitCost = decimalField("unitCost", 4); const mrp = decimalField("mrp", 4);
+    const manufacturedAt = row.manufacturedAt === undefined || row.manufacturedAt === null || row.manufacturedAt === "" ? null : row.manufacturedAt;
+    const expiresAt = row.expiresAt === undefined || row.expiresAt === null || row.expiresAt === "" ? null : row.expiresAt;
+    if (manufacturedAt !== null && !validDate(manufacturedAt) || expiresAt !== null && !validDate(expiresAt) || manufacturedAt && expiresAt && expiresAt < manufacturedAt) throw new HttpError(400, "validation_failed", { lines: "Batch dates must be real dates and expiry cannot precede manufacturing." });
+    lines.push({ purchaseOrderLineId, quantity, unitCost, mrp, batchNumber: batchNumber?.trim() || null, manufacturedAt, expiresAt });
+  }
+  return { idempotencyKey: body.idempotencyKey.toLowerCase(), businessDate: body.businessDate, supplierReference: supplierReference?.trim() || null, lines };
+}
+
 function productResponse(row) {
   return {
     id: row.id, sku: row.sku, name: row.name, unit: row.unit,
@@ -187,6 +246,44 @@ function validDate(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+async function purchaseOrderPayload(client, tenantId, purchaseOrderId, canManageCosts) {
+  const { rows: [order] } = await client.query(
+    `SELECT po.id,po.order_number,po.status,po.ordered_on::text,po.expected_on::text,po.created_at,
+            c.id AS supplier_id,c.name AS supplier_name,w.id AS warehouse_id,w.name AS warehouse_name
+       FROM stockroom.purchase_orders po
+       JOIN stockroom.contacts c ON c.tenant_id=po.tenant_id AND c.id=po.supplier_id
+       JOIN stockroom.warehouses w ON w.tenant_id=po.tenant_id AND w.id=po.warehouse_id
+      WHERE po.tenant_id=$1 AND po.id=$2`, [tenantId, purchaseOrderId]
+  );
+  if (!order) throw new HttpError(404, "not_found");
+  const { rows } = await client.query(
+    `SELECT pol.id,pol.product_id,p.sku,p.name AS product_name,p.track_batches,u.name AS unit,pol.ordered_quantity::text,
+            COALESCE(sum(sdl.quantity) FILTER (WHERE sd.status='posted'),0)::text AS received_quantity,
+            GREATEST(pol.ordered_quantity-COALESCE(sum(sdl.quantity) FILTER (WHERE sd.status='posted'),0),0)::text AS remaining_quantity,
+            pol.unit_cost_estimate::text
+       FROM stockroom.purchase_order_lines pol
+       JOIN stockroom.products p ON p.tenant_id=pol.tenant_id AND p.id=pol.product_id
+       JOIN stockroom.units u ON u.id=p.unit_id
+       LEFT JOIN stockroom.purchase_receipt_lines prl ON prl.tenant_id=pol.tenant_id AND prl.purchase_order_line_id=pol.id
+       LEFT JOIN stockroom.stock_document_lines sdl ON sdl.tenant_id=prl.tenant_id AND sdl.id=prl.stock_document_line_id
+       LEFT JOIN stockroom.stock_documents sd ON sd.tenant_id=sdl.tenant_id AND sd.id=sdl.document_id AND sd.document_type='purchase_receipt'
+      WHERE pol.tenant_id=$1 AND pol.purchase_order_id=$2
+      GROUP BY pol.id,p.id,u.id ORDER BY pol.line_number`, [tenantId, purchaseOrderId]
+  );
+  return {
+    id: order.id, orderNumber: order.order_number, status: order.status,
+    supplier: { id: order.supplier_id, name: order.supplier_name },
+    warehouse: { id: order.warehouse_id, name: order.warehouse_name },
+    orderedOn: order.ordered_on, ...(order.expected_on ? { expectedOn: order.expected_on } : {}),
+    createdAt: new Date(order.created_at).toISOString(), canManageCosts,
+    lines: rows.map((row) => ({
+      id: row.id, productId: row.product_id, sku: row.sku, name: row.product_name, unit: row.unit, trackBatches: row.track_batches,
+      orderedQuantity: row.ordered_quantity, receivedQuantity: row.received_quantity, remainingQuantity: row.remaining_quantity,
+      ...(canManageCosts && row.unit_cost_estimate !== null ? { unitCostEstimate: row.unit_cost_estimate } : {}),
+    })),
+  };
 }
 
 function stockResponse(row, warehouseId, canReadCosts) {
@@ -412,6 +509,17 @@ export async function createAuthApi(pool, options = {}) {
       );
       if (!scope?.allowed) throw new HttpError(404, "not_found");
     }
+    return warehouse;
+  }
+
+  async function purchaseWarehouseAccess(client, tenantId, actor, warehouseId, requireActive = false, lock = false) {
+    const { rows: [warehouse] } = await client.query(
+      `SELECT w.id,w.branch_id,w.status,b.status AS branch_status
+         FROM stockroom.warehouses w JOIN stockroom.branches b ON b.tenant_id=w.tenant_id AND b.id=w.branch_id
+        WHERE w.tenant_id=$1 AND w.id=$2 ${lock ? "FOR SHARE OF w,b" : ""}`, [tenantId, warehouseId]
+    );
+    if (!warehouse || requireActive && (warehouse.status !== "active" || warehouse.branch_status !== "active")) throw new HttpError(404, "not_found");
+    await requireWarehouseScope(client, tenantId, actor, warehouse.branch_id, warehouseId);
     return warehouse;
   }
 
@@ -860,6 +968,364 @@ export async function createAuthApi(pool, options = {}) {
       });
       json(res, 200, { contact });
       return true;
+    }
+
+    const purchasesMatch = new RegExp(`^${API}/tenants/(${UUID})/purchases$`, "i").exec(path);
+    if (method === "GET" && purchasesMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const allowed = new Set(["status", "limit", "offset"]);
+      for (const key of url.searchParams.keys()) if (!allowed.has(key) || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
+      const status = url.searchParams.get("status") || "all";
+      const limitText = url.searchParams.get("limit") || "50"; const offsetText = url.searchParams.get("offset") || "0";
+      if (!['all','draft','confirmed','partially_received','closed','cancelled'].includes(status) || !/^\d{1,3}$/.test(limitText) || !/^\d{1,7}$/.test(offsetText)) throw new HttpError(400, "validation_failed");
+      const limit = Number(limitText); const offset = Number(offsetText);
+      if (limit < 1 || limit > 100 || offset > 1000000) throw new HttpError(400, "validation_failed");
+      const result = await transaction(async (client) => {
+        const tenantId = purchasesMatch[1].toLowerCase(); const actor = await tenantAccess(client, session, tenantId, "purchases.read");
+        const canSeeAllLocations = ["tenant_owner", "administrator"].includes(actor.role);
+        const params = [tenantId, status, canSeeAllLocations, actor.membership_id];
+        const [{ rows: [count] }, { rows }] = await Promise.all([
+          client.query(
+            `SELECT count(*)::int AS total FROM stockroom.purchase_orders po
+              WHERE po.tenant_id=$1 AND ($2='all' OR po.status=$2)
+                AND ($3::boolean OR EXISTS(SELECT 1 FROM stockroom.warehouses w WHERE w.tenant_id=po.tenant_id AND w.id=po.warehouse_id AND
+                  (EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes bs WHERE bs.tenant_id=w.tenant_id AND bs.membership_id=$4 AND bs.branch_id=w.branch_id)
+                   OR EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ws WHERE ws.tenant_id=w.tenant_id AND ws.membership_id=$4 AND ws.warehouse_id=w.id)))`, params
+          ),
+          client.query(
+            `SELECT po.id,po.order_number,po.status,po.ordered_on::text,po.expected_on::text,po.created_at,
+                    c.id AS supplier_id,c.name AS supplier_name,w.id AS warehouse_id,w.name AS warehouse_name,count(pol.id)::int AS line_count
+               FROM stockroom.purchase_orders po
+               JOIN stockroom.contacts c ON c.tenant_id=po.tenant_id AND c.id=po.supplier_id
+               JOIN stockroom.warehouses w ON w.tenant_id=po.tenant_id AND w.id=po.warehouse_id
+               LEFT JOIN stockroom.purchase_order_lines pol ON pol.tenant_id=po.tenant_id AND pol.purchase_order_id=po.id
+              WHERE po.tenant_id=$1 AND ($2='all' OR po.status=$2)
+                AND ($3::boolean OR EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes bs WHERE bs.tenant_id=po.tenant_id AND bs.membership_id=$4 AND bs.branch_id=w.branch_id)
+                  OR EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ws WHERE ws.tenant_id=po.tenant_id AND ws.membership_id=$4 AND ws.warehouse_id=w.id))
+              GROUP BY po.id,c.id,w.id ORDER BY po.created_at DESC,po.id DESC LIMIT $5 OFFSET $6`, [...params, limit, offset]
+          ),
+        ]);
+        return { orders: rows.map((row) => ({
+          id: row.id, orderNumber: row.order_number, status: row.status,
+          supplier: { id: row.supplier_id, name: row.supplier_name }, warehouse: { id: row.warehouse_id, name: row.warehouse_name },
+          orderedOn: row.ordered_on, ...(row.expected_on ? { expectedOn: row.expected_on } : {}), lineCount: row.line_count,
+        })), total: count.total, limit, offset, canManageCosts: actor.permissions.has("purchases.cost.manage") };
+      });
+      json(res, 200, result); return true;
+    }
+
+    const purchaseMatch = new RegExp(`^${API}/tenants/(${UUID})/purchases/(${UUID})$`, "i").exec(path);
+    if (method === "GET" && purchaseMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const order = await transaction(async (client) => {
+        const tenantId = purchaseMatch[1].toLowerCase(); const actor = await tenantAccess(client, session, tenantId, "purchases.read");
+        const found = await client.query("SELECT warehouse_id FROM stockroom.purchase_orders WHERE tenant_id=$1 AND id=$2", [tenantId, purchaseMatch[2].toLowerCase()]);
+        if (!found.rows[0]) throw new HttpError(404, "not_found");
+        await purchaseWarehouseAccess(client, tenantId, actor, found.rows[0].warehouse_id);
+        return purchaseOrderPayload(client, tenantId, purchaseMatch[2].toLowerCase(), actor.permissions.has("purchases.cost.manage"));
+      });
+      json(res, 200, { order }); return true;
+    }
+
+    if (method === "POST" && purchasesMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const input = purchaseOrderInput(await readJson(req, false, 128 * 1024), true);
+      let result;
+      try {
+        result = await transaction(async (client) => {
+          const tenantId = purchasesMatch[1].toLowerCase(); const actor = await tenantAccess(client, session, tenantId, "purchases.create");
+          if (input.lines.some((line) => line.unitCostEstimate !== null) && !actor.permissions.has("purchases.cost.manage")) throw new HttpError(404, "not_found");
+          await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`purchase-order:${tenantId}:${input.idempotencyKey}`]);
+          const { rows: [prior] } = await client.query("SELECT id,supplier_id,warehouse_id,ordered_on::text,expected_on::text FROM stockroom.purchase_orders WHERE tenant_id=$1 AND idempotency_key=$2 FOR UPDATE", [tenantId, input.idempotencyKey]);
+          if (prior) {
+            const { rows: saved } = await client.query("SELECT product_id,ordered_quantity::text,unit_cost_estimate::text FROM stockroom.purchase_order_lines WHERE tenant_id=$1 AND purchase_order_id=$2 ORDER BY line_number", [tenantId, prior.id]);
+            const matches = prior.supplier_id === input.supplierId && prior.warehouse_id === input.warehouseId && prior.ordered_on === input.orderedOn && (prior.expected_on || null) === input.expectedOn && saved.length === input.lines.length && saved.every((line, index) => line.product_id === input.lines[index].productId && decimalText(line.ordered_quantity, 3, 12) === input.lines[index].quantity && (line.unit_cost_estimate == null ? null : decimalText(line.unit_cost_estimate, 4, 10)) === input.lines[index].unitCostEstimate);
+            if (!matches) throw new HttpError(409, "idempotency_conflict");
+            await purchaseWarehouseAccess(client, tenantId, actor, prior.warehouse_id);
+            return { order: await purchaseOrderPayload(client, tenantId, prior.id, actor.permissions.has("purchases.cost.manage")), replay: true };
+          }
+          await purchaseWarehouseAccess(client, tenantId, actor, input.warehouseId, true, true);
+          const { rows: [supplier] } = await client.query(
+            `SELECT c.id FROM stockroom.contacts c JOIN stockroom.contact_roles cr ON cr.tenant_id=c.tenant_id AND cr.contact_id=c.id
+              WHERE c.tenant_id=$1 AND c.id=$2 AND c.status='active' AND cr.role='supplier' FOR UPDATE OF c`, [tenantId, input.supplierId]
+          );
+          if (!supplier) throw new HttpError(404, "not_found");
+          const { rows: products } = await client.query(
+            `SELECT p.id,u.allows_fraction FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
+              WHERE p.tenant_id=$1 AND p.status='active' AND p.id=ANY($2::uuid[]) ORDER BY p.id FOR UPDATE OF p`, [tenantId, input.lines.map((line) => line.productId)]
+          );
+          if (products.length !== input.lines.length) throw new HttpError(404, "not_found");
+          const productMap = new Map(products.map((row) => [row.id, row]));
+          for (const line of input.lines) if (!productMap.get(line.productId).allows_fraction && scaledDecimal(line.quantity, 3) % 1000n !== 0n) throw new HttpError(400, "validation_failed", { lines: "Whole-unit products require whole quantities." });
+          const { rows: [sequence] } = await client.query(
+            `INSERT INTO stockroom.document_number_sequences(tenant_id,document_type,series,next_value,prefix)
+             VALUES ($1,'purchase_order','default',2,'PO-')
+             ON CONFLICT (tenant_id,document_type,series) DO UPDATE SET next_value=stockroom.document_number_sequences.next_value+1,updated_at=now()
+             RETURNING prefix,next_value-1 AS allocated`, [tenantId]
+          );
+          const orderNumber = `${sequence.prefix}${String(sequence.allocated).padStart(6, "0")}`;
+          const { rows: [order] } = await client.query(
+            `INSERT INTO stockroom.purchase_orders(tenant_id,order_number,supplier_id,warehouse_id,status,ordered_on,expected_on,created_by,idempotency_key)
+             VALUES ($1,$2,$3,$4,'draft',$5,$6,$7,$8) RETURNING id`, [tenantId, orderNumber, input.supplierId, input.warehouseId, input.orderedOn, input.expectedOn, session.user_id, input.idempotencyKey]
+          );
+          for (const [index, line] of input.lines.entries()) await client.query(
+            `INSERT INTO stockroom.purchase_order_lines(tenant_id,purchase_order_id,line_number,product_id,ordered_quantity,unit_cost_estimate)
+             VALUES ($1,$2,$3,$4,$5,$6)`, [tenantId, order.id, index + 1, line.productId, line.quantity, line.unitCostEstimate]
+          );
+          await auditLocation(client, req, tenantId, session.user_id, "purchase.created", "purchase_order", order.id, { orderNumber, supplierId: input.supplierId, lines: input.lines.length });
+          return { order: await purchaseOrderPayload(client, tenantId, order.id, actor.permissions.has("purchases.cost.manage")), replay: false };
+        });
+      } catch (error) {
+        if (error.code === "23505" && error.constraint === "purchase_orders_tenant_idempotency_uq") throw new HttpError(409, "idempotency_conflict");
+        if (error.code === "22003") throw new HttpError(400, "validation_failed", { lines: "Quantity or estimated cost exceeds the supported limit." });
+        throw error;
+      }
+      json(res, result.replay ? 200 : 201, result); return true;
+    }
+
+    if (method === "PATCH" && purchaseMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const input = purchaseOrderInput(await readJson(req, false, 128 * 1024));
+      const order = await transaction(async (client) => {
+        const tenantId = purchaseMatch[1].toLowerCase(); const orderId = purchaseMatch[2].toLowerCase();
+        const actor = await tenantAccess(client, session, tenantId, "purchases.create");
+        if (input.lines.some((line) => line.unitCostEstimate !== null) && !actor.permissions.has("purchases.cost.manage")) throw new HttpError(404, "not_found");
+        const { rows: [current] } = await client.query("SELECT id,status,warehouse_id FROM stockroom.purchase_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, orderId]);
+        if (!current) throw new HttpError(404, "not_found");
+        if (current.status !== "draft") throw new HttpError(409, "purchase_order_not_editable");
+        await purchaseWarehouseAccess(client, tenantId, actor, current.warehouse_id);
+        await purchaseWarehouseAccess(client, tenantId, actor, input.warehouseId, true, true);
+        const { rows: [supplier] } = await client.query(
+          `SELECT c.id FROM stockroom.contacts c JOIN stockroom.contact_roles cr ON cr.tenant_id=c.tenant_id AND cr.contact_id=c.id
+            WHERE c.tenant_id=$1 AND c.id=$2 AND c.status='active' AND cr.role='supplier' FOR UPDATE OF c`, [tenantId, input.supplierId]
+        );
+        if (!supplier) throw new HttpError(404, "not_found");
+        const { rows: products } = await client.query(
+          `SELECT p.id,u.allows_fraction FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
+            WHERE p.tenant_id=$1 AND p.status='active' AND p.id=ANY($2::uuid[]) ORDER BY p.id FOR UPDATE OF p`, [tenantId, input.lines.map((line) => line.productId)]
+        );
+        if (products.length !== input.lines.length) throw new HttpError(404, "not_found");
+        const productMap = new Map(products.map((row) => [row.id, row]));
+        for (const line of input.lines) if (!productMap.get(line.productId).allows_fraction && scaledDecimal(line.quantity, 3) % 1000n !== 0n) throw new HttpError(400, "validation_failed", { lines: "Whole-unit products require whole quantities." });
+        await client.query("UPDATE stockroom.purchase_orders SET supplier_id=$3,warehouse_id=$4,ordered_on=$5,expected_on=$6,updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, orderId, input.supplierId, input.warehouseId, input.orderedOn, input.expectedOn]);
+        await client.query("DELETE FROM stockroom.purchase_order_lines WHERE tenant_id=$1 AND purchase_order_id=$2", [tenantId, orderId]);
+        for (const [index, line] of input.lines.entries()) await client.query(
+          `INSERT INTO stockroom.purchase_order_lines(tenant_id,purchase_order_id,line_number,product_id,ordered_quantity,unit_cost_estimate)
+           VALUES ($1,$2,$3,$4,$5,$6)`, [tenantId, orderId, index + 1, line.productId, line.quantity, line.unitCostEstimate]
+        );
+        await auditLocation(client, req, tenantId, session.user_id, "purchase.updated", "purchase_order", orderId, { lines: input.lines.length });
+        return purchaseOrderPayload(client, tenantId, orderId, actor.permissions.has("purchases.cost.manage"));
+      });
+      json(res, 200, { order }); return true;
+    }
+
+    const purchaseStatusMatch = new RegExp(`^${API}/tenants/(${UUID})/purchases/(${UUID})/status$`, "i").exec(path);
+    if (method === "PATCH" && purchaseStatusMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const body = await readJson(req); requireKeys(body, ["status"]);
+      if (!["confirmed", "cancelled", "closed"].includes(body.status)) throw new HttpError(400, "validation_failed");
+      const order = await transaction(async (client) => {
+        const tenantId = purchaseStatusMatch[1].toLowerCase(); const orderId = purchaseStatusMatch[2].toLowerCase();
+        const actor = await tenantAccess(client, session, tenantId, "purchases.confirm");
+        const { rows: [current] } = await client.query("SELECT id,status,supplier_id,warehouse_id FROM stockroom.purchase_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, orderId]);
+        if (!current) throw new HttpError(404, "not_found");
+        await purchaseWarehouseAccess(client, tenantId, actor, current.warehouse_id);
+        if (current.status === body.status) return purchaseOrderPayload(client, tenantId, orderId, actor.permissions.has("purchases.cost.manage"));
+        if (body.status === "confirmed") {
+          if (current.status !== "draft") throw new HttpError(409, "purchase_order_transition_invalid");
+          await purchaseWarehouseAccess(client, tenantId, actor, current.warehouse_id, true, true);
+          const { rows: [supplier] } = await client.query(
+            `SELECT c.id FROM stockroom.contacts c JOIN stockroom.contact_roles cr ON cr.tenant_id=c.tenant_id AND cr.contact_id=c.id
+              WHERE c.tenant_id=$1 AND c.id=$2 AND c.status='active' AND cr.role='supplier' FOR UPDATE OF c`, [tenantId, current.supplier_id]
+          );
+          if (!supplier) throw new HttpError(409, "purchase_supplier_inactive");
+          const { rows: lines } = await client.query(
+            `SELECT pol.product_id,pol.ordered_quantity::text,u.allows_fraction,p.status
+               FROM stockroom.purchase_order_lines pol JOIN stockroom.products p ON p.tenant_id=pol.tenant_id AND p.id=pol.product_id
+               JOIN stockroom.units u ON u.id=p.unit_id WHERE pol.tenant_id=$1 AND pol.purchase_order_id=$2 ORDER BY p.id FOR UPDATE OF p`, [tenantId, orderId]
+          );
+          if (!lines.length || lines.some((line) => line.status !== "active" || !line.allows_fraction && scaledDecimal(line.ordered_quantity, 3) % 1000n !== 0n)) throw new HttpError(409, "purchase_products_unavailable");
+        } else if (body.status === "cancelled") {
+          if (!["draft", "confirmed", "partially_received"].includes(current.status)) throw new HttpError(409, "purchase_order_transition_invalid");
+        } else if (current.status !== "partially_received") throw new HttpError(409, "purchase_order_transition_invalid");
+        await client.query("UPDATE stockroom.purchase_orders SET status=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, orderId, body.status]);
+        await auditLocation(client, req, tenantId, session.user_id, `purchase.${body.status}`, "purchase_order", orderId, { previousStatus: current.status, status: body.status });
+        return purchaseOrderPayload(client, tenantId, orderId, actor.permissions.has("purchases.cost.manage"));
+      });
+      json(res, 200, { order }); return true;
+    }
+
+    const purchaseReceiptMatch = new RegExp(`^${API}/tenants/(${UUID})/purchases/(${UUID})/receipts$`, "i").exec(path);
+    if (method === "POST" && purchaseReceiptMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const input = purchaseReceiptInput(await readJson(req, false, 256 * 1024));
+      const tenantId = purchaseReceiptMatch[1].toLowerCase(); const orderId = purchaseReceiptMatch[2].toLowerCase();
+      let result;
+      try {
+        result = await transaction(async (client) => {
+          const actor = await tenantAccess(client, session, tenantId, "receipts.post");
+          const { rows: [order] } = await client.query("SELECT id,status,supplier_id,warehouse_id FROM stockroom.purchase_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, orderId]);
+          if (!order) throw new HttpError(404, "not_found");
+          await purchaseWarehouseAccess(client, tenantId, actor, order.warehouse_id, true, true);
+          await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`purchase-receipt:${tenantId}:${input.idempotencyKey}`]);
+          const { rows: [prior] } = await client.query(
+            `SELECT d.id,d.document_number,d.status,d.document_type,d.business_date::text,r.purchase_order_id,r.supplier_reference,d.warehouse_id,d.contact_id
+               FROM stockroom.stock_documents d JOIN stockroom.purchase_receipts r ON r.tenant_id=d.tenant_id AND r.stock_document_id=d.id
+              WHERE d.tenant_id=$1 AND d.idempotency_key=$2 FOR UPDATE OF d`, [tenantId, input.idempotencyKey]
+          );
+          if (prior) {
+            const { rows: saved } = await client.query(
+              `SELECT prl.purchase_order_line_id,l.quantity::text,l.acquisition_unit_cost::text,l.mrp::text,pb.batch_number,pb.manufactured_on::text AS manufactured_on,pb.expires_on::text AS expires_on
+                 FROM stockroom.purchase_receipt_lines prl JOIN stockroom.stock_document_lines l ON l.tenant_id=prl.tenant_id AND l.id=prl.stock_document_line_id
+                 LEFT JOIN stockroom.product_batches pb ON pb.tenant_id=l.tenant_id AND pb.id=l.product_batch_id
+                WHERE prl.tenant_id=$1 AND l.document_id=$2 ORDER BY l.line_number`, [tenantId, prior.id]
+            );
+            const sameLines = saved.length === input.lines.length && saved.every((line, index) => {
+              const requested = input.lines[index];
+              return line.purchase_order_line_id === requested.purchaseOrderLineId && decimalText(line.quantity, 3, 12) === requested.quantity && (line.acquisition_unit_cost == null ? null : decimalText(line.acquisition_unit_cost, 4, 10)) === requested.unitCost && (line.mrp == null ? null : decimalText(line.mrp, 4, 10)) === requested.mrp && (line.batch_number || "").toLowerCase() === (requested.batchNumber || "").toLowerCase() && (!requested.manufacturedAt || line.manufactured_on === requested.manufacturedAt) && (!requested.expiresAt || line.expires_on === requested.expiresAt);
+            });
+            if (prior.document_type !== "purchase_receipt" || prior.status !== "posted" || prior.purchase_order_id !== orderId || prior.warehouse_id !== order.warehouse_id || prior.contact_id !== order.supplier_id || prior.business_date !== input.businessDate || (prior.supplier_reference || null) !== input.supplierReference || !sameLines) throw new HttpError(409, "idempotency_conflict");
+            return { receipt: { id: prior.id, documentNumber: prior.document_number, replay: true }, replay: true };
+          }
+          if (!["confirmed", "partially_received"].includes(order.status)) throw new HttpError(409, "purchase_order_not_receivable");
+          const canManageCosts = actor.permissions.has("purchases.cost.manage");
+          if (input.lines.some((line) => line.unitCost !== null) && !canManageCosts) throw new HttpError(404, "not_found");
+          const { rows: orderLines } = await client.query(
+            `SELECT pol.id,pol.product_id,pol.ordered_quantity::text,pol.unit_cost_estimate::text,p.track_batches,u.allows_fraction,p.status AS product_status,
+                    COALESCE((SELECT sum(sdl.quantity) FROM stockroom.purchase_receipt_lines prl JOIN stockroom.stock_document_lines sdl ON sdl.tenant_id=prl.tenant_id AND sdl.id=prl.stock_document_line_id JOIN stockroom.stock_documents sd ON sd.tenant_id=sdl.tenant_id AND sd.id=sdl.document_id WHERE prl.tenant_id=pol.tenant_id AND prl.purchase_order_line_id=pol.id AND sd.document_type='purchase_receipt' AND sd.status='posted'),0)::text AS received_quantity
+               FROM stockroom.purchase_order_lines pol JOIN stockroom.products p ON p.tenant_id=pol.tenant_id AND p.id=pol.product_id JOIN stockroom.units u ON u.id=p.unit_id
+              WHERE pol.tenant_id=$1 AND pol.purchase_order_id=$2 ORDER BY p.id,pol.id FOR UPDATE OF p`, [tenantId, orderId]
+          );
+          const byId = new Map(orderLines.map((line) => [line.id, line]));
+          const totalIncoming = new Map(); const normalized = [];
+          for (const line of input.lines) {
+            const purchaseLine = byId.get(line.purchaseOrderLineId);
+            if (!purchaseLine) throw new HttpError(404, "not_found");
+            if (!purchaseLine.allows_fraction && scaledDecimal(line.quantity, 3) % 1000n !== 0n) throw new HttpError(400, "validation_failed", { lines: "Whole-unit products require whole received quantities." });
+            if (purchaseLine.track_batches && !line.batchNumber || !purchaseLine.track_batches && (line.batchNumber || line.manufacturedAt || line.expiresAt)) throw new HttpError(400, "validation_failed", { lines: "Batch-tracked products need a batch number; untracked products cannot use batch details." });
+            const sum = (totalIncoming.get(line.purchaseOrderLineId) || 0n) + scaledDecimal(line.quantity, 3);
+            totalIncoming.set(line.purchaseOrderLineId, sum);
+            normalized.push({ ...line, effectiveCost: line.unitCost });
+          }
+          for (const [lineId, incoming] of totalIncoming) {
+            const line = byId.get(lineId); const remaining = scaledDecimal(line.ordered_quantity, 3) - scaledDecimal(line.received_quantity, 3);
+            if (remaining <= 0n || incoming > remaining) throw new HttpError(409, "purchase_quantity_exceeded");
+          }
+          const productIds = [...new Set(orderLines.map((line) => line.product_id))].sort();
+          const [{ rows: valuations }, { rows: balances }] = await Promise.all([
+            client.query("SELECT product_id,quantity_on_hand::text,inventory_value::text,average_unit_cost::text FROM stockroom.stock_valuations WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=ANY($3::uuid[]) ORDER BY product_id FOR UPDATE", [tenantId, order.warehouse_id, productIds]),
+            client.query("SELECT product_id,COALESCE(sum(quantity_on_hand),0)::text AS quantity FROM stockroom.stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=ANY($3::uuid[]) GROUP BY product_id ORDER BY product_id", [tenantId, order.warehouse_id, productIds]),
+          ]);
+          const valuationByProduct = new Map(valuations.map((row) => [row.product_id, row]));
+          const balanceByProduct = new Map(balances.map((row) => [row.product_id, row.quantity]));
+          const batchIds = new Map();
+          for (const line of normalized.filter((entry) => entry.batchNumber)) {
+            const purchaseLine = byId.get(line.purchaseOrderLineId);
+            const { rows: [inserted] } = await client.query(
+              `INSERT INTO stockroom.product_batches(tenant_id,product_id,batch_number,manufactured_on,expires_on,mrp)
+               VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (tenant_id,product_id,lower(batch_number)) DO NOTHING
+               RETURNING id,status,manufactured_on::text,expires_on::text,mrp::text`,
+              [tenantId, purchaseLine.product_id, line.batchNumber, line.manufacturedAt, line.expiresAt, line.mrp]
+            );
+            let batch = inserted;
+            if (!batch) {
+              const { rows: [existing] } = await client.query("SELECT id,status,manufactured_on::text,expires_on::text,mrp::text FROM stockroom.product_batches WHERE tenant_id=$1 AND product_id=$2 AND lower(batch_number)=lower($3) FOR UPDATE", [tenantId, purchaseLine.product_id, line.batchNumber]);
+              if (!existing || existing.status !== "active" || line.manufacturedAt && existing.manufactured_on !== line.manufacturedAt || line.expiresAt && existing.expires_on !== line.expiresAt || line.mrp !== null && (existing.mrp == null || decimalText(existing.mrp, 4, 10) !== line.mrp)) throw new HttpError(409, "batch_conflict");
+              batch = existing;
+            }
+            batchIds.set(`${line.purchaseOrderLineId}:${line.batchNumber.toLowerCase()}`, batch.id);
+          }
+          const { rows: [sequence] } = await client.query(
+            `INSERT INTO stockroom.document_number_sequences(tenant_id,document_type,series,next_value,prefix)
+             VALUES ($1,'purchase_receipt','default',2,'PR-') ON CONFLICT (tenant_id,document_type,series)
+             DO UPDATE SET next_value=stockroom.document_number_sequences.next_value+1,updated_at=now()
+             RETURNING prefix,next_value-1 AS allocated`, [tenantId]
+          );
+          const documentNumber = `${sequence.prefix}${String(sequence.allocated).padStart(6, "0")}`;
+          const { rows: [document] } = await client.query(
+            `INSERT INTO stockroom.stock_documents(tenant_id,document_type,document_number,status,business_date,warehouse_id,contact_id,idempotency_key,created_by,posted_by,posted_at)
+             VALUES ($1,'purchase_receipt',$2,'posted',$3,$4,$5,$6,$7,$7,now()) RETURNING id`,
+            [tenantId, documentNumber, input.businessDate, order.warehouse_id, order.supplier_id, input.idempotencyKey, session.user_id]
+          );
+          await client.query("INSERT INTO stockroom.purchase_receipts(stock_document_id,tenant_id,purchase_order_id,supplier_id,supplier_reference) VALUES ($1,$2,$3,$4,$5)", [document.id, tenantId, orderId, order.supplier_id, input.supplierReference]);
+          const inboundByProduct = new Map();
+          for (const [index, line] of normalized.entries()) {
+            const purchaseLine = byId.get(line.purchaseOrderLineId); const productBatchId = line.batchNumber ? batchIds.get(`${line.purchaseOrderLineId}:${line.batchNumber.toLowerCase()}`) : null;
+            const valuation = valuationByProduct.get(purchaseLine.product_id);
+            const effectiveCost = line.effectiveCost ?? (valuation ? decimalText(valuation.average_unit_cost, 4, 10) : null);
+            const quantityScaled = scaledDecimal(line.quantity, 3); const costScaled = effectiveCost === null ? null : scaledDecimal(effectiveCost, 4);
+            const valueScaled = costScaled === null ? 0n : (quantityScaled * costScaled + 500n) / 1000n;
+            const totals = inboundByProduct.get(purchaseLine.product_id) || { quantity: 0n, value: 0n, allCostsKnown: true };
+            totals.quantity += quantityScaled; totals.value += valueScaled; totals.allCostsKnown &&= costScaled !== null;
+            if (totals.value > 999999999999999999n) throw new HttpError(400, "validation_failed", { lines: "Receipt value exceeds the supported limit." });
+            inboundByProduct.set(purchaseLine.product_id, totals);
+            const { rows: [documentLine] } = await client.query(
+              `INSERT INTO stockroom.stock_document_lines(tenant_id,document_id,line_number,product_id,product_batch_id,quantity,acquisition_unit_cost,mrp,purchase_order_line_id)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+              [tenantId, document.id, index + 1, purchaseLine.product_id, productBatchId, line.quantity, line.unitCost, line.mrp, line.purchaseOrderLineId]
+            );
+            await client.query("INSERT INTO stockroom.purchase_receipt_lines(stock_document_line_id,tenant_id,purchase_order_line_id) VALUES ($1,$2,$3)", [documentLine.id, tenantId, line.purchaseOrderLineId]);
+            await client.query(
+              `INSERT INTO stockroom.stock_movements(tenant_id,document_line_id,warehouse_id,product_id,product_batch_id,event_type,quantity_delta,unit_cost,value_delta,business_date,actor_id,posting_key)
+               VALUES ($1,$2,$3,$4,$5,'receipt',$6,$7,$8,$9,$10,($2::uuid)::text)`,
+              [tenantId, documentLine.id, order.warehouse_id, purchaseLine.product_id, productBatchId, line.quantity, effectiveCost, `${valueScaled / 10000n}.${String(valueScaled % 10000n).padStart(4, "0")}`, input.businessDate, session.user_id]
+            );
+            if (productBatchId) await client.query(
+              `INSERT INTO stockroom.stock_balances(tenant_id,warehouse_id,product_id,product_batch_id,quantity_on_hand) VALUES ($1,$2,$3,$4,$5)
+               ON CONFLICT (tenant_id,warehouse_id,product_id,product_batch_id) WHERE product_batch_id IS NOT NULL DO UPDATE SET quantity_on_hand=stockroom.stock_balances.quantity_on_hand+EXCLUDED.quantity_on_hand,updated_at=now()`,
+              [tenantId, order.warehouse_id, purchaseLine.product_id, productBatchId, line.quantity]
+            );
+            else await client.query(
+              `INSERT INTO stockroom.stock_balances(tenant_id,warehouse_id,product_id,product_batch_id,quantity_on_hand) VALUES ($1,$2,$3,NULL,$4)
+               ON CONFLICT (tenant_id,warehouse_id,product_id) WHERE product_batch_id IS NULL DO UPDATE SET quantity_on_hand=stockroom.stock_balances.quantity_on_hand+EXCLUDED.quantity_on_hand,updated_at=now()`,
+              [tenantId, order.warehouse_id, purchaseLine.product_id, line.quantity]
+            );
+          }
+          for (const [productId, totals] of inboundByProduct) {
+            if (!totals.allCostsKnown) continue;
+            const valuation = valuationByProduct.get(productId);
+            if (!valuation && scaledDecimal(balanceByProduct.get(productId) || "0", 3) > 0n) continue;
+            const quantity = `${totals.quantity / 1000n}.${String(totals.quantity % 1000n).padStart(3, "0")}`;
+            const value = `${totals.value / 10000n}.${String(totals.value % 10000n).padStart(4, "0")}`;
+            await client.query(
+              `INSERT INTO stockroom.stock_valuations(tenant_id,warehouse_id,product_id,quantity_on_hand,inventory_value,average_unit_cost)
+               VALUES ($1,$2,$3,$4,$5,CASE WHEN $4::numeric=0 THEN 0 ELSE round($5::numeric/$4::numeric,4) END)
+               ON CONFLICT (tenant_id,warehouse_id,product_id) DO UPDATE SET
+                 quantity_on_hand=stockroom.stock_valuations.quantity_on_hand+EXCLUDED.quantity_on_hand,
+                 inventory_value=stockroom.stock_valuations.inventory_value+EXCLUDED.inventory_value,
+                 average_unit_cost=CASE WHEN stockroom.stock_valuations.quantity_on_hand+EXCLUDED.quantity_on_hand=0 THEN 0 ELSE round((stockroom.stock_valuations.inventory_value+EXCLUDED.inventory_value)/(stockroom.stock_valuations.quantity_on_hand+EXCLUDED.quantity_on_hand),4) END,
+                 updated_at=now()`, [tenantId, order.warehouse_id, productId, quantity, value]
+            );
+          }
+          const { rows: received } = await client.query(
+            `SELECT pol.id,pol.ordered_quantity::text,COALESCE(sum(sdl.quantity) FILTER (WHERE sd.status='posted'),0)::text AS received_quantity
+               FROM stockroom.purchase_order_lines pol
+               LEFT JOIN stockroom.purchase_receipt_lines prl ON prl.tenant_id=pol.tenant_id AND prl.purchase_order_line_id=pol.id
+               LEFT JOIN stockroom.stock_document_lines sdl ON sdl.tenant_id=prl.tenant_id AND sdl.id=prl.stock_document_line_id
+               LEFT JOIN stockroom.stock_documents sd ON sd.tenant_id=sdl.tenant_id AND sd.id=sdl.document_id AND sd.document_type='purchase_receipt'
+              WHERE pol.tenant_id=$1 AND pol.purchase_order_id=$2 GROUP BY pol.id ORDER BY pol.id`, [tenantId, orderId]
+          );
+          const fullyReceived = received.length > 0 && received.every((line) => scaledDecimal(line.received_quantity, 3) >= scaledDecimal(line.ordered_quantity, 3));
+          await client.query("UPDATE stockroom.purchase_orders SET status=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, orderId, fullyReceived ? "closed" : "partially_received"]);
+          await auditLocation(client, req, tenantId, session.user_id, "purchase.receipt_posted", "stock_document", document.id, { orderId, documentNumber, warehouseId: order.warehouse_id, lines: normalized.length });
+          return { receipt: { id: document.id, documentNumber, replay: false }, replay: false };
+        });
+      } catch (error) {
+        if (error.code === "23505" && error.constraint === "stock_documents_tenant_id_idempotency_key_key") throw new HttpError(409, "idempotency_conflict");
+        if (error.code === "22003") throw new HttpError(400, "validation_failed", { lines: "Quantity or inventory value exceeds the supported limit." });
+        throw error;
+      }
+      json(res, result.replay ? 200 : 201, result); return true;
     }
 
     const productsMatch = new RegExp(`^${API}/tenants/(${UUID})/products$`, "i").exec(path);

@@ -3,6 +3,7 @@ import type { Product } from "../ProductCatalog";
 import type { OpeningStockRequest, OpeningStockSnapshot } from "../OpeningStock";
 import type { StockAdjustmentRequest, StockMovementPage, StockOnHandSnapshot } from "../StockOnHand";
 import type { Contact, ContactFilters, ContactInput } from "../Contacts";
+import type { PurchaseFilters, PurchaseOrder, PurchaseOrderInput, PurchasePage, PurchaseReceiptInput } from "../Purchases";
 
 export type Membership = {
   tenantId: string;
@@ -41,6 +42,12 @@ export function createAuthClient(options?: {
   createContact(tenantId: string, input: ContactInput): Promise<Contact>;
   updateContact(tenantId: string, contactId: string, input: ContactInput): Promise<Contact>;
   setContactActive(tenantId: string, contactId: string, active: boolean): Promise<Contact>;
+  purchases(tenantId: string, filters?: Partial<PurchaseFilters>): Promise<PurchasePage>;
+  purchaseOrder(tenantId: string, orderId: string): Promise<PurchaseOrder>;
+  createPurchaseOrder(tenantId: string, input: PurchaseOrderInput & { idempotencyKey: string }): Promise<PurchaseOrder>;
+  updatePurchaseOrder(tenantId: string, orderId: string, input: PurchaseOrderInput): Promise<PurchaseOrder>;
+  setPurchaseOrderStatus(tenantId: string, orderId: string, status: "confirmed" | "cancelled" | "closed"): Promise<PurchaseOrder>;
+  receivePurchaseOrder(tenantId: string, orderId: string, input: PurchaseReceiptInput): Promise<{ id: string; documentNumber: string; replay: boolean }>;
   products(tenantId: string): Promise<Product[]>;
   createProduct(tenantId: string, product: {
     sku: string;
