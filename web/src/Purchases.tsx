@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ChevronLeft, ChevronRight, Eye, Package, Pencil, Plus, Truck } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, Eye, Package, Pencil, Plus, Truck } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
@@ -51,6 +51,10 @@ export default function Purchases({ orders, total, filters, loading, loadError, 
   const [detailLoading, setDetailLoading] = useState(false);
   const [supplierSearch, setSupplierSearch] = useState("");
   const [suppliers, setSuppliers] = useState<Contact[]>([]);
+  const [supplierLoading, setSupplierLoading] = useState(false);
+  const [supplierListOpen, setSupplierListOpen] = useState(false);
+  const [supplierActiveIndex, setSupplierActiveIndex] = useState(-1);
+  const [supplierRetry, setSupplierRetry] = useState(0);
   const [supplierLoadError, setSupplierLoadError] = useState("");
   const [orderInput, setOrderInput] = useState<PurchaseOrderInput>({ idempotencyKey: crypto.randomUUID(), supplierId: "", warehouseId: "", orderedOn: dateToday(), expectedOn: "", lines: [emptyLine()] });
   const [receiveRows, setReceiveRows] = useState<ReceiveRow[]>([]);
@@ -65,12 +69,16 @@ export default function Purchases({ orders, total, filters, loading, loadError, 
     if (!dialogMode && dialog?.open) dialog.close();
   }, [dialogMode]);
   useEffect(() => {
-    if (dialogMode !== "edit") return;
+    if (dialogMode !== "edit" || !supplierListOpen) return;
     let current = true;
     setSupplierLoadError("");
-    const timer = window.setTimeout(() => onSearchSuppliers({ q: supplierSearch, role: "supplier", status: "active", limit: 100, offset: 0 }).then((items) => { if (current) setSuppliers(items); }).catch(() => { if (current) { setSuppliers([]); setSupplierLoadError("Supplier list could not be loaded. Close this form and try again."); } }), 180);
+    setSupplierLoading(true);
+    const timer = window.setTimeout(() => onSearchSuppliers({ q: supplierSearch.trim(), role: "supplier", status: "active", limit: 100, offset: 0 })
+      .then((items) => { if (current) { setSuppliers(items); setSupplierActiveIndex(-1); } })
+      .catch(() => { if (current) { setSuppliers([]); setSupplierActiveIndex(-1); setSupplierLoadError("Supplier list could not be loaded."); } })
+      .finally(() => { if (current) setSupplierLoading(false); }), 180);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [dialogMode, supplierSearch, onSearchSuppliers]);
+  }, [dialogMode, supplierListOpen, supplierSearch, supplierRetry, onSearchSuppliers]);
   useEffect(() => {
     if (dialogMode !== "detail" || !selectedId) return;
     let current = true; setDetailLoading(true); setFormError("");
@@ -79,12 +87,12 @@ export default function Purchases({ orders, total, filters, loading, loadError, 
   }, [dialogMode, selectedId, onLoadOrder]);
 
   function openNew() {
-    setEditingId(undefined); setSupplierSearch(""); setFormError("");
+    setEditingId(undefined); setSupplierSearch(""); setSupplierListOpen(false); setSupplierActiveIndex(-1); setSupplierLoadError(""); setFormError("");
     setOrderInput({ idempotencyKey: crypto.randomUUID(), supplierId: "", warehouseId: warehouses[0]?.id || "", orderedOn: dateToday(), expectedOn: "", lines: [emptyLine()] });
     setDialogMode("edit");
   }
   function openEdit(order: PurchaseOrder) {
-    setEditingId(order.id); setSupplierSearch(order.supplier.name); setFormError("");
+    setEditingId(order.id); setSupplierSearch(order.supplier.name); setSupplierListOpen(false); setSupplierActiveIndex(-1); setSupplierLoadError(""); setFormError("");
     setOrderInput({ supplierId: order.supplier.id, warehouseId: order.warehouse.id, orderedOn: order.orderedOn, expectedOn: order.expectedOn || "", lines: order.lines.map((line) => ({ productId: line.productId, quantity: line.orderedQuantity, unitCostEstimate: line.unitCostEstimate || "" })) });
     setDialogMode("edit");
   }
@@ -97,6 +105,31 @@ export default function Purchases({ orders, total, filters, loading, loadError, 
   }
   function updateOrderLine(index: number, key: keyof PurchaseLineInput, value: string) {
     setOrderInput((current) => ({ ...current, lines: current.lines.map((line, position) => position === index ? { ...line, [key]: value } : line) }));
+  }
+  function chooseSupplier(supplier: Contact) {
+    setOrderInput((current) => ({ ...current, supplierId: supplier.id }));
+    setSupplierSearch(supplier.name);
+    setSupplierListOpen(false);
+    setSupplierActiveIndex(-1);
+    setSupplierLoadError("");
+    setFormError("");
+  }
+  function handleSupplierKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault(); setSupplierListOpen(true);
+      if (!supplierLoading && !supplierLoadError && suppliers.length) setSupplierActiveIndex((index) => (index + 1) % suppliers.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault(); setSupplierListOpen(true);
+      if (!supplierLoading && !supplierLoadError && suppliers.length) setSupplierActiveIndex((index) => index <= 0 ? suppliers.length - 1 : index - 1);
+    } else if (event.key === "Home" && supplierListOpen && !supplierLoading && !supplierLoadError && suppliers.length) {
+      event.preventDefault(); setSupplierActiveIndex(0);
+    } else if (event.key === "End" && supplierListOpen && !supplierLoading && !supplierLoadError && suppliers.length) {
+      event.preventDefault(); setSupplierActiveIndex(suppliers.length - 1);
+    } else if (event.key === "Enter" && supplierListOpen && !supplierLoading && !supplierLoadError && suppliers[supplierActiveIndex]) {
+      event.preventDefault(); chooseSupplier(suppliers[supplierActiveIndex]);
+    } else if (event.key === "Escape" && supplierListOpen) {
+      event.preventDefault(); setSupplierListOpen(false); setSupplierActiveIndex(-1);
+    }
   }
   function addReceiveBatch(line: PurchaseLine) {
     setReceiveRows((rows) => [...rows, { purchaseOrderLineId: line.id, quantity: "", unitCost: line.unitCostEstimate || "", mrp: "", batchNumber: "", manufacturedAt: "", expiresAt: "" }]);
@@ -156,7 +189,13 @@ export default function Purchases({ orders, total, filters, loading, loadError, 
       {dialogMode === "edit" && <form className="product-dialog-form" onSubmit={saveOrder}>
         <header className="product-dialog-header"><div><p className="dash-eyebrow">PURCHASE ORDER</p><h2 id="purchase-dialog-title">{editingId ? "Edit draft order" : "New purchase order"}</h2><p>Save a draft before confirming it with the supplier.</p></div></header>
         <div className="product-dialog-body purchase-form-body">
-          <div className="purchase-form-grid"><div className="product-field"><Label htmlFor="purchase-supplier-search">Find supplier</Label><Input id="purchase-supplier-search" placeholder="Search suppliers" value={supplierSearch} onChange={(event) => { setSupplierSearch(event.target.value); setOrderInput((current) => ({ ...current, supplierId: "" })); }} /><Label htmlFor="purchase-supplier">Supplier <span aria-hidden="true">*</span></Label><select id="purchase-supplier" value={orderInput.supplierId} onChange={(event) => setOrderInput({ ...orderInput, supplierId: event.target.value })} required><option value="">Choose supplier</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select>{supplierLoadError && <p className="product-error" role="alert">{supplierLoadError}</p>}</div>
+          <div className="purchase-form-grid"><div className="product-field"><Label htmlFor="purchase-supplier-search">Supplier <span aria-hidden="true">*</span></Label><div className="purchase-supplier-combobox" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setSupplierListOpen(false); setSupplierActiveIndex(-1); } }}>
+              <div className="purchase-supplier-control"><Input id="purchase-supplier-search" placeholder="Search or choose supplier" value={supplierSearch} role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={supplierListOpen} aria-controls="purchase-supplier-menu" aria-activedescendant={supplierListOpen && !supplierLoading && !supplierLoadError && suppliers[supplierActiveIndex] ? `purchase-supplier-option-${suppliers[supplierActiveIndex].id}` : undefined} aria-required="true" aria-invalid={Boolean(formError && !orderInput.supplierId)} onFocus={() => setSupplierListOpen(true)} onKeyDown={handleSupplierKeyDown} onChange={(event) => { setSupplierSearch(event.target.value); setOrderInput((current) => ({ ...current, supplierId: "" })); setSupplierListOpen(true); setSupplierActiveIndex(-1); setSupplierLoadError(""); setFormError(""); }} />
+                <button type="button" className="purchase-supplier-toggle" aria-label={supplierListOpen ? "Hide supplier options" : "Show supplier options"} aria-expanded={supplierListOpen} onClick={() => { setSupplierListOpen((open) => !open); setSupplierActiveIndex(-1); }}><ChevronDown size={15} aria-hidden="true" /></button></div>
+              <div id="purchase-supplier-menu" className="purchase-supplier-menu" hidden={!supplierListOpen}>{supplierListOpen && (supplierLoading ? <div className="purchase-supplier-message" role="status">Searching suppliers…</div> : supplierLoadError ? <div className="purchase-supplier-message" role="alert">{supplierLoadError} <button type="button" onClick={() => setSupplierRetry((attempt) => attempt + 1)}>Try again</button></div> : suppliers.length ? <div id="purchase-supplier-options" role="listbox" aria-label="Supplier options">{suppliers.map((supplier, index) => <div id={`purchase-supplier-option-${supplier.id}`} key={supplier.id} role="option" aria-selected={orderInput.supplierId === supplier.id} className={`purchase-supplier-option${index === supplierActiveIndex ? " is-active" : ""}`} onPointerDown={(event) => event.preventDefault()} onClick={() => chooseSupplier(supplier)}>{supplier.name}</div>)}</div> : <div className="purchase-supplier-message" role="status">No active suppliers found.</div>)}</div>
+              {supplierLoadError && !supplierListOpen && <p className="product-error" role="alert">{supplierLoadError}</p>}
+            </div>
+            </div>
             <div className="product-field"><Label htmlFor="purchase-warehouse">Receive at <span aria-hidden="true">*</span></Label><select id="purchase-warehouse" value={orderInput.warehouseId} onChange={(event) => setOrderInput({ ...orderInput, warehouseId: event.target.value })} required><option value="">Choose warehouse</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.branchName} · {warehouse.name}</option>)}</select></div>
             <div className="product-field"><Label htmlFor="purchase-ordered-on">Order date <span aria-hidden="true">*</span></Label><Input id="purchase-ordered-on" type="date" value={orderInput.orderedOn} onChange={(event) => setOrderInput({ ...orderInput, orderedOn: event.target.value })} required /></div>
             <div className="product-field"><Label htmlFor="purchase-expected-on">Expected date</Label><Input id="purchase-expected-on" type="date" min={orderInput.orderedOn} value={orderInput.expectedOn || ""} onChange={(event) => setOrderInput({ ...orderInput, expectedOn: event.target.value })} /></div></div>
