@@ -1090,7 +1090,7 @@ export async function createAuthApi(pool, options = {}) {
               WHERE po.tenant_id=$1 AND ($2='all' OR po.status=$2)
                 AND ($3::boolean OR EXISTS(SELECT 1 FROM stockroom.warehouses w WHERE w.tenant_id=po.tenant_id AND w.id=po.warehouse_id AND
                   (EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes bs WHERE bs.tenant_id=w.tenant_id AND bs.membership_id=$4 AND bs.branch_id=w.branch_id)
-                   OR EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ws WHERE ws.tenant_id=w.tenant_id AND ws.membership_id=$4 AND ws.warehouse_id=w.id)))`, params
+                    OR EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ws WHERE ws.tenant_id=w.tenant_id AND ws.membership_id=$4 AND ws.warehouse_id=w.id))))`, params
           ),
           client.query(
             `SELECT po.id,po.order_number,po.status,po.ordered_on::text,po.expected_on::text,po.created_at,
