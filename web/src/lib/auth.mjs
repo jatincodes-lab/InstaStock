@@ -113,7 +113,8 @@ function isProduct(value) {
     (value.taxTreatment === undefined || ["taxable", "exempt", "nil-rated", "non-gst"].includes(value.taxTreatment)) &&
     (value.hsnCode === undefined || typeof value.hsnCode === "string") &&
     (value.gstRate === undefined || (typeof value.gstRate === "number" && Number.isFinite(value.gstRate))) &&
-    (value.cess === undefined || (typeof value.cess === "number" && Number.isFinite(value.cess)));
+    (value.cess === undefined || (typeof value.cess === "number" && Number.isFinite(value.cess))) &&
+    (value.reorderPointsByLocation === undefined || Array.isArray(value.reorderPointsByLocation) && value.reorderPointsByLocation.every((setting) => setting && typeof setting.warehouseId === "string" && typeof setting.reorderPoint === "number" && Number.isFinite(setting.reorderPoint) && setting.reorderPoint >= 0));
 }
 
 function isStock(value) {
@@ -419,6 +420,15 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/products/${encodeURIComponent(productId)}`, { root: "/api/v1", method: "PUT", body: input, csrfToken: await csrfToken() });
       if (!isProduct(result?.product) || result.product.id !== productId) throw new AuthError(0, "invalid_response");
       return result.product;
+    },
+
+    async overviewMetrics(tenantId, warehouseId) {
+      const query = new URLSearchParams({ warehouseId });
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/overview?${query}`, { root: "/api/v1" });
+      const metrics = result?.metrics;
+      const validCount = (value) => value === null || Number.isInteger(value) && value >= 0;
+      if (!metrics || !validCount(metrics.productsCount) || !validCount(metrics.lowStockCount) || !validCount(metrics.toReceiveCount) || !validCount(metrics.toDispatchCount)) throw new AuthError(0, "invalid_response");
+      return metrics;
     },
 
     async deleteProduct(tenantId, productId) {

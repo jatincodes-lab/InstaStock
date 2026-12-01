@@ -67,7 +67,10 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
   const [salesLoading, setSalesLoading] = useState(false);
   const [salesError, setSalesError] = useState("");
   const [salesReload, setSalesReload] = useState(0);
-  const [salesOpenCount, setSalesOpenCount] = useState<number | null>(null);
+  const [overviewMetrics, setOverviewMetrics] = useState<Awaited<ReturnType<typeof auth.overviewMetrics>> | null>(null);
+  const [overviewMetricsLoading, setOverviewMetricsLoading] = useState(false);
+  const [overviewMetricsError, setOverviewMetricsError] = useState("");
+  const [overviewMetricsReload, setOverviewMetricsReload] = useState(0);
   const [activeBranchId, setActiveBranchId] = useState(workspace.activeBranchId);
   const [activeWarehouseId, setActiveWarehouseId] = useState(workspace.activeWarehouseId);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -152,10 +155,14 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
   useEffect(() => {
     if (page !== "Overview") return;
     let current = true;
-    setSalesOpenCount(null);
-    auth.sales(workspace.tenantId, { status: "open", limit: 1, offset: 0 }).then((result) => { if (current) setSalesOpenCount(result.total); }).catch(() => { if (current) setSalesOpenCount(null); });
+    setOverviewMetrics(null); setOverviewMetricsLoading(true); setOverviewMetricsError("");
+    auth.overviewMetrics(workspace.tenantId, currentWarehouse.id).then((result) => { if (current) setOverviewMetrics(result); }).catch((error: unknown) => {
+      if (!current) return;
+      const code = error instanceof AuthError ? error.code : "";
+      setOverviewMetricsError(code === "unauthenticated" ? "Your session expired. Sign in again to load the overview." : code === "not_found" || code === "forbidden" ? "You do not have permission to view this location's overview." : "Could not load the latest overview. Check your connection or database migration and try again.");
+    }).finally(() => { if (current) setOverviewMetricsLoading(false); });
     return () => { current = false; };
-  }, [page, workspace.tenantId, salesReload]);
+  }, [page, workspace.tenantId, currentWarehouse.id, productsReload, purchaseReload, salesReload, stockReload, overviewMetricsReload]);
   const loadPurchaseOrder = useCallback((orderId: string) => auth.purchaseOrder(workspace.tenantId, orderId), [workspace.tenantId]);
   const searchPurchaseSuppliers = useCallback(async (filters: Partial<ContactFilters>) => (await auth.contacts(workspace.tenantId, filters)).contacts, [workspace.tenantId]);
   const loadSalesOrder = useCallback((orderId: string) => auth.salesOrder(workspace.tenantId, orderId), [workspace.tenantId]);
@@ -180,18 +187,27 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
   async function createProduct(input: Parameters<typeof auth.createProduct>[1]) {
     const product = await auth.createProduct(workspace.tenantId, input);
     setProducts((items) => [...items.filter((item) => item.id !== product.id), product].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)));
+    setProductsReload((version) => version + 1);
     return product;
   }
   async function updateProduct(productId: string, input: Parameters<typeof auth.updateProduct>[2]) {
     const product = await auth.updateProduct(workspace.tenantId, productId, input);
-    setProducts((items) => items.map((item) => item.id === productId ? { ...item, ...product, stockByLocation: item.stockByLocation } : item));
+    setProducts((items) => items.map((item) => item.id === productId ? {
+      ...item, ...product, stockByLocation: item.stockByLocation,
+      reorderPointsByLocation: input.reorderPoint === null
+        ? (item.reorderPointsByLocation ?? []).filter((setting) => setting.warehouseId !== input.warehouseId)
+        : [...(item.reorderPointsByLocation ?? []).filter((setting) => setting.warehouseId !== input.warehouseId), { warehouseId: input.warehouseId, reorderPoint: input.reorderPoint }],
+    } : item));
+    setProductsReload((version) => version + 1);
   }
   async function deleteProduct(productId: string) {
     await auth.deleteProduct(workspace.tenantId, productId);
     setProducts((items) => items.filter((item) => item.id !== productId));
+    setProductsReload((version) => version + 1);
   }
   async function saveOpeningStock(input: OpeningStockRequest) {
     const result = await auth.postOpeningStock(workspace.tenantId, currentWarehouse.id, input);
+    setProductsReload((version) => version + 1);
     setProducts((items) => items.map((product) => {
       const newStocks = result.stocks.filter((stock) => stock.productId === product.id);
       return newStocks.length ? { ...product, stockByLocation: [...product.stockByLocation.filter((stock) => stock.warehouseId !== currentWarehouse.id), ...newStocks] } : product;
@@ -300,13 +316,14 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
         </header>
         <section className="dash-content" id="dashboard-content" tabIndex={-1}>
           {page === "Overview" ? <>
-            <div className="dash-page-heading"><div><p className="dash-eyebrow">YOUR DAILY OVERVIEW</p><h1>A clear view of your business.</h1><p>Everything starts here. Letâ€™s get your stock in place.</p></div><Button onClick={() => navigate("Products")}><Package size={15} />Add products</Button></div>
-            <div className="dash-scope"><Warehouse size={14} /><span>{currentBranch.name} Â· {currentWarehouse.name}</span><span className="scope-separator">Â·</span><span>Current workspace</span></div>
+            <div className="dash-page-heading"><div><p className="dash-eyebrow">YOUR DAILY OVERVIEW</p><h1>A clear view of your business.</h1><p>Everything starts here. Let's get your stock in place.</p></div><Button onClick={() => navigate("Products")}><Package size={15} />Add products</Button></div>
+            <div className="dash-scope"><Warehouse size={14} /><span>{currentBranch.name}{" \u00B7 "}{currentWarehouse.name}</span><span className="scope-separator">{"\u00B7"}</span><span>Current workspace</span></div>
+            {overviewMetricsError && <div className="overview-metrics-error" role="alert"><span>{overviewMetricsError}</span><Button variant="ghost" onClick={() => setOverviewMetricsReload((version) => version + 1)}>Try again</Button></div>}
             <div className="dash-metrics">
-              {[{ title: "Products", detail: "In your catalog", icon: Package, destination: "Products", value: products.length }, { title: "Low stock", detail: "Items needing attention", icon: BarChart3, destination: "Products", value: 0 }, { title: "To receive", detail: "Pending purchase receipts", icon: ArrowDownLeft, destination: "Purchases", value: 0 }, { title: "To dispatch", detail: "Open sales orders", icon: ArrowUpRight, destination: "Sales", value: salesOpenCount ?? "â€”" }].map(({ title, detail, icon: Icon, destination, value }) => <button type="button" key={title} onClick={() => navigate(destination)} className="metric"><span className="metric-label">{title}<Icon size={17} /></span><strong>{value}</strong><span className="metric-description">{detail}<ArrowRight size={13} /></span></button>)}
+              {[{ title: "Products", detail: "In your catalog", icon: Package, destination: "Products", value: overviewMetricsLoading || !overviewMetrics ? "\u2014" : overviewMetrics.productsCount?.toLocaleString("en-IN") ?? "\u2014" }, { title: "Low stock", detail: "At or below set alert points", icon: BarChart3, destination: "Products", value: overviewMetricsLoading || !overviewMetrics ? "\u2014" : overviewMetrics.lowStockCount?.toLocaleString("en-IN") ?? "\u2014" }, { title: "To receive", detail: "Purchase orders with items due", icon: ArrowDownLeft, destination: "Purchases", value: overviewMetricsLoading || !overviewMetrics ? "\u2014" : overviewMetrics.toReceiveCount?.toLocaleString("en-IN") ?? "\u2014" }, { title: "To dispatch", detail: "Sales orders with items due", icon: ArrowUpRight, destination: "Sales", value: overviewMetricsLoading || !overviewMetrics ? "\u2014" : overviewMetrics.toDispatchCount?.toLocaleString("en-IN") ?? "\u2014" }].map(({ title, detail, icon: Icon, destination, value }) => <button type="button" key={title} onClick={() => navigate(destination)} className="metric" aria-busy={overviewMetricsLoading}><span className="metric-label">{title}<Icon size={17} /></span><strong>{value}</strong><span className="metric-description">{detail}<ArrowRight size={13} /></span></button>)}
             </div>
             <div className="dash-panels">
-              <section className="dash-card getting-started"><div className="card-heading"><h2>Make it your workspace</h2><span>1 of 3 complete</span></div><p className="card-description">A few essentials to get your team moving.</p><div className="setup-task completed"><span className="task-marker"><Check size={15} /></span><div><h3>Set up your locations</h3><p>{currentBranch.name} Â· {currentWarehouse.name}</p></div><span className="done-label">Done</span></div><button className="setup-task" onClick={() => navigate("Products")}><span className="task-marker">2</span><div><h3>Add your products</h3><p>Build your catalog, one product or a file at a time.</p></div><ArrowRight size={17} /></button><button className="setup-task" onClick={() => navigate("Opening stock")}><span className="task-marker">3</span><div><h3>Enter opening stock</h3><p>Start with whatâ€™s already on your shelves.</p></div><ArrowRight size={17} /></button></section>
+              <section className="dash-card getting-started"><div className="card-heading"><h2>Make it your workspace</h2><span>1 of 3 complete</span></div><p className="card-description">A few essentials to get your team moving.</p><div className="setup-task completed"><span className="task-marker"><Check size={15} /></span><div><h3>Set up your locations</h3><p>{currentBranch.name}{" \u00B7 "}{currentWarehouse.name}</p></div><span className="done-label">Done</span></div><button className="setup-task" onClick={() => navigate("Products")}><span className="task-marker">2</span><div><h3>Add your products</h3><p>Build your catalog, one product or a file at a time.</p></div><ArrowRight size={17} /></button><button className="setup-task" onClick={() => navigate("Opening stock")}><span className="task-marker">3</span><div><h3>Enter opening stock</h3><p>Start with what is already on your shelves.</p></div><ArrowRight size={17} /></button></section>
               <section className="dash-card activity-card"><div className="card-heading"><h2>Recent activity</h2><span className="quiet-pill">This workspace</span></div><div className="activity-empty"><span className="empty-illustration"><Package size={27} strokeWidth={1.2} /></span><h3>A fresh start.</h3><p>Receipts, dispatches, and stock changes will appear here as your team works.</p></div></section>
             </div>
             <div className="dash-location-note"><span className="location-note-icon"><Building2 size={19} /></span><div><strong>Room to grow</strong><p>Add branches and warehouses whenever your business needs them.</p></div><button onClick={() => navigate("Locations")}>Manage locations<ArrowRight size={14} /></button></div>

@@ -6,6 +6,7 @@ import { Label } from "./components/ui/label";
 
 type TaxTreatment = "taxable" | "exempt" | "nil-rated" | "non-gst" | "";
 export type ProductStock = { id: string; productId: string; warehouseId: string; quantity: number; unitCost?: number; batchNumber?: string; manufacturedAt?: string; expiresAt?: string; mrp?: number };
+export type ProductReorderPoint = { warehouseId: string; reorderPoint: number };
 export type Product = {
   id: string;
   name: string;
@@ -17,7 +18,10 @@ export type Product = {
   cess?: number;
   trackBatches: boolean;
   stockByLocation: ProductStock[];
+  reorderPointsByLocation?: ProductReorderPoint[];
 };
+
+type ProductUpdateInput = { sku: string; name: string; unit: string; trackBatches: boolean; warehouseId: string; reorderPoint: number | null; taxTreatment?: Exclude<TaxTreatment, ""> | null; hsnCode?: string; gstRate?: number; cess?: number };
 
 const taxLabels: Record<Exclude<TaxTreatment, "">, string> = {
   taxable: "Taxable",
@@ -26,7 +30,7 @@ const taxLabels: Record<Exclude<TaxTreatment, "">, string> = {
   "non-gst": "Non-GST",
 };
 
-export default function ProductCatalog({ products, onAdd, onUpdate, onDelete, loading, loadError, onReload, warehouseId, branchName, warehouseName, locationLabels }: { products: Product[]; onAdd: (input: { sku: string; name: string; unit: string; trackBatches: boolean; taxTreatment?: Exclude<TaxTreatment, "">; hsnCode?: string; gstRate?: number; cess?: number }) => Promise<Product>; onUpdate: (productId: string, input: { sku: string; name: string; unit: string; trackBatches: boolean; taxTreatment?: Exclude<TaxTreatment, ""> | null; hsnCode?: string; gstRate?: number; cess?: number }) => Promise<void>; onDelete: (productId: string) => Promise<void>; loading: boolean; loadError: string; onReload: () => void; warehouseId: string; branchName: string; warehouseName: string; locationLabels: Record<string, string> }) {
+export default function ProductCatalog({ products, onAdd, onUpdate, onDelete, loading, loadError, onReload, warehouseId, branchName, warehouseName, locationLabels }: { products: Product[]; onAdd: (input: { sku: string; name: string; unit: string; trackBatches: boolean; taxTreatment?: Exclude<TaxTreatment, "">; hsnCode?: string; gstRate?: number; cess?: number }) => Promise<Product>; onUpdate: (productId: string, input: ProductUpdateInput) => Promise<void>; onDelete: (productId: string) => Promise<void>; loading: boolean; loadError: string; onReload: () => void; warehouseId: string; branchName: string; warehouseName: string; locationLabels: Record<string, string> }) {
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
   const [name, setName] = useState("");
@@ -40,7 +44,7 @@ export default function ProductCatalog({ products, onAdd, onUpdate, onDelete, lo
   const [sku, setSku] = useState("");
   const [saving, setSaving] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [taxEditing, setTaxEditing] = useState<Product>(); const [skuEdit, setSkuEdit] = useState(""); const [nameEdit, setNameEdit] = useState(""); const [unitEdit, setUnitEdit] = useState("Piece"); const [trackBatchesEdit, setTrackBatchesEdit] = useState(false); const [taxTreatmentEdit, setTaxTreatmentEdit] = useState<TaxTreatment>(""); const [hsnCodeEdit, setHsnCodeEdit] = useState(""); const [gstRateEdit, setGstRateEdit] = useState(""); const [cessEdit, setCessEdit] = useState(""); const [taxError, setTaxError] = useState(""); const [taxSaving, setTaxSaving] = useState(false); const taxDialogRef = useRef<HTMLDialogElement>(null);
+  const [taxEditing, setTaxEditing] = useState<Product>(); const [skuEdit, setSkuEdit] = useState(""); const [nameEdit, setNameEdit] = useState(""); const [unitEdit, setUnitEdit] = useState("Piece"); const [trackBatchesEdit, setTrackBatchesEdit] = useState(false); const [reorderPointEdit, setReorderPointEdit] = useState(""); const [taxTreatmentEdit, setTaxTreatmentEdit] = useState<TaxTreatment>(""); const [hsnCodeEdit, setHsnCodeEdit] = useState(""); const [gstRateEdit, setGstRateEdit] = useState(""); const [cessEdit, setCessEdit] = useState(""); const [taxError, setTaxError] = useState(""); const [taxSaving, setTaxSaving] = useState(false); const taxDialogRef = useRef<HTMLDialogElement>(null);
   const [deletingProduct, setDeletingProduct] = useState<Product>(); const [deleteError, setDeleteError] = useState(""); const [deleting, setDeleting] = useState(false); const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -70,20 +74,22 @@ export default function ProductCatalog({ products, onAdd, onUpdate, onDelete, lo
   }
 
   function beginTaxEdit(product: Product) {
-    setTaxEditing(product); setSkuEdit(product.sku); setNameEdit(product.name); setUnitEdit(product.unit); setTrackBatchesEdit(product.trackBatches); setTaxTreatmentEdit(product.taxTreatment || ""); setHsnCodeEdit(product.hsnCode || ""); setGstRateEdit(product.gstRate === undefined ? "" : String(product.gstRate)); setCessEdit(product.cess === undefined ? "" : String(product.cess)); setTaxError("");
+    setTaxEditing(product); setSkuEdit(product.sku); setNameEdit(product.name); setUnitEdit(product.unit); setTrackBatchesEdit(product.trackBatches); setReorderPointEdit(product.reorderPointsByLocation?.find((setting) => setting.warehouseId === warehouseId)?.reorderPoint.toString() ?? ""); setTaxTreatmentEdit(product.taxTreatment || ""); setHsnCodeEdit(product.hsnCode || ""); setGstRateEdit(product.gstRate === undefined ? "" : String(product.gstRate)); setCessEdit(product.cess === undefined ? "" : String(product.cess)); setTaxError("");
   }
 
   async function saveTax(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!taxEditing || taxSaving) return;
     const gstRateValue = gstRateEdit === "" ? undefined : Number(gstRateEdit); const cessValue = cessEdit === "" ? undefined : Number(cessEdit);
     const productName = nameEdit.trim();
+    const reorderPointValue = reorderPointEdit.trim() === "" ? null : Number(reorderPointEdit);
     if (!productName) return setTaxError("Enter a product name.");
     if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$/.test(skuEdit.trim())) return setTaxError("Use 1 to 80 letters, numbers, dots, dashes, underscores, or slashes for the SKU.");
     if (taxTreatmentEdit === "taxable" && (gstRateValue === undefined || !Number.isFinite(gstRateValue) || gstRateValue < 0 || gstRateValue > 100)) return setTaxError("Enter the GST rate from 0 to 100%.");
     if (cessValue !== undefined && (!Number.isFinite(cessValue) || cessValue < 0 || cessValue > 100)) return setTaxError("Enter the cess rate from 0 to 100%.");
     if (hsnCodeEdit && !/^\d{2,8}$/.test(hsnCodeEdit)) return setTaxError("Enter the product HSN code using 2 to 8 digits.");
+    if (reorderPointValue !== null && (!Number.isFinite(reorderPointValue) || reorderPointValue < 0 || reorderPointValue > 999999999999999 || Math.abs(reorderPointValue * 1000 - Math.round(reorderPointValue * 1000)) >= 1e-7)) return setTaxError("Enter a low-stock threshold from 0 to 999999999999999 with up to 3 decimal places.");
     setTaxSaving(true); setTaxError("");
-    try { await onUpdate(taxEditing.id, { sku: skuEdit.trim(), name: productName, unit: unitEdit, trackBatches: trackBatchesEdit, taxTreatment: taxTreatmentEdit || null, hsnCode: hsnCodeEdit || undefined, gstRate: taxTreatmentEdit === "taxable" ? gstRateValue : undefined, cess: taxTreatmentEdit === "taxable" ? cessValue : undefined }); setTaxEditing(undefined); }
+    try { await onUpdate(taxEditing.id, { sku: skuEdit.trim(), name: productName, unit: unitEdit, trackBatches: trackBatchesEdit, warehouseId, reorderPoint: reorderPointValue, taxTreatment: taxTreatmentEdit || null, hsnCode: hsnCodeEdit || undefined, gstRate: taxTreatmentEdit === "taxable" ? gstRateValue : undefined, cess: taxTreatmentEdit === "taxable" ? cessValue : undefined }); setTaxEditing(undefined); }
     catch (cause) {
       const code = cause && typeof cause === "object" && "code" in cause ? String(cause.code) : ""; const fieldErrors = cause && typeof cause === "object" && "fields" in cause ? cause.fields : null;
       const fields = fieldErrors && typeof fieldErrors === "object" && !Array.isArray(fieldErrors) ? Object.values(fieldErrors as Record<string, string>) : [];
@@ -154,6 +160,7 @@ export default function ProductCatalog({ products, onAdd, onUpdate, onDelete, lo
           <div className="product-field"><Label htmlFor="product-name-edit">Product name <span aria-hidden="true">*</span></Label><Input id="product-name-edit" autoFocus maxLength={150} value={nameEdit} onChange={(event) => { setNameEdit(event.target.value); setTaxError(""); }} required /></div>
           <div className="product-field"><Label htmlFor="product-unit-edit">Base unit <span aria-hidden="true">*</span></Label><select id="product-unit-edit" value={unitEdit} onChange={(event) => { setUnitEdit(event.target.value); setTaxError(""); }} required><option>Piece</option><option>Box</option><option>Kg</option><option>Gram</option><option>Litre</option><option>Meter</option></select></div>
           <label className="product-batch-toggle"><input type="checkbox" checked={trackBatchesEdit} onChange={(event) => { setTrackBatchesEdit(event.target.checked); setTaxError(""); }} /><span><strong>Track batches</strong><small>Store batch quantities, dates, and prices separately.</small></span></label>
+          <div className="product-field product-reorder-field"><Label htmlFor="product-reorder-point-edit">Low-stock alert point <span className="field-optional">Optional · {locationLabels[warehouseId] ?? warehouseName}</span></Label><Input id="product-reorder-point-edit" type="number" inputMode="decimal" min="0" max="999999999999999" step="0.001" placeholder="Leave blank to disable" value={reorderPointEdit} onChange={(event) => { setReorderPointEdit(event.target.value); setTaxError(""); }} /><small>Show this product as low stock when on-hand quantity is at or below this level. Leave blank to exclude it.</small></div>
           <details className="product-tax-details" open><summary>GST &amp; tax details <span>Optional</span></summary><div className="product-tax-fields">
             <div className="product-field"><Label htmlFor="product-tax-treatment-edit">Tax treatment</Label><select id="product-tax-treatment-edit" value={taxTreatmentEdit} onChange={(event) => { const treatment = event.target.value as TaxTreatment; setTaxTreatmentEdit(treatment); setTaxError(""); if (treatment !== "taxable") { setGstRateEdit(""); setCessEdit(""); } }}><option value="">Set later</option><option value="taxable">Taxable</option><option value="exempt">Exempt</option><option value="nil-rated">Nil-rated</option><option value="non-gst">Non-GST</option></select></div>
             {taxTreatmentEdit && <div className="product-field"><Label htmlFor="product-hsn-edit">HSN code <span className="field-optional">Optional</span></Label><Input id="product-hsn-edit" inputMode="numeric" maxLength={8} placeholder="2 to 8 digits" value={hsnCodeEdit} onChange={(event) => { setHsnCodeEdit(event.target.value.replace(/\D/g, "")); setTaxError(""); }} /></div>}

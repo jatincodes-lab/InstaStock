@@ -83,12 +83,20 @@ export function createAuthClient(options?: {
     name: string;
     unit: string;
     trackBatches: boolean;
+    warehouseId: string;
+    reorderPoint: number | null;
     taxTreatment?: "taxable" | "exempt" | "nil-rated" | "non-gst" | null;
     hsnCode?: string;
     gstRate?: number;
     cess?: number;
   }): Promise<Product>;
   deleteProduct(tenantId: string, productId: string): Promise<void>;
+  overviewMetrics(tenantId: string, warehouseId: string): Promise<{
+    productsCount: number | null;
+    lowStockCount: number | null;
+    toReceiveCount: number | null;
+    toDispatchCount: number | null;
+  }>;
   updateProductTax(tenantId: string, productId: string, input: { taxTreatment: "taxable" | "exempt" | "nil-rated" | "non-gst"; hsnCode?: string; gstRate?: number; cess?: number }): Promise<Product>;
   openingStock(tenantId: string, warehouseId: string): Promise<OpeningStockSnapshot>;
   postOpeningStock(tenantId: string, warehouseId: string, input: OpeningStockRequest): Promise<OpeningStockSnapshot & { documentId: string; documentNumber: string }>;

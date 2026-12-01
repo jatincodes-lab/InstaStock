@@ -682,7 +682,7 @@ export async function createAuthApi(pool, options = {}) {
       `SELECT p.key FROM stockroom.role_permissions rp JOIN stockroom.permissions p ON p.id=rp.permission_id
         JOIN stockroom.memberships m ON m.role_id=rp.role_id WHERE m.id=$1`, [row.membership_id]
     );
-    if (!permissions.some((item) => item.key === permissionKey)) throw new HttpError(404, "not_found");
+    if (permissionKey && !permissions.some((item) => item.key === permissionKey)) throw new HttpError(404, "not_found");
     return { ...row, permissions: new Set(permissions.map((item) => item.key)) };
   }
 
@@ -2196,6 +2196,77 @@ export async function createAuthApi(pool, options = {}) {
       json(res,200,{invoice}); return true;
     }
 
+    const overviewMatch = new RegExp(`^${API}/tenants/(${UUID})/overview$`, "i").exec(path);
+    if (method === "GET" && overviewMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      for (const key of url.searchParams.keys()) if (key !== "warehouseId" || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
+      const warehouseId = url.searchParams.get("warehouseId");
+      if (!warehouseId || !new RegExp(`^${UUID}$`, "i").test(warehouseId)) throw new HttpError(400, "validation_failed");
+      const tenantId = overviewMatch[1].toLowerCase();
+      const metrics = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId);
+        await warehouseAccess(client, tenantId, actor, warehouseId.toLowerCase());
+        const result = { productsCount: null, lowStockCount: null, toReceiveCount: null, toDispatchCount: null };
+        if (actor.permissions.has("catalog.read")) {
+          const { rows: [row] } = await client.query("SELECT count(*)::int AS total FROM stockroom.products WHERE tenant_id=$1 AND status='active'", [tenantId]);
+          result.productsCount = row.total;
+        }
+        if (actor.permissions.has("stock.read")) {
+          const { rows: [row] } = await client.query(
+            `SELECT count(*)::int AS total
+               FROM stockroom.product_warehouse_settings s
+               JOIN stockroom.products p ON p.tenant_id=s.tenant_id AND p.id=s.product_id AND p.status='active'
+               LEFT JOIN (
+                 SELECT product_id,sum(quantity_on_hand) AS quantity
+                   FROM stockroom.stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 GROUP BY product_id
+               ) b ON b.product_id=s.product_id
+              WHERE s.tenant_id=$1 AND s.warehouse_id=$2 AND COALESCE(b.quantity,0)<=s.reorder_point`,
+            [tenantId, warehouseId.toLowerCase()]
+          );
+          result.lowStockCount = row.total;
+        }
+        if (actor.permissions.has("purchases.read")) {
+          const { rows: [row] } = await client.query(
+            `SELECT count(*)::int AS total FROM stockroom.purchase_orders po
+              WHERE po.tenant_id=$1 AND po.warehouse_id=$2 AND po.status IN ('confirmed','partially_received')
+                AND EXISTS (
+                  SELECT 1 FROM stockroom.purchase_order_lines pol
+                   WHERE pol.tenant_id=po.tenant_id AND pol.purchase_order_id=po.id
+                     AND pol.ordered_quantity>COALESCE((
+                       SELECT sum(sdl.quantity) FROM stockroom.purchase_receipt_lines prl
+                       JOIN stockroom.stock_document_lines sdl ON sdl.tenant_id=prl.tenant_id AND sdl.id=prl.stock_document_line_id
+                       JOIN stockroom.stock_documents sd ON sd.tenant_id=sdl.tenant_id AND sd.id=sdl.document_id
+                       WHERE prl.tenant_id=pol.tenant_id AND prl.purchase_order_line_id=pol.id AND sd.document_type='purchase_receipt' AND sd.status='posted'
+                     ),0)
+                )`,
+            [tenantId, warehouseId.toLowerCase()]
+          );
+          result.toReceiveCount = row.total;
+        }
+        if (actor.permissions.has("sales.read")) {
+          const { rows: [row] } = await client.query(
+            `SELECT count(*)::int AS total FROM stockroom.sales_orders so
+              WHERE so.tenant_id=$1 AND so.warehouse_id=$2 AND so.status IN ('confirmed','partially_dispatched')
+                AND EXISTS (
+                  SELECT 1 FROM stockroom.sales_order_lines sol
+                   WHERE sol.tenant_id=so.tenant_id AND sol.sales_order_id=so.id
+                     AND sol.ordered_quantity>COALESCE((
+                       SELECT sum(sdl.quantity) FROM stockroom.dispatch_lines dl
+                       JOIN stockroom.stock_document_lines sdl ON sdl.tenant_id=dl.tenant_id AND sdl.id=dl.stock_document_line_id
+                       JOIN stockroom.stock_documents sd ON sd.tenant_id=sdl.tenant_id AND sd.id=sdl.document_id
+                       WHERE dl.tenant_id=sol.tenant_id AND dl.sales_order_line_id=sol.id AND sd.document_type='dispatch' AND sd.status='posted'
+                     ),0)
+                )`,
+            [tenantId, warehouseId.toLowerCase()]
+          );
+          result.toDispatchCount = row.total;
+        }
+        return result;
+      });
+      json(res, 200, { metrics }); return true;
+    }
+
     const productMatch = new RegExp(`^${API}/tenants/(${UUID})/products/(${UUID})$`, "i").exec(path);
     if ((method === "PUT" || method === "DELETE") && productMatch) {
       const session = await currentSession(req, false);
@@ -2227,7 +2298,7 @@ export async function createAuthApi(pool, options = {}) {
       }
 
       const body = await readJson(req);
-      requireKeys(body, ["sku", "name", "unit", "trackBatches"], ["taxTreatment", "hsnCode", "gstRate", "cess"]);
+      requireKeys(body, ["sku", "name", "unit", "trackBatches"], ["taxTreatment", "hsnCode", "gstRate", "cess", "warehouseId", "reorderPoint"]);
       const sku = typeof body.sku === "string" ? body.sku.trim().toUpperCase() : "";
       const name = typeof body.name === "string" ? body.name.trim() : "";
       const unitCodes = { Piece: "piece", Box: "box", Kg: "kg", Gram: "g", Litre: "l", Meter: "m" };
@@ -2244,14 +2315,18 @@ export async function createAuthApi(pool, options = {}) {
       else if (body.gstRate !== undefined && (treatment !== "taxable" || !validRate(body.gstRate))) fields.gstRate = "GST rate is only allowed for taxable products.";
       if (body.cess !== undefined && (treatment !== "taxable" || !validRate(body.cess))) fields.cess = "Cess is only allowed for taxable products and must be from 0 to 100 with up to 2 decimal places.";
       if (body.hsnCode != null && (typeof body.hsnCode !== "string" || !/^\d{2,8}$/.test(body.hsnCode))) fields.hsnCode = "HSN must contain 2 to 8 digits.";
+      const hasReorderPointUpdate = body.warehouseId !== undefined || body.reorderPoint !== undefined;
+      if (hasReorderPointUpdate && (typeof body.warehouseId !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.warehouseId))) fields.warehouseId = "Choose an active warehouse for the low-stock alert.";
+      if (hasReorderPointUpdate && body.reorderPoint !== null && (typeof body.reorderPoint !== "number" || !Number.isFinite(body.reorderPoint) || body.reorderPoint < 0 || body.reorderPoint > 999999999999999 || Math.abs(body.reorderPoint * 1000 - Math.round(body.reorderPoint * 1000)) >= 1e-7)) fields.reorderPoint = "Enter a threshold from 0 to 999999999999999 with up to 3 decimal places, or leave it empty to clear it.";
       if (Object.keys(fields).length) throw new HttpError(400, "validation_failed", fields);
       try {
         const product = await transaction(async (client) => {
-          await tenantAccess(client, session, tenantId, "catalog.manage");
+          const actor = await tenantAccess(client, session, tenantId, "catalog.manage");
           const { rows: [current] } = await client.query("SELECT id,unit_id,track_batches FROM stockroom.products WHERE tenant_id=$1 AND id=$2 AND status='active' FOR UPDATE", [tenantId, productId]);
           if (!current) throw new HttpError(404, "not_found");
           const { rows: [unit] } = await client.query("SELECT id,name FROM stockroom.units WHERE code=$1", [unitCodes[body.unit]]);
           if (!unit) throw new HttpError(400, "validation_failed", { unit: "Choose a supported base unit." });
+          if (hasReorderPointUpdate) await warehouseAccess(client, tenantId, actor, body.warehouseId);
           if ((current.unit_id !== unit.id || current.track_batches !== body.trackBatches)) {
             const { rows: [history] } = await client.query(
               `SELECT EXISTS(SELECT 1 FROM stockroom.stock_balances WHERE tenant_id=$1 AND product_id=$2) OR
@@ -2269,7 +2344,16 @@ export async function createAuthApi(pool, options = {}) {
               RETURNING id,sku,name,unit_id,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches`,
             [tenantId, productId, sku, name, unit.id, body.trackBatches, treatment, body.hsnCode || null, body.gstRate ?? null, body.cess ?? null]
           );
-          await auditLocation(client, req, tenantId, session.user_id, "product.updated", "product", productId, { sku, name, unit: unit.name });
+          if (hasReorderPointUpdate) {
+            if (body.reorderPoint === null) await client.query("DELETE FROM stockroom.product_warehouse_settings WHERE tenant_id=$1 AND product_id=$2 AND warehouse_id=$3", [tenantId, productId, body.warehouseId]);
+            else await client.query(
+              `INSERT INTO stockroom.product_warehouse_settings(tenant_id,product_id,warehouse_id,reorder_point)
+               VALUES ($1,$2,$3,$4) ON CONFLICT (tenant_id,product_id,warehouse_id)
+               DO UPDATE SET reorder_point=EXCLUDED.reorder_point,updated_at=now()`,
+              [tenantId, productId, body.warehouseId, body.reorderPoint]
+            );
+          }
+          await auditLocation(client, req, tenantId, session.user_id, "product.updated", "product", productId, { sku, name, unit: unit.name, ...(hasReorderPointUpdate ? { warehouseId: body.warehouseId, reorderPoint: body.reorderPoint } : {}) });
           return productResponse({ ...row, unit: unit.name });
         });
         json(res, 200, { product }); return true;
@@ -2323,11 +2407,22 @@ export async function createAuthApi(pool, options = {}) {
                 EXISTS (SELECT 1 FROM stockroom.membership_warehouse_scopes s WHERE s.membership_id=$3 AND s.warehouse_id=w.id))
               GROUP BY b.product_id,b.warehouse_id`, [tenantId, ["tenant_owner", "administrator"].includes(actor.role), actor.membership_id]
           ) : { rows: [] };
+          const reorderPoints = actor.permissions.has("stock.read") || actor.permissions.has("catalog.manage") ? await client.query(
+            `SELECT s.product_id,s.warehouse_id,s.reorder_point::text
+               FROM stockroom.product_warehouse_settings s
+               JOIN stockroom.warehouses w ON w.tenant_id=s.tenant_id AND w.id=s.warehouse_id AND w.status='active'
+               JOIN stockroom.branches b ON b.tenant_id=w.tenant_id AND b.id=w.branch_id AND b.status='active'
+              WHERE s.tenant_id=$1 AND ($2::boolean OR
+                EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes ms WHERE ms.tenant_id=w.tenant_id AND ms.membership_id=$3 AND ms.branch_id=w.branch_id) OR
+                EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ms WHERE ms.tenant_id=w.tenant_id AND ms.membership_id=$3 AND ms.warehouse_id=w.id))`,
+            [tenantId, ["tenant_owner", "administrator"].includes(actor.role), actor.membership_id]
+          ) : { rows: [] };
           return rows.map((product) => ({
             ...productResponse(product),
             stockByLocation: stocks.rows.filter((stock) => stock.product_id === product.id).map((stock) => ({
               id: `${product.id}:${stock.warehouse_id}`, productId: product.id, warehouseId: stock.warehouse_id, quantity: Number(stock.quantity),
             })),
+            reorderPointsByLocation: reorderPoints.rows.filter((setting) => setting.product_id === product.id).map((setting) => ({ warehouseId: setting.warehouse_id, reorderPoint: Number(setting.reorder_point) })),
           }));
         });
         json(res, 200, { products });
