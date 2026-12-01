@@ -51,6 +51,7 @@ function isContact(value) {
   return value && UUID.test(value.id) && typeof value.name === "string" && value.name.length > 0 &&
     Array.isArray(value.roles) && value.roles.length > 0 && value.roles.length <= 2 && new Set(value.roles).size === value.roles.length && value.roles.every((role) => ["supplier", "customer"].includes(role)) &&
     typeof value.active === "boolean" && ["email", "mobile", "gstin"].every((key) => value[key] === undefined || typeof value[key] === "string") &&
+    (value.customerDiscountPercent === undefined || value.customerDiscountPercent === null || typeof value.customerDiscountPercent === "string" && /^\d+(?:\.\d{1,2})?$/.test(value.customerDiscountPercent) && Number(value.customerDiscountPercent) <= 100) &&
     (value.address === undefined || (value.address && typeof value.address === "object" && !Array.isArray(value.address) && ["label", "address", "city", "state", "postalCode", "countryCode"].every((key) => value.address[key] === undefined || typeof value.address[key] === "string")));
 }
 
@@ -80,7 +81,11 @@ function isSalesOrder(value) {
     typeof value.canReadPrices === "boolean" && Array.isArray(value.lines) && value.lines.every((line) => line && UUID.test(line.id) && UUID.test(line.productId) &&
       typeof line.sku === "string" && typeof line.name === "string" && typeof line.unit === "string" && typeof line.trackBatches === "boolean" &&
       [line.orderedQuantity, line.dispatchedQuantity, line.remainingQuantity, line.reservedQuantity].every((quantity) => typeof quantity === "string" && /^\d+(?:\.\d+)?$/.test(quantity)) &&
-      (line.unitPrice === undefined || typeof line.unitPrice === "string" && /^\d+(?:\.\d+)?$/.test(line.unitPrice))) &&
+      (line.unitPrice === undefined || typeof line.unitPrice === "string" && /^\d+(?:\.\d+)?$/.test(line.unitPrice)) &&
+      (line.discountAmount === undefined || typeof line.discountAmount === "string" && /^\d+(?:\.\d+)?$/.test(line.discountAmount)) &&
+      (line.lineNetAmount === undefined || typeof line.lineNetAmount === "string" && /^\d+(?:\.\d+)?$/.test(line.lineNetAmount))) &&
+    (value.discountPercent === undefined || typeof value.discountPercent === "string" && /^\d+(?:\.\d{1,2})?$/.test(value.discountPercent) && Number(value.discountPercent) <= 100) &&
+    (value.discountSource === undefined || ["customer", "workspace", "none"].includes(value.discountSource)) &&
     Array.isArray(value.dispatches) && value.dispatches.every((dispatch) => dispatch && UUID.test(dispatch.id) && typeof dispatch.documentNumber === "string" &&
       typeof dispatch.businessDate === "string" && Number.isInteger(dispatch.lineCount) && dispatch.lineCount >= 1 && typeof dispatch.totalQuantity === "string");
 }
@@ -196,6 +201,18 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/workspace`, { root: "/api/v1" });
       if (!isWorkspace(result)) throw new AuthError(0, "invalid_response");
       return { ...result, tenantId };
+    },
+
+    async salesDiscountSettings(tenantId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/settings/sales-discounts`, { root: "/api/v1" });
+      if (!result || typeof result.defaultDiscountPercent !== "string" || !/^\d+(?:\.\d{1,2})?$/.test(result.defaultDiscountPercent) || Number(result.defaultDiscountPercent) > 100 || typeof result.canManage !== "boolean" || typeof result.canReadPrices !== "boolean") throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async updateSalesDiscountSettings(tenantId, defaultDiscountPercent) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/settings/sales-discounts`, { root: "/api/v1", method: "PUT", body: { defaultDiscountPercent }, csrfToken: await csrfToken() });
+      if (!result || typeof result.defaultDiscountPercent !== "string" || !/^\d+(?:\.\d{1,2})?$/.test(result.defaultDiscountPercent) || Number(result.defaultDiscountPercent) > 100 || typeof result.canManage !== "boolean" || typeof result.canReadPrices !== "boolean") throw new AuthError(0, "invalid_response");
+      return result;
     },
 
     async createBranch(tenantId, input) {

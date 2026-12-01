@@ -97,7 +97,7 @@ function warehousePayload(row) {
 
 function contactInput(body, update = false) {
   const keys = ["name", "roles", ...(update ? ["email", "mobile", "gstin", "address"] : [])];
-  const optional = update ? [] : ["email", "mobile", "gstin", "address"];
+  const optional = [...(update ? [] : ["email", "mobile", "gstin", "address"]), "customerDiscountPercent"];
   requireKeys(body, keys, optional);
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const roles = body.roles;
@@ -118,6 +118,18 @@ function contactInput(body, update = false) {
   const gstinValue = optionalText("gstin", 15);
   const gstin = gstinValue?.toUpperCase() || null;
   if (gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) throw new HttpError(400, "validation_failed");
+  let customerDiscountPercent;
+  if (Object.hasOwn(body, "customerDiscountPercent")) {
+    customerDiscountPercent = body.customerDiscountPercent === null || body.customerDiscountPercent === ""
+      ? null : decimalText(body.customerDiscountPercent, 2, 3);
+    if (body.customerDiscountPercent !== null && body.customerDiscountPercent !== "" &&
+        (!customerDiscountPercent || scaledDecimal(customerDiscountPercent, 2) > 10000n)) {
+      throw new HttpError(400, "validation_failed", { customerDiscountPercent: "Enter a percentage from 0 to 100 with up to 2 decimal places." });
+    }
+    if (customerDiscountPercent !== null && !roles.includes("customer")) {
+      throw new HttpError(400, "validation_failed", { customerDiscountPercent: "Only customer contacts can have a sales discount." });
+    }
+  }
 
   let address = null;
   if (body.address !== undefined && body.address !== null) {
@@ -136,13 +148,14 @@ function contactInput(body, update = false) {
     if (!/^[A-Z]{2}$/.test(values.countryCode)) throw new HttpError(400, "validation_failed");
     if ([values.address, values.city, values.state, values.postalCode].some(Boolean)) address = values;
   }
-  return { name, roles: [...roles].sort(), email, mobile, gstin, address };
+  return { name, roles: [...roles].sort(), email, mobile, gstin, address, customerDiscountPercent: roles.includes("customer") ? customerDiscountPercent : null };
 }
 
 function contactPayload(row) {
   return {
     id: row.id, name: row.name, roles: row.roles, email: row.email || undefined, mobile: row.mobile || undefined,
     gstin: row.gstin || undefined, active: row.status === "active",
+    ...(Object.hasOwn(row, "customer_discount_percent") ? { customerDiscountPercent: row.customer_discount_percent } : {}),
     ...(row.address || row.city || row.state || row.postal_code ? { address: {
       ...(row.label ? { label: row.label } : {}), ...(row.address ? { address: row.address } : {}), ...(row.city ? { city: row.city } : {}),
       ...(row.state ? { state: row.state } : {}), ...(row.postal_code ? { postalCode: row.postal_code } : {}), countryCode: row.country_code || "IN",
@@ -334,7 +347,7 @@ async function purchaseOrderPayload(client, tenantId, purchaseOrderId, canManage
 
 async function salesOrderPayload(client, tenantId, salesOrderId, canReadPrices) {
   const { rows: [order] } = await client.query(
-    `SELECT so.id,so.order_number,so.status,so.ordered_on::text,so.created_at,
+    `SELECT so.id,so.order_number,so.status,so.ordered_on::text,so.created_at,so.discount_percent::text,so.discount_source,
             c.id AS customer_id,c.name AS customer_name,w.id AS warehouse_id,w.name AS warehouse_name
        FROM stockroom.sales_orders so
        JOIN stockroom.contacts c ON c.tenant_id=so.tenant_id AND c.id=so.customer_id
@@ -344,7 +357,8 @@ async function salesOrderPayload(client, tenantId, salesOrderId, canReadPrices) 
   if (!order) throw new HttpError(404, "not_found");
   const { rows } = await client.query(
     `SELECT sol.id,sol.product_id,p.sku,p.name AS product_name,p.track_batches,u.name AS unit,
-            sol.ordered_quantity::text,sol.unit_price::text,
+            sol.ordered_quantity::text,sol.unit_price::text,sol.discount_amount::text,
+            CASE WHEN sol.unit_price IS NULL THEN NULL ELSE round(sol.ordered_quantity*sol.unit_price,4)-COALESCE(sol.discount_amount,0) END::text AS line_net_amount,
             COALESCE((SELECT sum(sdl.quantity) FROM stockroom.dispatch_lines dl
               JOIN stockroom.stock_document_lines sdl ON sdl.tenant_id=dl.tenant_id AND sdl.id=dl.stock_document_line_id
               JOIN stockroom.stock_documents sd ON sd.tenant_id=sdl.tenant_id AND sd.id=sdl.document_id
@@ -371,6 +385,7 @@ async function salesOrderPayload(client, tenantId, salesOrderId, canReadPrices) 
     customer: { id: order.customer_id, name: order.customer_name },
     warehouse: { id: order.warehouse_id, name: order.warehouse_name },
     orderedOn: order.ordered_on, createdAt: new Date(order.created_at).toISOString(), canReadPrices,
+    ...(canReadPrices ? { discountPercent: order.discount_percent, discountSource: order.discount_source } : {}),
     lines: rows.map((row) => {
       const remaining = scaledDecimal(row.ordered_quantity, 3) - scaledDecimal(row.dispatched_quantity, 3);
       return {
@@ -379,6 +394,8 @@ async function salesOrderPayload(client, tenantId, salesOrderId, canReadPrices) 
         remainingQuantity: formatScaledDecimal(remaining, 3),
         reservedQuantity: row.reserved_quantity,
         ...(canReadPrices && row.unit_price !== null ? { unitPrice: row.unit_price } : {}),
+        ...(canReadPrices && row.discount_amount !== null ? { discountAmount: row.discount_amount } : {}),
+        ...(canReadPrices && row.line_net_amount !== null ? { lineNetAmount: row.line_net_amount } : {}),
       };
     }),
     dispatches: dispatches.map((row) => ({ id: row.id, documentNumber: row.document_number, businessDate: row.business_date, postedAt: new Date(row.posted_at).toISOString(), lineCount: row.line_count, totalQuantity: row.total_quantity })),
@@ -946,6 +963,44 @@ export async function createAuthApi(pool, options = {}) {
       return true;
     }
 
+    const salesDiscountSettingsMatch = new RegExp(`^${API}/tenants/(${UUID})/settings/sales-discounts$`, "i").exec(path);
+    if (salesDiscountSettingsMatch && ["GET", "PUT"].includes(method)) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      if (method === "PUT") await requireCsrf(req, session);
+      const body = method === "PUT" ? await readJson(req) : null;
+      let defaultDiscountPercent;
+      if (body) {
+        requireKeys(body, ["defaultDiscountPercent"]);
+        defaultDiscountPercent = decimalText(body.defaultDiscountPercent, 2, 3);
+        if (!defaultDiscountPercent || scaledDecimal(defaultDiscountPercent, 2) > 10000n) {
+          throw new HttpError(400, "validation_failed", { defaultDiscountPercent: "Enter a percentage from 0 to 100 with up to 2 decimal places." });
+        }
+      }
+      const result = await transaction(async (client) => {
+        const tenantId = salesDiscountSettingsMatch[1].toLowerCase();
+        const actor = await tenantAccess(client, session, tenantId, method === "PUT" ? "settings.manage" : "sales.read");
+        let row;
+        if (method === "PUT") {
+          ({ rows: [row] } = await client.query(
+            `INSERT INTO stockroom.sales_discount_settings(tenant_id,default_discount_percent,updated_by)
+             VALUES ($1,$2,$3) ON CONFLICT (tenant_id) DO UPDATE
+               SET default_discount_percent=EXCLUDED.default_discount_percent,updated_by=EXCLUDED.updated_by,updated_at=now()
+             RETURNING default_discount_percent::text`, [tenantId, defaultDiscountPercent, session.user_id]
+          ));
+          await auditLocation(client, req, tenantId, session.user_id, "sales.discount_default_updated", "tenant", tenantId, { defaultDiscountPercent: row.default_discount_percent });
+        } else {
+          ({ rows: [row] } = await client.query(
+            "SELECT COALESCE(default_discount_percent,0)::text AS default_discount_percent FROM stockroom.sales_discount_settings WHERE tenant_id=$1", [tenantId]
+          ));
+        }
+        const canManage = actor.permissions.has("settings.manage");
+        const canReadPrices = canManage || actor.permissions.has("sales.create") || actor.permissions.has("sales.confirm");
+        return { defaultDiscountPercent: canReadPrices ? row?.default_discount_percent || "0" : "0", canManage, canReadPrices };
+      });
+      json(res, 200, result); return true;
+    }
+
     const contactsMatch = new RegExp(`^${API}/tenants/(${UUID})/contacts$`, "i").exec(path);
     if (method === "GET" && contactsMatch) {
       const session = await currentSession(req, false);
@@ -962,7 +1017,8 @@ export async function createAuthApi(pool, options = {}) {
       if (limit < 1 || limit > 100 || offset > 1000000) throw new HttpError(400, "validation_failed");
       const contacts = await transaction(async (client) => {
         const tenantId = contactsMatch[1].toLowerCase();
-        await tenantAccess(client, session, tenantId, "contacts.read");
+        const actor = await tenantAccess(client, session, tenantId, "contacts.read");
+        const canReadDiscounts = actor.permissions.has("contacts.manage") || actor.permissions.has("sales.create") || actor.permissions.has("sales.confirm");
         const escaped = q ? `%${q.replace(/[\\%_]/g, (char) => `\\${char}`)}%` : null;
         const filters = `c.tenant_id=$1 AND ($2='all' OR c.status=$2)
           AND ($3::text IS NULL OR EXISTS(SELECT 1 FROM stockroom.contact_roles rf WHERE rf.tenant_id=c.tenant_id AND rf.contact_id=c.id AND rf.role=$3))
@@ -971,14 +1027,14 @@ export async function createAuthApi(pool, options = {}) {
         const [{ rows: [count] }, { rows }] = await Promise.all([
           client.query(`SELECT count(*)::int AS total FROM stockroom.contacts c WHERE ${filters}`, params),
           client.query(
-            `SELECT c.id,c.name,c.email,c.mobile,c.gstin,c.status,array_agg(cr.role ORDER BY cr.role) AS roles,
+            `SELECT c.id,c.name,c.email,c.mobile,c.gstin,c.status,c.customer_discount_percent::text,array_agg(cr.role ORDER BY cr.role) AS roles,
                     ca.label,ca.address,ca.city,ca.state,ca.postal_code,ca.country_code
                FROM stockroom.contacts c JOIN stockroom.contact_roles cr ON cr.tenant_id=c.tenant_id AND cr.contact_id=c.id
                LEFT JOIN stockroom.contact_addresses ca ON ca.tenant_id=c.tenant_id AND ca.contact_id=c.id AND ca.is_default
               WHERE ${filters} GROUP BY c.id,ca.id ORDER BY c.name,c.id LIMIT $5 OFFSET $6`, [...params, limit, offset]
           ),
         ]);
-        return { contacts: rows.map(contactPayload), total: count.total, limit, offset };
+         return { contacts: rows.map((row) => contactPayload(canReadDiscounts ? row : Object.fromEntries(Object.entries(row).filter(([key]) => key !== "customer_discount_percent")))), total: count.total, limit, offset };
       });
       json(res, 200, contacts);
       return true;
@@ -993,8 +1049,8 @@ export async function createAuthApi(pool, options = {}) {
         const tenantId = contactsMatch[1].toLowerCase();
         await tenantAccess(client, session, tenantId, "contacts.manage");
         const { rows: [row] } = await client.query(
-          `INSERT INTO stockroom.contacts(tenant_id,name,email,mobile,gstin) VALUES ($1,$2,$3,$4,$5)
-           RETURNING id,name,email,mobile,gstin,status`, [tenantId, input.name, input.email, input.mobile, input.gstin]
+          `INSERT INTO stockroom.contacts(tenant_id,name,email,mobile,gstin,customer_discount_percent) VALUES ($1,$2,$3,$4,$5,$6)
+           RETURNING id,name,email,mobile,gstin,status,customer_discount_percent::text`, [tenantId, input.name, input.email, input.mobile, input.gstin, input.customerDiscountPercent ?? null]
         );
         for (const role of input.roles) await client.query("INSERT INTO stockroom.contact_roles(tenant_id,contact_id,role) VALUES ($1,$2,$3)", [tenantId, row.id, role]);
         if (input.address) await client.query(
@@ -1002,7 +1058,7 @@ export async function createAuthApi(pool, options = {}) {
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true)`,
           [tenantId, row.id, input.address.label, input.address.address || null, input.address.city || null, input.address.state || null, input.address.postalCode || null, input.address.countryCode]
         );
-        await auditLocation(client, req, tenantId, session.user_id, "contact.created", "contact", row.id, { name: row.name, roles: input.roles });
+         await auditLocation(client, req, tenantId, session.user_id, "contact.created", "contact", row.id, { name: row.name, roles: input.roles, customerDiscountPercent: input.customerDiscountPercent ?? null });
         return contactPayload({ ...row, roles: input.roles, label: input.address?.label, address: input.address?.address, city: input.address?.city, state: input.address?.state, postal_code: input.address?.postalCode, country_code: input.address?.countryCode });
       });
       json(res, 201, { contact });
@@ -1018,11 +1074,12 @@ export async function createAuthApi(pool, options = {}) {
       const contact = await transaction(async (client) => {
         const tenantId = contactMatch[1].toLowerCase(); const contactId = contactMatch[2].toLowerCase();
         await tenantAccess(client, session, tenantId, "contacts.manage");
-        const { rows: [current] } = await client.query("SELECT id,status FROM stockroom.contacts WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, contactId]);
+        const { rows: [current] } = await client.query("SELECT id,status,customer_discount_percent::text FROM stockroom.contacts WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, contactId]);
         if (!current) throw new HttpError(404, "not_found");
         const { rows: [updated] } = await client.query(
-          `UPDATE stockroom.contacts SET name=$3,email=$4,mobile=$5,gstin=$6,updated_at=now()
-            WHERE tenant_id=$1 AND id=$2 RETURNING id,name,email,mobile,gstin,status`, [tenantId, contactId, input.name, input.email, input.mobile, input.gstin]
+          `UPDATE stockroom.contacts SET name=$3,email=$4,mobile=$5,gstin=$6,customer_discount_percent=$7,updated_at=now()
+            WHERE tenant_id=$1 AND id=$2 RETURNING id,name,email,mobile,gstin,status,customer_discount_percent::text`,
+          [tenantId, contactId, input.name, input.email, input.mobile, input.gstin, input.customerDiscountPercent === undefined ? current.customer_discount_percent : input.customerDiscountPercent]
         );
         await client.query("DELETE FROM stockroom.contact_roles WHERE tenant_id=$1 AND contact_id=$2", [tenantId, contactId]);
         for (const role of input.roles) await client.query("INSERT INTO stockroom.contact_roles(tenant_id,contact_id,role) VALUES ($1,$2,$3)", [tenantId, contactId, role]);
@@ -1032,7 +1089,7 @@ export async function createAuthApi(pool, options = {}) {
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true)`,
           [tenantId, contactId, input.address.label, input.address.address || null, input.address.city || null, input.address.state || null, input.address.postalCode || null, input.address.countryCode]
         );
-        await auditLocation(client, req, tenantId, session.user_id, "contact.updated", "contact", contactId, { name: updated.name, roles: input.roles });
+        await auditLocation(client, req, tenantId, session.user_id, "contact.updated", "contact", contactId, { name: updated.name, roles: input.roles, customerDiscountPercent: updated.customer_discount_percent });
         return contactPayload({ ...updated, roles: input.roles, label: input.address?.label, address: input.address?.address, city: input.address?.city, state: input.address?.state, postal_code: input.address?.postalCode, country_code: input.address?.countryCode });
       });
       json(res, 200, { contact });
@@ -1054,8 +1111,8 @@ export async function createAuthApi(pool, options = {}) {
         if (!current) throw new HttpError(404, "not_found");
         const { rows: [row] } = await client.query(
           body.status === current.status
-            ? "SELECT id,name,email,mobile,gstin,status FROM stockroom.contacts WHERE tenant_id=$1 AND id=$2"
-            : "UPDATE stockroom.contacts SET status=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,name,email,mobile,gstin,status",
+            ? "SELECT id,name,email,mobile,gstin,status,customer_discount_percent::text FROM stockroom.contacts WHERE tenant_id=$1 AND id=$2"
+            : "UPDATE stockroom.contacts SET status=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,name,email,mobile,gstin,status,customer_discount_percent::text",
           body.status === current.status ? [tenantId, contactId] : [tenantId, contactId, body.status]
         );
         const { rows: roles } = await client.query("SELECT role FROM stockroom.contact_roles WHERE tenant_id=$1 AND contact_id=$2 ORDER BY role", [tenantId, contactId]);
@@ -1492,9 +1549,15 @@ export async function createAuthApi(pool, options = {}) {
             await purchaseWarehouseAccess(client, tenantId, actor, prior.warehouse_id);
             return { order: await salesOrderPayload(client, tenantId, prior.id, true), replay: true };
           }
-          const { rows: [customer] } = await client.query(`SELECT c.id FROM stockroom.contacts c JOIN stockroom.contact_roles cr ON cr.tenant_id=c.tenant_id AND cr.contact_id=c.id
+          const { rows: [customer] } = await client.query(`SELECT c.id,c.customer_discount_percent::text,
+              COALESCE(s.default_discount_percent,0)::text AS default_discount_percent
+             FROM stockroom.contacts c JOIN stockroom.contact_roles cr ON cr.tenant_id=c.tenant_id AND cr.contact_id=c.id
+             LEFT JOIN stockroom.sales_discount_settings s ON s.tenant_id=c.tenant_id
             WHERE c.tenant_id=$1 AND c.id=$2 AND c.status='active' AND cr.role='customer' FOR UPDATE OF c`, [tenantId, input.customerId]);
           if (!customer) throw new HttpError(404, "not_found");
+          const discountPercent = customer.customer_discount_percent ?? customer.default_discount_percent ?? "0";
+          const discountSource = customer.customer_discount_percent !== null && customer.customer_discount_percent !== undefined
+            ? "customer" : scaledDecimal(discountPercent, 2) > 0n ? "workspace" : "none";
           const { rows: products } = await client.query(`SELECT p.id,u.allows_fraction FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
             WHERE p.tenant_id=$1 AND p.status='active' AND p.id=ANY($2::uuid[]) ORDER BY p.id FOR UPDATE OF p`, [tenantId, input.lines.map((line) => line.productId)]);
           if (products.length !== input.lines.length) throw new HttpError(404, "not_found");
@@ -1504,11 +1567,11 @@ export async function createAuthApi(pool, options = {}) {
             VALUES ($1,'sales_order','default',2,'SO-') ON CONFLICT (tenant_id,document_type,series)
             DO UPDATE SET next_value=stockroom.document_number_sequences.next_value+1,updated_at=now() RETURNING prefix,next_value-1 AS allocated`, [tenantId]);
           const orderNumber = `${sequence.prefix}${String(sequence.allocated).padStart(6, "0")}`;
-          const { rows: [order] } = await client.query(`INSERT INTO stockroom.sales_orders(tenant_id,order_number,customer_id,warehouse_id,status,ordered_on,created_by,idempotency_key)
-            VALUES ($1,$2,$3,$4,'draft',$5,$6,$7) RETURNING id`, [tenantId, orderNumber, input.customerId, input.warehouseId, input.orderedOn, session.user_id, input.idempotencyKey]);
-          for (const [index, line] of input.lines.entries()) await client.query(`INSERT INTO stockroom.sales_order_lines(tenant_id,sales_order_id,line_number,product_id,ordered_quantity,unit_price)
-            VALUES ($1,$2,$3,$4,$5,$6)`, [tenantId, order.id, index + 1, line.productId, line.quantity, line.unitPrice]);
-          await auditLocation(client, req, tenantId, session.user_id, "sales.created", "sales_order", order.id, { orderNumber, customerId: input.customerId, lines: input.lines.length });
+          const { rows: [order] } = await client.query(`INSERT INTO stockroom.sales_orders(tenant_id,order_number,customer_id,warehouse_id,status,ordered_on,created_by,idempotency_key,discount_percent,discount_source)
+            VALUES ($1,$2,$3,$4,'draft',$5,$6,$7,$8,$9) RETURNING id`, [tenantId, orderNumber, input.customerId, input.warehouseId, input.orderedOn, session.user_id, input.idempotencyKey, discountPercent, discountSource]);
+          for (const [index, line] of input.lines.entries()) await client.query(`INSERT INTO stockroom.sales_order_lines(tenant_id,sales_order_id,line_number,product_id,ordered_quantity,unit_price,discount_amount)
+            VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $6::numeric IS NULL THEN NULL ELSE round(round($5::numeric*$6::numeric,4)*$7::numeric/100,4) END)`, [tenantId, order.id, index + 1, line.productId, line.quantity, line.unitPrice, discountPercent]);
+          await auditLocation(client, req, tenantId, session.user_id, "sales.created", "sales_order", order.id, { orderNumber, customerId: input.customerId, lines: input.lines.length, discountPercent, discountSource });
           return { order: await salesOrderPayload(client, tenantId, order.id, true), replay: false };
         });
       } catch (error) {
@@ -1524,28 +1587,42 @@ export async function createAuthApi(pool, options = {}) {
       if (!session) throw new HttpError(401, "unauthenticated");
       await requireCsrf(req, session);
       const input = salesOrderInput(await readJson(req, false, 128 * 1024));
-      const order = await transaction(async (client) => {
+      let order;
+      try { order = await transaction(async (client) => {
         const tenantId = salesOrderMatch[1].toLowerCase(); const orderId = salesOrderMatch[2].toLowerCase(); const actor = await tenantAccess(client, session, tenantId, "sales.create");
-        const { rows: [current] } = await client.query("SELECT id,status,warehouse_id FROM stockroom.sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, orderId]);
+        const { rows: [current] } = await client.query("SELECT id,status,warehouse_id,customer_id,discount_percent::text,discount_source FROM stockroom.sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, orderId]);
         if (!current) throw new HttpError(404, "not_found");
         await purchaseWarehouseAccess(client, tenantId, actor, current.warehouse_id);
         if (current.status !== "draft") throw new HttpError(409, "sales_order_not_editable");
         await purchaseWarehouseAccess(client, tenantId, actor, input.warehouseId, true, true);
-        const { rows: [customer] } = await client.query(`SELECT c.id FROM stockroom.contacts c JOIN stockroom.contact_roles cr ON cr.tenant_id=c.tenant_id AND cr.contact_id=c.id
+        const { rows: [customer] } = await client.query(`SELECT c.id,c.customer_discount_percent::text,
+            COALESCE(s.default_discount_percent,0)::text AS default_discount_percent
+           FROM stockroom.contacts c JOIN stockroom.contact_roles cr ON cr.tenant_id=c.tenant_id AND cr.contact_id=c.id
+           LEFT JOIN stockroom.sales_discount_settings s ON s.tenant_id=c.tenant_id
           WHERE c.tenant_id=$1 AND c.id=$2 AND c.status='active' AND cr.role='customer' FOR UPDATE OF c`, [tenantId, input.customerId]);
         if (!customer) throw new HttpError(404, "not_found");
+        const discountPercent = current.customer_id === input.customerId
+          ? current.discount_percent
+          : customer.customer_discount_percent ?? customer.default_discount_percent ?? "0";
+        const discountSource = current.customer_id === input.customerId
+          ? current.discount_source
+          : customer.customer_discount_percent !== null && customer.customer_discount_percent !== undefined
+            ? "customer" : scaledDecimal(discountPercent, 2) > 0n ? "workspace" : "none";
         const { rows: products } = await client.query(`SELECT p.id,u.allows_fraction FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
           WHERE p.tenant_id=$1 AND p.status='active' AND p.id=ANY($2::uuid[]) ORDER BY p.id FOR UPDATE OF p`, [tenantId, input.lines.map((line) => line.productId)]);
         if (products.length !== input.lines.length) throw new HttpError(404, "not_found");
         const productMap = new Map(products.map((row) => [row.id, row]));
         for (const line of input.lines) if (!productMap.get(line.productId).allows_fraction && scaledDecimal(line.quantity, 3) % 1000n !== 0n) throw new HttpError(400, "validation_failed", { lines: "Whole-unit products require whole quantities." });
-        await client.query("UPDATE stockroom.sales_orders SET customer_id=$3,warehouse_id=$4,ordered_on=$5,updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, orderId, input.customerId, input.warehouseId, input.orderedOn]);
+        await client.query("UPDATE stockroom.sales_orders SET customer_id=$3,warehouse_id=$4,ordered_on=$5,discount_percent=$6,discount_source=$7,updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, orderId, input.customerId, input.warehouseId, input.orderedOn, discountPercent, discountSource]);
         await client.query("DELETE FROM stockroom.sales_order_lines WHERE tenant_id=$1 AND sales_order_id=$2", [tenantId, orderId]);
-        for (const [index, line] of input.lines.entries()) await client.query(`INSERT INTO stockroom.sales_order_lines(tenant_id,sales_order_id,line_number,product_id,ordered_quantity,unit_price)
-          VALUES ($1,$2,$3,$4,$5,$6)`, [tenantId, orderId, index + 1, line.productId, line.quantity, line.unitPrice]);
-        await auditLocation(client, req, tenantId, session.user_id, "sales.updated", "sales_order", orderId, { lines: input.lines.length });
+        for (const [index, line] of input.lines.entries()) await client.query(`INSERT INTO stockroom.sales_order_lines(tenant_id,sales_order_id,line_number,product_id,ordered_quantity,unit_price,discount_amount)
+          VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $6::numeric IS NULL THEN NULL ELSE round(round($5::numeric*$6::numeric,4)*$7::numeric/100,4) END)`, [tenantId, orderId, index + 1, line.productId, line.quantity, line.unitPrice, discountPercent]);
+        await auditLocation(client, req, tenantId, session.user_id, "sales.updated", "sales_order", orderId, { lines: input.lines.length, discountPercent, discountSource });
         return salesOrderPayload(client, tenantId, orderId, true);
-      });
+      }); } catch (error) {
+        if (error.code === "22003") throw new HttpError(400, "validation_failed", { lines: "Quantity or price exceeds the supported limit." });
+        throw error;
+      }
       json(res, 200, { order }); return true;
     }
 

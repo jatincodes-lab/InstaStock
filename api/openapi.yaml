@@ -490,6 +490,39 @@ paths:
         '403': { $ref: '#/components/responses/CsrfError' }
         '404': { description: Tenant, customer, warehouse, product, or permission not found. }
         '409': { description: Idempotency key was used with different order details. }
+  /api/v1/tenants/{tenantId}/settings/sales-discounts:
+    get:
+      summary: Read the tenant-wide default customer discount
+      description: Requires sales.read. Returns the default used when a customer has no individual override.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: '#/components/parameters/TenantId' }]
+      responses:
+        '200': { description: Workspace discount percentage is redacted to zero unless the caller can read or manage sales prices. }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Tenant or sales.read permission not found. }
+    put:
+      summary: Set the tenant-wide default customer discount
+      description: Requires settings.manage and same-origin CSRF. Percentage must be from 0 to 100 with at most 2 decimals.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [defaultDiscountPercent]
+              properties:
+                defaultDiscountPercent: { type: string, pattern: '^(?:100(?:\.0{1,2})?|(?:\d|[1-9]\d)(?:\.\d{1,2})?)$' }
+      responses:
+        '200': { description: Updated and audited workspace discount. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Tenant or settings.manage permission not found. }
   /api/v1/tenants/{tenantId}/sales/{salesOrderId}:
     get:
       summary: Read a sales order, dispatch history, and remaining quantities
@@ -1049,6 +1082,7 @@ components:
         email: { type: [string, 'null'], format: email, maxLength: 254 }
         mobile: { type: [string, 'null'], maxLength: 25 }
         gstin: { type: [string, 'null'], minLength: 15, maxLength: 15 }
+        customerDiscountPercent: { type: [string, 'null'], pattern: '^(?:100(?:\.0{1,2})?|(?:\d|[1-9]\d)(?:\.\d{1,2})?)$', description: Null inherits the workspace default; zero explicitly disables discount. }
         address: { $ref: '#/components/schemas/ContactAddressInput' }
     ContactUpdateInput:
       type: object
@@ -1060,6 +1094,7 @@ components:
         email: { type: [string, 'null'], format: email, maxLength: 254 }
         mobile: { type: [string, 'null'], maxLength: 25 }
         gstin: { type: [string, 'null'], minLength: 15, maxLength: 15 }
+        customerDiscountPercent: { type: [string, 'null'], pattern: '^(?:100(?:\.0{1,2})?|(?:\d|[1-9]\d)(?:\.\d{1,2})?)$', description: Null inherits the workspace default; zero explicitly disables discount. }
         address: { oneOf: [{ $ref: '#/components/schemas/ContactAddressInput' }, { type: 'null' }] }
     ContactStatus:
       type: object
@@ -1077,6 +1112,7 @@ components:
         email: { type: string, format: email }
         mobile: { type: string }
         gstin: { type: string }
+        customerDiscountPercent: { type: [string, 'null'], pattern: '^(?:100(?:\.0{1,2})?|(?:\d|[1-9]\d)(?:\.\d{1,2})?)$' }
         active: { type: boolean }
         address: { $ref: '#/components/schemas/ContactAddress' }
     ContactAddress:
