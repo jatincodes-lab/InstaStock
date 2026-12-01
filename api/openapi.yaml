@@ -239,6 +239,29 @@ paths:
         '403': { $ref: '#/components/responses/CsrfError' }
         '404': { description: Tenant or catalog permission not found. }
         '409': { description: SKU already belongs to a different product. }
+  /api/v1/tenants/{tenantId}/products/{productId}/tax:
+    put:
+      summary: Update an existing product’s tax details
+      description: Requires catalog.manage and same-origin CSRF. Updates future invoice calculations only; issued invoice snapshots are unchanged.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: productId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductTaxSettingsInput' }
+      responses:
+        '200': { description: Updated product tax details. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Active product or catalog.manage permission not found. }
   /api/v1/tenants/{tenantId}/contacts:
     get:
       summary: List contacts for the authorized tenant
@@ -1446,6 +1469,15 @@ components:
               expiresAt: { type: string, format: date }
         lockedProductIds: { type: array, items: { type: string, format: uuid } }
         canReadCosts: { type: boolean }
+    ProductTaxSettingsInput:
+      type: object
+      additionalProperties: false
+      required: [taxTreatment, hsnCode]
+      properties:
+        taxTreatment: { type: string, enum: [taxable, exempt, nil-rated, non-gst] }
+        hsnCode: { type: string, pattern: '^\d{2,8}$' }
+        gstRate: { type: number, minimum: 0, maximum: 100, multipleOf: 0.01 }
+        cess: { type: number, minimum: 0, maximum: 100, multipleOf: 0.01 }
     Product:
       type: object
       required: [id, sku, name, unit, trackBatches, stockByLocation]

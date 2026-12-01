@@ -329,6 +329,19 @@ function financialYear(date) {
   return `${String(start).slice(-2)}-${String(start + 1).slice(-2)}`;
 }
 
+function productTaxSettingsInput(body) {
+  requireKeys(body, ["taxTreatment", "hsnCode"], ["gstRate", "cess"]);
+  const treatments = new Set(["taxable", "exempt", "nil-rated", "non-gst"]); const fields = {};
+  if (!treatments.has(body.taxTreatment)) fields.taxTreatment = "Choose a supported tax treatment.";
+  const validRate = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
+  if (body.taxTreatment === "taxable" && !validRate(body.gstRate)) fields.gstRate = "Enter a GST rate from 0 to 100 with up to 2 decimal places.";
+  else if (body.gstRate !== undefined && body.taxTreatment !== "taxable") fields.gstRate = "GST rate is only allowed for taxable products.";
+  if (body.cess !== undefined && (body.taxTreatment !== "taxable" || !validRate(body.cess))) fields.cess = "Cess is only allowed for taxable products and must be from 0 to 100 with up to 2 decimal places.";
+  if (typeof body.hsnCode !== "string" || !/^\d{2,8}$/.test(body.hsnCode)) fields.hsnCode = "Enter an HSN code with 2 to 8 digits.";
+  if (Object.keys(fields).length) throw new HttpError(400, "validation_failed", fields);
+  return { treatment: body.taxTreatment, hsnCode: body.hsnCode || null, gstRate: body.gstRate ?? null, cess: body.cess ?? null };
+}
+
 function productResponse(row) {
   return {
     id: row.id, sku: row.sku, name: row.name, unit: row.unit,
@@ -2183,6 +2196,26 @@ export async function createAuthApi(pool, options = {}) {
       json(res,200,{invoice}); return true;
     }
 
+    const productTaxMatch = new RegExp(`^${API}/tenants/(${UUID})/products/(${UUID})/tax$`, "i").exec(path);
+    if (method === "PUT" && productTaxMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const input = productTaxSettingsInput(await readJson(req)); const tenantId = productTaxMatch[1].toLowerCase(); const productId = productTaxMatch[2].toLowerCase();
+      const product = await transaction(async (client) => {
+        await tenantAccess(client, session, tenantId, "catalog.manage");
+        const { rows: [row] } = await client.query(`UPDATE stockroom.products SET tax_treatment=$3,hsn_code=$4,gst_rate=$5,cess_rate=$6
+          WHERE tenant_id=$1 AND id=$2 AND status='active'
+          RETURNING id,sku,name,unit_id,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches`,
+          [tenantId, productId, input.treatment, input.hsnCode, input.gstRate, input.cess]);
+        if (!row) throw new HttpError(404, "not_found");
+        const { rows: [unit] } = await client.query("SELECT name FROM stockroom.units WHERE id=$1", [row.unit_id]);
+        await auditLocation(client, req, tenantId, session.user_id, "product.tax_settings_updated", "product", productId, { taxTreatment: input.treatment, hsnCode: input.hsnCode, gstRate: input.gstRate, cess: input.cess });
+        return productResponse({ ...row, unit: unit.name });
+      });
+      json(res, 200, { product }); return true;
+    }
+
     const productsMatch = new RegExp(`^${API}/tenants/(${UUID})/products$`, "i").exec(path);
     if ((method === "GET" || method === "POST") && productsMatch) {
       const session = await currentSession(req, false);
@@ -2238,7 +2271,7 @@ export async function createAuthApi(pool, options = {}) {
       if (treatment === "taxable" && !validRate(gstRate)) fields.gstRate = "Enter a GST rate from 0 to 100 with up to 2 decimal places.";
       else if (gstRate !== undefined && (treatment !== "taxable" || !validRate(gstRate))) fields.gstRate = "GST rate is only allowed for taxable products.";
       if (cess !== undefined && (treatment !== "taxable" || !validRate(cess))) fields.cess = "Cess is only allowed for taxable products and must be from 0 to 100 with up to 2 decimal places.";
-      if (body.hsnCode !== undefined && (treatment !== "taxable" || typeof body.hsnCode !== "string" || !/^\d{2,8}$/.test(body.hsnCode))) fields.hsnCode = "HSN must contain 2 to 8 digits for taxable products.";
+      if (body.hsnCode !== undefined && (typeof body.hsnCode !== "string" || !/^\d{2,8}$/.test(body.hsnCode))) fields.hsnCode = "HSN must contain 2 to 8 digits.";
       if (Object.keys(fields).length) throw new HttpError(400, "validation_failed", fields);
       let created;
       try {

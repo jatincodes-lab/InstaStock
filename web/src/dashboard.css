@@ -46,3 +46,4 @@ table{font-family:'Inter Variable',Inter,Arial,sans-serif;font-size:13px;font-va
 .sales-discount-settings form{display:flex;align-items:flex-end;gap:12px;max-width:360px}
 .sales-discount-settings .product-field{flex:1}
 .sales-discount-settings .field-hint{margin:0}
+.product-tax-edit{height:26px;margin-top:5px;padding:0 7px;font-size:9px}.product-tax-edit-body{display:grid;gap:13px}.product-tax-edit-body .product-field{display:grid;gap:6px}.product-tax-edit-body .product-field select{height:40px;padding:0 10px;border:1px solid #dfe5dc;border-radius:8px;background:#fff;color:#354139;font:inherit;font-size:12px}.product-tax-edit-body .product-tax-hint{margin:0;color:#748071;font-size:10px;line-height:1.5}

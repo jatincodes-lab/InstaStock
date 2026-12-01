@@ -78,6 +78,7 @@ export function createAuthClient(options?: {
     gstRate?: number;
     cess?: number;
   }): Promise<Product>;
+  updateProductTax(tenantId: string, productId: string, input: { taxTreatment: "taxable" | "exempt" | "nil-rated" | "non-gst"; hsnCode?: string; gstRate?: number; cess?: number }): Promise<Product>;
   openingStock(tenantId: string, warehouseId: string): Promise<OpeningStockSnapshot>;
   postOpeningStock(tenantId: string, warehouseId: string, input: OpeningStockRequest): Promise<OpeningStockSnapshot & { documentId: string; documentNumber: string }>;
   stockOnHand(tenantId: string, warehouseId: string): Promise<StockOnHandSnapshot>;

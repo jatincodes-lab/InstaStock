@@ -415,6 +415,12 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       return result.product;
     },
 
+    async updateProductTax(tenantId, productId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/products/${encodeURIComponent(productId)}/tax`, { root: "/api/v1", method: "PUT", body: input, csrfToken: await csrfToken() });
+      if (!UUID.test(result?.product?.id) || result.product.id !== productId || result.product.taxTreatment !== input.taxTreatment) throw new AuthError(0, "invalid_response");
+      return result.product;
+    },
+
     async openingStock(tenantId, warehouseId) {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/warehouses/${encodeURIComponent(warehouseId)}/opening-stock`, { root: "/api/v1" });
       if (!Array.isArray(result?.stocks) || !result.stocks.every((stock) => isStock(stock) && stock.warehouseId === warehouseId && (result.canReadCosts || stock.unitCost === undefined)) ||
