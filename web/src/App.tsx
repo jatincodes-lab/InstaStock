@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, KeyRound, LogOut, Package } from "lucide-react";
+import { Component, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, CircleAlert, Home, KeyRound, LogOut, Package, ShieldAlert } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
@@ -8,15 +8,55 @@ import Dashboard from "./Dashboard";
 import type { Workspace } from "./Workspace";
 import StockDesk from "./StockDesk";
 
-type Screen = "signin" | "signup" | "forgot" | "reset" | "signedin";
+type Screen = "signin" | "signup" | "forgot" | "reset" | "signedin" | "notfound" | "restricted";
 type SignupValues = { companyName: string; branchName: string; warehouseName: string };
 const auth = createAuthClient();
 
 function routeScreen(): Screen {
-  if (window.location.pathname === "/reset-password") return "reset";
-  if (window.location.pathname === "/forgot-password") return "forgot";
-  if (window.location.pathname === "/signup") return "signup";
-  return "signin";
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  if (path === "/reset-password") return "reset";
+  if (path === "/forgot-password") return "forgot";
+  if (path === "/signup") return "signup";
+  if (path === "/access-denied") return "restricted";
+  if (path === "/") return "signin";
+  return "notfound";
+}
+
+type RecoveryKind = "notfound" | "restricted" | "unexpected";
+
+function RecoveryScreen({ kind, onHome }: { kind: RecoveryKind; onHome: () => void }) {
+  const copy = {
+    notfound: { code: "404 · PAGE NOT FOUND", title: "We couldn’t find that page.", text: "The address may be outdated or entered incorrectly.", action: "Go to Stockroom" },
+    restricted: { code: "ACCESS RESTRICTED", title: "You don’t have access to this page.", text: "Ask your workspace administrator for access, or return to your workspace.", action: "Return to workspace" },
+    unexpected: { code: "UNEXPECTED ERROR", title: "Something went wrong.", text: "The page hit a problem. Reload Stockroom to try again.", action: "Reload Stockroom" },
+  }[kind];
+  return <main className="recovery-page" aria-labelledby="recovery-title">
+    <div className="recovery-brand"><span><Package size={19} /></span>stockroom<span className="recovery-brand-dot">.</span></div>
+    <section className="recovery-card">
+      <div className={`recovery-symbol recovery-symbol-${kind}`} aria-hidden="true">{kind === "restricted" ? <ShieldAlert size={25} /> : <CircleAlert size={25} />}</div>
+      <p className="recovery-code">{copy.code}</p>
+      <h1 id="recovery-title">{copy.title}</h1>
+      <p className="recovery-message">{copy.text}</p>
+      <div className="recovery-actions">
+        <Button onClick={onHome}><Home size={16} />{copy.action}</Button>
+        {kind === "notfound" && <Button variant="ghost" onClick={() => window.history.back()}><ArrowLeft size={15} />Go back</Button>}
+        {kind === "unexpected" && <Button variant="ghost" onClick={() => window.location.reload()}>Reload page</Button>}
+      </div>
+    </section>
+    <p className="recovery-footer">Stockroom <span>·</span> Keep every location in view.</p>
+  </main>;
+}
+
+type ErrorBoundaryState = { failed: boolean };
+export class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { failed: false };
+  static getDerivedStateFromError(): ErrorBoundaryState { return { failed: true }; }
+  componentDidCatch(error: Error) { console.error("Unhandled Stockroom UI error", error); }
+  render() {
+    return this.state.failed
+      ? <RecoveryScreen kind="unexpected" onHome={() => window.location.assign("/")} />
+      : this.props.children;
+  }
 }
 
 function errorMessage(error: unknown, action: "signin" | "session" | "logout" | "reset" | "confirm") {
@@ -50,6 +90,36 @@ function WelcomePanel() {
   </section>;
 }
 
+function SessionCheckingScreen({ step }: { step: "session" | "workspace" }) {
+  const loadingWorkspace = step === "workspace";
+  return <main className="session-loader-page" aria-label="Stockroom session status">
+    <section className="session-loader-card" aria-busy="true">
+      <div className="session-loader-brand"><span className="session-loader-mark"><Package size={19} strokeWidth={1.8} /></span><span>stockroom<span>.</span></span></div>
+      <div className="session-animation" aria-hidden="true">
+        <div className="session-animation-glow" />
+        <div className="session-shelf">
+          <div className="session-shelf-row">
+            <span className="session-box session-box-one"><Package size={24} strokeWidth={1.6} /></span>
+            <span className="session-box session-box-two"><Package size={24} strokeWidth={1.6} /></span>
+            <span className="session-box session-box-three"><Package size={24} strokeWidth={1.6} /></span>
+          </div>
+          <div className="session-shelf-beam" />
+          <div className="session-shelf-row session-shelf-row-lower"><span /><span /><span /></div>
+          <div className="session-shelf-beam session-shelf-beam-lower" />
+        </div>
+        <div className="session-scan-line" />
+        <span className="session-scan-label">STOCKROOM · LIVE INVENTORY</span>
+      </div>
+      <div className="session-loader-copy" role="status" aria-live="polite">
+        <span className="session-loader-indicator" aria-hidden="true" />
+        <h1>{loadingWorkspace ? "Preparing your workspace" : "Checking your session"}</h1>
+        <p>{loadingWorkspace ? "Loading your branches, warehouses, and stock." : "Making sure everything is ready for you."}</p>
+      </div>
+      <div className="session-loader-progress" aria-hidden="true"><span /></div>
+    </section>
+  </main>;
+}
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>(routeScreen);
   const [session, setSession] = useState<Session | null>(null);
@@ -66,28 +136,34 @@ export default function App() {
   const [rememberMe, setRememberMe] = useState(false);
   const [pending, setPending] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [checkingStep, setCheckingStep] = useState<"session" | "workspace">("session");
   const [resetToken, setResetToken] = useState(() => window.location.hash.slice(1));
   const emailInputRef = useRef<HTMLInputElement>(null);
   const passwordInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
+    const startedAt = performance.now();
     auth.session().then(async (current) => {
       if (active && current) {
         setSession(current);
         setSelectedTenant(current.memberships[0]?.tenantId || "");
         if (current.memberships.length === 1) {
+          setCheckingStep("workspace");
           try {
             const savedWorkspace = await auth.workspace(current.memberships[0].tenantId);
             if (active) setWorkspace(savedWorkspace);
           } catch (error) {
-            if (active) { setScreen("signedin"); setMessage(errorMessage(error, "session")); }
+            if (active) handleWorkspaceError(error);
           }
         } else setScreen("signedin");
       }
     }).catch((error: unknown) => {
       if (active) setMessage(errorMessage(error, "session"));
-    }).finally(() => { if (active) setCheckingSession(false); });
+    }).finally(() => {
+      const delay = Math.max(0, 420 - (performance.now() - startedAt));
+      window.setTimeout(() => { if (active) setCheckingSession(false); }, delay);
+    });
     const onPopState = () => {
       setScreen(routeScreen());
       setResetToken(window.location.hash.slice(1));
@@ -97,7 +173,7 @@ export default function App() {
     return () => { active = false; window.removeEventListener("popstate", onPopState); };
   }, []);
 
-  function navigate(next: Screen) {
+  function navigate(next: "signin" | "signup" | "forgot" | "reset") {
     const path = next === "forgot" ? "/forgot-password" : next === "reset" ? "/reset-password" : next === "signup" ? "/signup" : "/";
     window.history.pushState(null, "", path);
     setScreen(next);
@@ -105,6 +181,22 @@ export default function App() {
     setConfirmPassword("");
     setMessage("");
     setLoginErrors({});
+  }
+
+  function returnHome() {
+    window.history.replaceState(null, "", "/");
+    setScreen(session ? "signedin" : "signin");
+    setMessage("");
+  }
+
+  function handleWorkspaceError(error: unknown) {
+    if (error instanceof AuthError && error.code === "forbidden") {
+      setScreen("restricted");
+      setMessage("");
+      return;
+    }
+    setScreen("signedin");
+    setMessage(errorMessage(error, "session"));
   }
 
   function updateSignup<K extends keyof SignupValues>(key: K, value: SignupValues[K]) {
@@ -130,7 +222,7 @@ export default function App() {
       window.history.replaceState(null, "", "/");
       if (current.memberships.length === 1) {
         try { setWorkspace(await auth.workspace(current.memberships[0].tenantId)); }
-        catch (error) { setScreen("signedin"); setMessage(errorMessage(error, "session")); }
+        catch (error) { handleWorkspaceError(error); }
       } else setScreen("signedin");
     } catch (error) {
       setMessage(errorMessage(error, "signin"));
@@ -152,7 +244,7 @@ export default function App() {
       window.history.replaceState(null, "", "/");
       if (current.memberships.length === 1) {
         try { setWorkspace(await auth.workspace(current.memberships[0].tenantId)); }
-        catch (error) { setScreen("signedin"); setMessage(errorMessage(error, "session")); }
+        catch (error) { handleWorkspaceError(error); }
       } else setScreen("signedin");
     } catch (error) {
       setMessage(errorMessage(error, "signin"));
@@ -209,12 +301,15 @@ export default function App() {
     setPending(true);
     setMessage("");
     try { setWorkspace(await auth.workspace(membership.tenantId)); }
-    catch (error) { setMessage(errorMessage(error, "session")); }
+    catch (error) { handleWorkspaceError(error); }
     finally { setPending(false); }
   }
 
   const activeMembership = session?.memberships.find((membership) => membership.tenantId === selectedTenant);
 
+  if (checkingSession) return <SessionCheckingScreen step={checkingStep} />;
+  if (screen === "notfound") return <RecoveryScreen kind="notfound" onHome={returnHome} />;
+  if (screen === "restricted") return <RecoveryScreen kind="restricted" onHome={returnHome} />;
   if (workspace && session) return <Dashboard workspace={workspace} onSignOut={signOut} />;
 
   return <main className="page-frame">
@@ -223,7 +318,7 @@ export default function App() {
         <WelcomePanel />
         <section className="form-panel" aria-labelledby="account-title">
           <div className="form-content">
-            {checkingSession ? <div className="auth-working" role="status">Checking your session…</div> : screen === "signedin" && session ? <>
+            {screen === "signedin" && session ? <>
               <div className="form-intro">
                 <div className="form-icon"><Package size={20} strokeWidth={1.8} /></div>
                 <p className="form-kicker">SIGNED IN AS {session.user.email.toUpperCase()}</p>
