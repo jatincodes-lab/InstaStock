@@ -558,6 +558,27 @@ paths:
         '403': { $ref: '#/components/responses/CsrfError' }
         '404': { description: Order, warehouse scope, or permission not found. }
         '409': { description: Dispatch already invoiced, profile, HSN or product tax setup missing, or request key reused. }
+  /api/v1/tenants/{tenantId}/sales/{salesOrderId}/prices:
+    put:
+      summary: Set missing unit prices on already-dispatched sales order lines
+      description: Requires invoices.issue and same-origin CSRF. Only previously unset prices for dispatched lines can be saved; existing prices cannot be changed.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/SalesOrderId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SalesLinePriceInput' }
+      responses:
+        '200': { description: Missing prices saved and audited. Repeating the same values is safe. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Order line, warehouse scope, or permission not found. }
+        '409': { description: Line is not dispatched or a saved price differs from the submitted price. }
   /api/v1/tenants/{tenantId}/invoices/{invoiceId}:
     get:
       summary: Read an issued invoice and its payment history
@@ -1123,6 +1144,22 @@ components:
         method: { type: string, enum: [cash, bank_transfer, upi, card, cheque, other] }
         paidOn: { type: string, format: date }
         reference: { type: [string, 'null'], maxLength: 120 }
+    SalesLinePriceInput:
+      type: object
+      additionalProperties: false
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [salesOrderLineId, unitPrice]
+            properties:
+              salesOrderLineId: { type: string, format: uuid }
+              unitPrice: { type: string, pattern: '^\d{1,10}(\.\d{1,4})?$' }
     PurchaseOrderLineInput:
       type: object
       additionalProperties: false

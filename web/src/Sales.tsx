@@ -17,7 +17,9 @@ export type SalesLine = { id: string; productId: string; sku: string; name: stri
 export type SalesOrder = { id: string; orderNumber: string; status: SalesStatus; customer: { id: string; name: string }; warehouse: { id: string; name: string }; orderedOn: string; createdAt: string; canReadPrices: boolean; discountPercent?: string; discountSource?: "customer" | "workspace" | "none"; lines: SalesLine[]; dispatches: { id: string; documentNumber: string; businessDate: string; postedAt: string; lineCount: number; totalQuantity: string }[] };
 export type SalesSummary = Omit<SalesOrder, "lines" | "dispatches" | "canReadPrices" | "createdAt"> & { lineCount: number };
 type InvoiceSummary = { id: string; number: string; type: "tax_invoice" | "bill_of_supply" | "invoice"; status: "issued" | "voided"; total: string; balanceDue: string; dueOn?: string; paymentStatus: string };
-export type DispatchInvoiceRow = { id: string; number: string; date: string; lineCount: number; quantity: string; invoice?: InvoiceSummary };
+export type InvoicePriceLine = { salesOrderLineId: string; sku: string; name: string; unit: string; quantity: string };
+export type DispatchInvoiceRow = { id: string; number: string; date: string; lineCount: number; quantity: string; missingPriceLines: InvoicePriceLine[]; invoice?: InvoiceSummary };
+export type SalesLinePriceInput = { lines: { salesOrderLineId: string; unitPrice: string }[] };
 type InvoicePayment = { id: string; amount: string; method: string; paidOn: string; reference?: string; status: "posted" | "reversed"; createdAt: string; reversalReason?: string; reversedAt?: string };
 export type SalesInvoice = {
   id: string; invoiceNumber: string; financialYear: string; invoiceType: "tax_invoice" | "bill_of_supply" | "invoice"; status: "issued" | "voided"; paymentStatus: string; issuedOn: string; dueOn?: string;
@@ -53,6 +55,9 @@ function errorMessage(error: unknown) {
 function invoiceErrorMessage(error: unknown) {
   const code = error instanceof AuthError ? error.code : "";
   if (code === "invoice_profile_incomplete") return "Complete the invoice profile in Settings before issuing an invoice.";
+  if (code === "invoice_price_required") return "Set the missing sale price for the dispatched item, then issue the invoice again.";
+  if (code === "invoice_price_line_not_dispatched") return "A price can only be set for an item that has been dispatched.";
+  if (code === "sales_price_already_set") return "This sale price is already saved and cannot be changed after dispatch.";
   if (code === "invoice_tax_setup_required") return "Set the product tax treatment and GST rate before issuing this invoice.";
   if (code === "invoice_hsn_required") return "Add an HSN code to each product before issuing an invoice for a GST-registered business.";
   if (code === "invoice_customer_state_required") return "Add the customer's state and state code in Contacts before issuing this invoice.";
@@ -62,12 +67,13 @@ function invoiceErrorMessage(error: unknown) {
   return errorMessage(error).replace("sales action", "invoice action");
 }
 
-export default function Sales({ orders, total, filters, loading, loadError, products, warehouses, defaultDiscountPercent = "0", canReadPrices, canCreate, canConfirm, canDispatch, onFilter, onReload, onLoadOrder, onLoadInvoices, onIssueInvoice, onLoadInvoice, onRecordPayment, onReversePayment, onSearchCustomers, onSaveOrder, onSetStatus, onDispatch }: {
+export default function Sales({ orders, total, filters, loading, loadError, products, warehouses, defaultDiscountPercent = "0", canReadPrices, canCreate, canConfirm, canDispatch, onFilter, onReload, onLoadOrder, onLoadInvoices, onSetLinePrices, onIssueInvoice, onLoadInvoice, onRecordPayment, onReversePayment, onSearchCustomers, onSaveOrder, onSetStatus, onDispatch }: {
   orders: SalesSummary[]; total: number; filters: SalesFilters; loading: boolean; loadError: string; products: Product[]; warehouses: WarehouseOption[];
   defaultDiscountPercent?: string;
   canReadPrices: boolean; canCreate: boolean; canConfirm: boolean; canDispatch: boolean;
   onFilter: (filters: SalesFilters) => void; onReload: () => void; onLoadOrder: (id: string) => Promise<SalesOrder>;
   onLoadInvoices: (orderId: string) => Promise<{ dispatches: DispatchInvoiceRow[]; canIssue: boolean; canRecordPayments: boolean }>;
+  onSetLinePrices: (orderId: string, input: SalesLinePriceInput) => Promise<{ updated: number }>;
   onIssueInvoice: (orderId: string, input: { idempotencyKey: string; dispatchId: string; issuedOn: string; dueOn?: string }) => Promise<SalesInvoice>;
   onLoadInvoice: (invoiceId: string) => Promise<SalesInvoice>;
   onRecordPayment: (invoiceId: string, input: { idempotencyKey: string; amount: string; method: string; paidOn: string; reference?: string }) => Promise<SalesInvoice>;
@@ -76,7 +82,7 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
   onSetStatus: (orderId: string, status: "confirmed" | "cancelled" | "closed") => Promise<SalesOrder>;
   onDispatch: (orderId: string, input: SalesDispatchInput) => Promise<void>;
 }) {
-  const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "dispatch" | "invoice" | null>(null);
+  const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "dispatch" | "invoice-prices" | "invoice" | null>(null);
   const [editingId, setEditingId] = useState<string>(); const [selectedId, setSelectedId] = useState<string>(); const [selectedOrder, setSelectedOrder] = useState<SalesOrder>();
   const [detailLoading, setDetailLoading] = useState(false); const [customerSearch, setCustomerSearch] = useState(""); const [customers, setCustomers] = useState<Contact[]>([]); const [customerError, setCustomerError] = useState("");
   const [customerLoading, setCustomerLoading] = useState(false); const [customerListOpen, setCustomerListOpen] = useState(false); const [customerActiveIndex, setCustomerActiveIndex] = useState(-1); const [customerRetry, setCustomerRetry] = useState(0);
@@ -85,6 +91,7 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
   const [discountPreview, setDiscountPreview] = useState<{ percent: string; source: "customer" | "workspace" | "none" } | null>(null);
   const [dispatchInvoices, setDispatchInvoices] = useState<DispatchInvoiceRow[]>([]); const [invoiceActions, setInvoiceActions] = useState({ canIssue: false, canRecordPayments: false }); const [invoicesLoading, setInvoicesLoading] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<SalesInvoice>(); const [paymentAmount, setPaymentAmount] = useState(""); const [paymentMethod, setPaymentMethod] = useState("upi"); const [paymentDate, setPaymentDate] = useState(today()); const [paymentReference, setPaymentReference] = useState("");
+  const [priceDispatchId, setPriceDispatchId] = useState(""); const [invoicePriceInputs, setInvoicePriceInputs] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState(""); const [busy, setBusy] = useState(false); const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => { const dialog = dialogRef.current; if (dialogMode && dialog && !dialog.open) dialog.showModal(); if (!dialogMode && dialog?.open) dialog.close(); }, [dialogMode]);
@@ -147,13 +154,31 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
     setDispatchInput({ idempotencyKey: crypto.randomUUID(), businessDate: today(), lines: order.lines.filter((line) => Number(line.remainingQuantity) > 0).map((line) => ({ salesOrderLineId: line.id, quantity: "" })) });
     setFormError(""); setDialogMode("dispatch");
   }
+  async function requestInvoice(dispatchId: string) {
+    if (!selectedOrder) return;
+    const invoice = await onIssueInvoice(selectedOrder.id, { idempotencyKey: crypto.randomUUID(), dispatchId, issuedOn: today() });
+    setSelectedInvoice(invoice); setDispatchInvoices((rows) => rows.map((row) => row.id === dispatchId ? { ...row, missingPriceLines: [], invoice: { id: invoice.id, number: invoice.invoiceNumber, type: invoice.invoiceType, status: invoice.status, total: invoice.totals.total, balanceDue: invoice.totals.balanceDue, paymentStatus: invoice.paymentStatus } } : row)); setDialogMode("invoice");
+  }
   async function issueInvoice(dispatchId: string) {
     if (!selectedOrder || busy) return;
     setBusy(true); setFormError("");
-    try {
-      const invoice = await onIssueInvoice(selectedOrder.id, { idempotencyKey: crypto.randomUUID(), dispatchId, issuedOn: today() });
-      setSelectedInvoice(invoice); setDispatchInvoices((rows) => rows.map((row) => row.id === dispatchId ? { ...row, invoice: { id: invoice.id, number: invoice.invoiceNumber, type: invoice.invoiceType, status: invoice.status, total: invoice.totals.total, balanceDue: invoice.totals.balanceDue, paymentStatus: invoice.paymentStatus } } : row)); setDialogMode("invoice");
-    } catch (error) { setFormError(invoiceErrorMessage(error)); } finally { setBusy(false); }
+    try { await requestInvoice(dispatchId); } catch (error) { setFormError(invoiceErrorMessage(error)); } finally { setBusy(false); }
+  }
+  function beginIssueInvoice(dispatch: DispatchInvoiceRow) {
+    if (dispatch.missingPriceLines.length) {
+      setPriceDispatchId(dispatch.id); setInvoicePriceInputs(Object.fromEntries(dispatch.missingPriceLines.map((line) => [line.salesOrderLineId, ""]))); setFormError(""); setDialogMode("invoice-prices");
+    } else void issueInvoice(dispatch.id);
+  }
+  async function saveInvoicePrices(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!selectedOrder || busy) return;
+    const dispatch = dispatchInvoices.find((row) => row.id === priceDispatchId);
+    if (!dispatch?.missingPriceLines.length) { setFormError("Reload this order to check its invoiceable dispatches."); return; }
+    const lines = dispatch.missingPriceLines.map((line) => ({ salesOrderLineId: line.salesOrderLineId, unitPrice: invoicePriceInputs[line.salesOrderLineId]?.trim() || "" }));
+    if (lines.some((line) => !/^\d{1,10}(?:\.\d{1,4})?$/.test(line.unitPrice))) { setFormError("Enter each unit price using digits and up to four decimal places. Use 0 for a free item."); return; }
+    setBusy(true); setFormError("");
+    try { await onSetLinePrices(selectedOrder.id, { lines }); await requestInvoice(priceDispatchId); }
+    catch (error) { setFormError(invoiceErrorMessage(error)); }
+    finally { setBusy(false); }
   }
   async function openInvoice(invoiceId: string) {
     setBusy(true); setFormError("");
@@ -244,7 +269,7 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
           <div className="sales-detail-meta"><span className={`sales-status is-${selectedOrder.status}`}>{displayStatus(selectedOrder.status)}</span><span>Ordered {selectedOrder.orderedOn}</span></div>
           {selectedOrder.canReadPrices && selectedOrder.discountPercent !== undefined && <p className="sales-discount-note">{selectedOrder.discountPercent}% {selectedOrder.discountSource === "customer" ? "customer discount" : selectedOrder.discountSource === "workspace" ? "workspace default discount" : "discount"} saved on this order.</p>}
           <div className="sales-detail-lines">{selectedOrder.lines.map((line) => <div className="sales-detail-line" key={line.id}><div><strong>{line.name}</strong><small>{line.sku} · {line.unit}{line.trackBatches ? " · batch tracked" : ""}</small></div><span>Ordered {line.orderedQuantity}</span><span>Dispatched {line.dispatchedQuantity}</span><strong>Due {line.remainingQuantity}</strong>{selectedOrder.canReadPrices && line.unitPrice !== undefined && <small>₹{Number(line.unitPrice).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} / unit</small>}{selectedOrder.canReadPrices && line.discountAmount !== undefined && <small>Discount: ₹{Number(line.discountAmount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</small>}{selectedOrder.canReadPrices && line.lineNetAmount !== undefined && <strong>After discount: ₹{Number(line.lineNetAmount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</strong>}{Number(line.reservedQuantity) > 0 && <small>{line.reservedQuantity} reserved</small>}</div>)}</div>
-          {selectedOrder.dispatches.length > 0 && <section className="sales-dispatch-history"><h3>Dispatch history and invoices</h3>{invoicesLoading ? <p role="status">Loading invoices…</p> : selectedOrder.dispatches.map((dispatch) => { const invoiceRow = dispatchInvoices.find((row) => row.id === dispatch.id); return <div className="sales-dispatch-invoice-row" key={dispatch.id}><div><strong>{dispatch.documentNumber}</strong><span>{dispatch.businessDate} · {dispatch.totalQuantity} units</span></div>{invoiceRow?.invoice ? <><span className={`sales-status is-${invoiceRow.invoice.paymentStatus}`}>{invoiceRow.invoice.number} · {invoiceRow.invoice.paymentStatus.replaceAll("_", " ")}</span><Button type="button" variant="ghost" disabled={busy} onClick={() => void openInvoice(invoiceRow.invoice!.id)}><Eye size={14} />View invoice</Button></> : invoiceActions.canIssue ? <Button type="button" disabled={busy} onClick={() => void issueInvoice(dispatch.id)}>Issue invoice</Button> : <span>Invoice unavailable</span>}</div>; })}</section>}
+          {selectedOrder.dispatches.length > 0 && <section className="sales-dispatch-history"><h3>Dispatch history and invoices</h3>{invoicesLoading ? <p role="status">Loading invoices…</p> : selectedOrder.dispatches.map((dispatch) => { const invoiceRow = dispatchInvoices.find((row) => row.id === dispatch.id); return <div className="sales-dispatch-invoice-row" key={dispatch.id}><div><strong>{dispatch.documentNumber}</strong><span>{dispatch.businessDate} · {dispatch.totalQuantity} units</span></div>{invoiceRow?.invoice ? <><span className={`sales-status is-${invoiceRow.invoice.paymentStatus}`}>{invoiceRow.invoice.number} · {invoiceRow.invoice.paymentStatus.replaceAll("_", " ")}</span><Button type="button" variant="ghost" disabled={busy} onClick={() => void openInvoice(invoiceRow.invoice!.id)}><Eye size={14} />View invoice</Button></> : invoiceActions.canIssue ? <Button type="button" disabled={busy} onClick={() => invoiceRow && beginIssueInvoice(invoiceRow)}>Issue invoice</Button> : <span>Invoice unavailable</span>}</div>; })}</section>}
           <div className="sales-detail-actions">{selectedOrder.status === "draft" && canCreate && <Button type="button" variant="ghost" disabled={busy} onClick={() => openEdit(selectedOrder)}><Pencil size={14} />Edit draft</Button>}{selectedOrder.status === "draft" && canConfirm && <Button type="button" disabled={busy} onClick={() => void runStatus("confirmed")}>Confirm and reserve</Button>}{["confirmed", "partially_dispatched"].includes(selectedOrder.status) && canDispatch && <Button type="button" disabled={busy} onClick={() => openDispatch(selectedOrder)}><Truck size={14} />Record dispatch</Button>}{["draft", "confirmed"].includes(selectedOrder.status) && canConfirm && <Button type="button" variant="ghost" disabled={busy} onClick={() => void runStatus("cancelled")}>Cancel order</Button>}{selectedOrder.status === "partially_dispatched" && canConfirm && <Button type="button" variant="ghost" disabled={busy} onClick={() => void runStatus("closed")}>Close remaining</Button>}</div>
         </>}</div><footer className="product-dialog-actions"><Button type="button" variant="ghost" onClick={() => setDialogMode(null)}>Done</Button></footer>
       </div>}
@@ -255,6 +280,8 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
           {formError && <p className="product-error" role="alert">{formError}</p>}
         </div><footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDialogMode("detail")}>Back</Button><Button type="submit" disabled={busy}>{busy ? "Posting…" : "Post dispatch"}</Button></footer>
       </form>}
+
+      {dialogMode === "invoice-prices" && selectedOrder && <form className="product-dialog-form" onSubmit={saveInvoicePrices}><header className="product-dialog-header"><div><p className="dash-eyebrow">INVOICE SETUP</p><h2 id="sales-dialog-title">Add missing sale prices</h2><p>These prices will be saved to the order and used to calculate this invoice.</p></div></header><div className="product-dialog-body invoice-price-body"><p>Enter the agreed unit price for each dispatched item. Saved prices cannot be changed; use <strong>0</strong> for a free item.</p>{dispatchInvoices.find((row) => row.id === priceDispatchId)?.missingPriceLines.map((line) => <div className="invoice-price-line" key={line.salesOrderLineId}><div><strong>{line.name}</strong><small>{line.sku} · {Number(line.quantity).toLocaleString("en-IN")} {line.unit}</small></div><label htmlFor={`invoice-price-${line.salesOrderLineId}`}>Unit sale price<input id={`invoice-price-${line.salesOrderLineId}`} type="text" inputMode="decimal" autoComplete="off" required maxLength={15} value={invoicePriceInputs[line.salesOrderLineId] || ""} onChange={(event) => setInvoicePriceInputs((current) => ({ ...current, [line.salesOrderLineId]: event.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1") }))} /></label></div>)}{formError && <p className="product-error" role="alert">{formError}</p>}</div><footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDialogMode("detail")}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save prices and issue invoice"}</Button></footer></form>}
 
       {dialogMode === "invoice" && selectedInvoice && <div className="product-dialog-form invoice-dialog-form"><header className="product-dialog-header invoice-toolbar"><div><p className="dash-eyebrow">{invoiceTypeLabel(selectedInvoice.invoiceType)}</p><h2 id="sales-dialog-title">{selectedInvoice.invoiceNumber}</h2><p>{selectedInvoice.paymentStatus.replaceAll("_", " ")} · Dispatch {selectedInvoice.dispatch.number}</p></div><Button type="button" variant="ghost" onClick={() => window.print()}><Printer size={15} />Print invoice</Button></header>
         <div className="product-dialog-body invoice-app-body"><article className="invoice-paper" aria-label={`Invoice ${selectedInvoice.invoiceNumber}`}>

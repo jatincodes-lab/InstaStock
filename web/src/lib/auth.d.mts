@@ -4,7 +4,7 @@ import type { OpeningStockRequest, OpeningStockSnapshot } from "../OpeningStock"
 import type { StockAdjustmentRequest, StockMovementPage, StockOnHandSnapshot } from "../StockOnHand";
 import type { Contact, ContactFilters, ContactInput } from "../Contacts";
 import type { PurchaseFilters, PurchaseOrder, PurchaseOrderInput, PurchasePage, PurchaseReceiptInput } from "../Purchases";
-import type { DispatchInvoiceRow, SalesDispatchInput, SalesFilters, SalesInvoice, SalesOrder, SalesOrderInput, SalesPage } from "../Sales";
+import type { DispatchInvoiceRow, SalesDispatchInput, SalesFilters, SalesInvoice, SalesLinePriceInput, SalesOrder, SalesOrderInput, SalesPage } from "../Sales";
 
 export type InvoiceProfile = { legalName: string; address: string; city: string; state: string; postalCode: string; stateCode: string; email: string; phone: string; gstin: string; taxRegime: "regular" | "composition" | "unregistered"; invoicePrefix: string; footerNote: string };
 
@@ -62,6 +62,7 @@ export function createAuthClient(options?: {
   invoiceProfile(tenantId: string): Promise<{ profile: InvoiceProfile | null; canManage: boolean }>;
   updateInvoiceProfile(tenantId: string, profile: InvoiceProfile): Promise<{ profile: InvoiceProfile; canManage: boolean }>;
   salesInvoices(tenantId: string, orderId: string): Promise<{ dispatches: DispatchInvoiceRow[]; canIssue: boolean; canRecordPayments: boolean }>;
+  setSalesLinePrices(tenantId: string, orderId: string, input: SalesLinePriceInput): Promise<{ updated: number }>;
   issueSalesInvoice(tenantId: string, orderId: string, input: { idempotencyKey: string; dispatchId: string; issuedOn: string; dueOn?: string }): Promise<SalesInvoice>;
   salesInvoice(tenantId: string, invoiceId: string): Promise<SalesInvoice>;
   recordInvoicePayment(tenantId: string, invoiceId: string, input: { idempotencyKey: string; amount: string; method: string; paidOn: string; reference?: string }): Promise<SalesInvoice>;

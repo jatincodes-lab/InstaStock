@@ -263,6 +263,21 @@ function salesDispatchInput(body) {
   return { idempotencyKey: body.idempotencyKey.toLowerCase(), businessDate: body.businessDate, lines };
 }
 
+function salesLinePriceInput(body) {
+  requireKeys(body, ["lines"]);
+  if (!Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 100) throw new HttpError(400, "validation_failed", { lines: "Add between 1 and 100 sale prices." });
+  const seen = new Set();
+  return body.lines.map((row) => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) throw new HttpError(400, "validation_failed", { lines: "Each price must be an object." });
+    requireKeys(row, ["salesOrderLineId", "unitPrice"]);
+    if (typeof row.salesOrderLineId !== "string" || !new RegExp(`^${UUID}$`, "i").test(row.salesOrderLineId)) throw new HttpError(400, "validation_failed", { lines: "Each price needs a valid sales order line." });
+    const salesOrderLineId = row.salesOrderLineId.toLowerCase(); const unitPrice = decimalText(row.unitPrice, 4, 10);
+    if (seen.has(salesOrderLineId)) throw new HttpError(400, "validation_failed", { lines: "A sales order line can appear only once." });
+    if (!unitPrice) throw new HttpError(400, "validation_failed", { unitPrice: "Enter a price with up to 10 integer and 4 fractional digits." });
+    seen.add(salesOrderLineId); return { salesOrderLineId, unitPrice };
+  });
+}
+
 const INDIA_STATE_CODES = new Set(["01","02","03","04","05","06","07","08","09","10","11","12","13","14","15","16","17","18","19","20","21","22","23","24","26","27","28","29","30","31","32","33","34","35","36","37","38","97"]);
 
 function invoiceSettingsInput(body) {
@@ -1931,6 +1946,43 @@ export async function createAuthApi(pool, options = {}) {
       json(res, result.replay ? 200 : 201, result); return true;
     }
 
+    const salesLinePricesMatch = new RegExp(`^${API}/tenants/(${UUID})/sales/(${UUID})/prices$`, "i").exec(path);
+    if (method === "PUT" && salesLinePricesMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const lines = salesLinePriceInput(await readJson(req)); const tenantId = salesLinePricesMatch[1].toLowerCase(); const orderId = salesLinePricesMatch[2].toLowerCase();
+      const result = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "invoices.issue");
+        const { rows: [order] } = await client.query("SELECT warehouse_id FROM stockroom.sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, orderId]);
+        if (!order) throw new HttpError(404, "not_found");
+        await purchaseWarehouseAccess(client, tenantId, actor, order.warehouse_id);
+        const ids = lines.map((line) => line.salesOrderLineId);
+        const { rows: existing } = await client.query(`SELECT sol.id,sol.unit_price::text,
+            COALESCE(sum(sl.quantity) FILTER (WHERE d.status='posted'),0)::text AS dispatched_quantity
+          FROM stockroom.sales_order_lines sol
+          LEFT JOIN stockroom.dispatch_lines dl ON dl.tenant_id=sol.tenant_id AND dl.sales_order_line_id=sol.id
+          LEFT JOIN stockroom.stock_document_lines sl ON sl.tenant_id=dl.tenant_id AND sl.id=dl.stock_document_line_id
+          LEFT JOIN stockroom.stock_documents d ON d.tenant_id=sl.tenant_id AND d.id=sl.document_id AND d.status='posted'
+          WHERE sol.tenant_id=$1 AND sol.sales_order_id=$2 AND sol.id=ANY($3::uuid[])
+          GROUP BY sol.id`, [tenantId, orderId, ids]);
+        if (existing.length !== lines.length) throw new HttpError(404, "not_found");
+        const byId = new Map(existing.map((row) => [row.id, row])); const changed = [];
+        for (const line of lines) {
+          const row = byId.get(line.salesOrderLineId);
+          if (scaledDecimal(row.dispatched_quantity, 3) <= 0n) throw new HttpError(409, "invoice_price_line_not_dispatched");
+          if (row.unit_price !== null && scaledDecimal(row.unit_price, 4) !== scaledDecimal(line.unitPrice, 4)) throw new HttpError(409, "sales_price_already_set");
+          if (row.unit_price === null) {
+            await client.query("UPDATE stockroom.sales_order_lines SET unit_price=$3 WHERE tenant_id=$1 AND id=$2 AND unit_price IS NULL", [tenantId, line.salesOrderLineId, line.unitPrice]);
+            changed.push({ salesOrderLineId: line.salesOrderLineId, unitPrice: line.unitPrice });
+          }
+        }
+        if (changed.length) await auditLocation(client, req, tenantId, session.user_id, "sales.invoice_price_saved", "sales_order", orderId, { lines: changed });
+        return { updated: changed.length };
+      });
+      json(res, 200, result); return true;
+    }
+
     const salesInvoicesMatch = new RegExp(`^${API}/tenants/(${UUID})/sales/(${UUID})/invoices$`, "i").exec(path);
     if (salesInvoicesMatch && method === "GET") {
       const session = await currentSession(req, false);
@@ -1945,13 +1997,20 @@ export async function createAuthApi(pool, options = {}) {
             COALESCE(sum(sl.quantity),0)::text AS total_quantity,i.id AS invoice_id,i.invoice_number,i.invoice_type,i.status AS invoice_status,i.total::text AS invoice_total,
             i.due_on::text AS due_on,COALESCE(p.paid,0)::numeric(18,2)::text AS paid_total,
             greatest(i.total-COALESCE(p.paid,0),0)::numeric(18,2)::text AS balance_due,(i.due_on < (now() AT TIME ZONE 'Asia/Kolkata')::date) AS overdue
+            ,COALESCE((SELECT jsonb_agg(jsonb_build_object('salesOrderLineId',missing.id,'sku',missing.sku,'name',missing.name,'unit',missing.unit,'quantity',missing.quantity)) FROM (
+              SELECT sol.id,p.sku,p.name,u.name AS unit,sum(sl2.quantity)::text AS quantity
+              FROM stockroom.dispatch_lines dl2 JOIN stockroom.stock_document_lines sl2 ON sl2.tenant_id=dl2.tenant_id AND sl2.id=dl2.stock_document_line_id
+              JOIN stockroom.sales_order_lines sol ON sol.tenant_id=dl2.tenant_id AND sol.id=dl2.sales_order_line_id
+              JOIN stockroom.products p ON p.tenant_id=sol.tenant_id AND p.id=sol.product_id JOIN stockroom.units u ON u.id=p.unit_id
+              WHERE sl2.document_id=d.id AND sol.tenant_id=dl2.tenant_id AND sol.unit_price IS NULL GROUP BY sol.id,p.sku,p.name,u.name
+            ) missing),'[]'::jsonb) AS missing_price_lines
           FROM stockroom.dispatches x JOIN stockroom.stock_documents d ON d.tenant_id=x.tenant_id AND d.id=x.stock_document_id
           JOIN stockroom.dispatch_lines dl ON dl.tenant_id=x.tenant_id
           JOIN stockroom.stock_document_lines sl ON sl.tenant_id=dl.tenant_id AND sl.id=dl.stock_document_line_id AND sl.document_id=d.id
           LEFT JOIN stockroom.sales_invoices i ON i.tenant_id=d.tenant_id AND i.dispatch_document_id=d.id
           LEFT JOIN LATERAL (SELECT sum(amount) AS paid FROM stockroom.sales_invoice_payments WHERE tenant_id=i.tenant_id AND invoice_id=i.id AND status='posted') p ON true
           WHERE x.tenant_id=$1 AND x.sales_order_id=$2 AND d.status='posted' GROUP BY d.id,i.id,p.paid ORDER BY d.business_date,d.id`, [tenantId, orderId]);
-        return { dispatches: rows.map((row) => ({ id: row.id, number: row.document_number, date: row.business_date, lineCount: row.line_count, quantity: row.total_quantity,
+        return { dispatches: rows.map((row) => ({ id: row.id, number: row.document_number, date: row.business_date, lineCount: row.line_count, quantity: row.total_quantity, missingPriceLines: row.missing_price_lines,
           ...(row.invoice_id ? { invoice: { id: row.invoice_id, number: row.invoice_number, type: row.invoice_type, status: row.invoice_status, total: row.invoice_total, balanceDue: row.balance_due, dueOn: row.due_on || undefined, paymentStatus: row.invoice_status === "voided" ? "voided" : scaledDecimal(row.paid_total, 2) >= scaledDecimal(row.invoice_total, 2) ? "paid" : scaledDecimal(row.paid_total, 2) > 0n ? "partially_paid" : row.overdue ? "overdue" : "unpaid" } } : {}) })),
           canIssue: actor.permissions.has("invoices.issue"), canRecordPayments: actor.permissions.has("payments.record") };
       });

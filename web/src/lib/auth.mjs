@@ -368,7 +368,13 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
 
     async salesInvoices(tenantId, orderId) {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/sales/${encodeURIComponent(orderId)}/invoices`, { root: "/api/v1" });
-      if (!Array.isArray(result?.dispatches) || typeof result.canIssue !== "boolean" || typeof result.canRecordPayments !== "boolean" || !result.dispatches.every((dispatch) => UUID.test(dispatch.id) && typeof dispatch.number === "string" && typeof dispatch.date === "string" && (dispatch.invoice === undefined || UUID.test(dispatch.invoice.id)))) throw new AuthError(0, "invalid_response");
+      if (!Array.isArray(result?.dispatches) || typeof result.canIssue !== "boolean" || typeof result.canRecordPayments !== "boolean" || !result.dispatches.every((dispatch) => UUID.test(dispatch.id) && typeof dispatch.number === "string" && typeof dispatch.date === "string" && Array.isArray(dispatch.missingPriceLines) && dispatch.missingPriceLines.every((line) => UUID.test(line.salesOrderLineId) && typeof line.sku === "string" && typeof line.name === "string" && typeof line.unit === "string" && typeof line.quantity === "string") && (dispatch.invoice === undefined || UUID.test(dispatch.invoice.id)))) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async setSalesLinePrices(tenantId, orderId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/sales/${encodeURIComponent(orderId)}/prices`, { root: "/api/v1", method: "PUT", body: input, csrfToken: await csrfToken() });
+      if (!Number.isInteger(result?.updated) || result.updated < 0 || result.updated > input.lines.length) throw new AuthError(0, "invalid_response");
       return result;
     },
 
