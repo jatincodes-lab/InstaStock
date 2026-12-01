@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ChevronLeft, ChevronRight, Eye, Package, Pencil, Plus, Truck } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, Eye, Package, Pencil, Plus, Truck } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
@@ -47,17 +47,25 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
   const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "dispatch" | null>(null);
   const [editingId, setEditingId] = useState<string>(); const [selectedId, setSelectedId] = useState<string>(); const [selectedOrder, setSelectedOrder] = useState<SalesOrder>();
   const [detailLoading, setDetailLoading] = useState(false); const [customerSearch, setCustomerSearch] = useState(""); const [customers, setCustomers] = useState<Contact[]>([]); const [customerError, setCustomerError] = useState("");
+  const [customerLoading, setCustomerLoading] = useState(false); const [customerListOpen, setCustomerListOpen] = useState(false); const [customerActiveIndex, setCustomerActiveIndex] = useState(-1); const [customerRetry, setCustomerRetry] = useState(0);
   const [orderInput, setOrderInput] = useState<SalesOrderInput>({ idempotencyKey: crypto.randomUUID(), customerId: "", warehouseId: "", orderedOn: today(), lines: [emptyLine()] });
   const [dispatchInput, setDispatchInput] = useState<SalesDispatchInput>({ idempotencyKey: "", businessDate: today(), lines: [] });
   const [formError, setFormError] = useState(""); const [busy, setBusy] = useState(false); const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => { const dialog = dialogRef.current; if (dialogMode && dialog && !dialog.open) dialog.showModal(); if (!dialogMode && dialog?.open) dialog.close(); }, [dialogMode]);
   useEffect(() => {
-    if (dialogMode !== "edit") return;
-    let current = true; setCustomerError("");
-    const timer = window.setTimeout(() => onSearchCustomers({ q: customerSearch, role: "customer", status: "active", limit: 100, offset: 0 }).then((items) => { if (current) setCustomers(items); }).catch(() => { if (current) { setCustomers([]); setCustomerError("Customer list could not be loaded. Close this form and try again."); } }), 180);
+    if (dialogMode !== "edit" || !customerListOpen) return;
+    let current = true; setCustomerError(""); setCustomerLoading(true);
+    const timer = window.setTimeout(() => onSearchCustomers({ q: customerSearch.trim(), role: "customer", status: "active", limit: 100, offset: 0 })
+      .then((items) => { if (current) { setCustomers(items); setCustomerActiveIndex(-1); } })
+      .catch(() => { if (current) { setCustomers([]); setCustomerActiveIndex(-1); setCustomerError("Customer list could not be loaded."); } })
+      .finally(() => { if (current) setCustomerLoading(false); }), 180);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [dialogMode, customerSearch, onSearchCustomers]);
+  }, [dialogMode, customerListOpen, customerSearch, customerRetry, onSearchCustomers]);
+  useEffect(() => {
+    const customer = customers[customerActiveIndex];
+    if (customerListOpen && !customerLoading && !customerError && customer) document.getElementById(`sales-customer-option-${customer.id}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [customerActiveIndex, customerError, customerListOpen, customerLoading, customers]);
   useEffect(() => {
     if (dialogMode !== "detail" || !selectedId) return;
     let current = true; setDetailLoading(true); setFormError("");
@@ -66,12 +74,33 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
   }, [dialogMode, selectedId, onLoadOrder]);
 
   function openNew() {
-    setEditingId(undefined); setCustomerSearch(""); setFormError("");
+    setEditingId(undefined); setCustomerSearch(""); setCustomerListOpen(false); setCustomerActiveIndex(-1); setCustomerError(""); setFormError("");
     setOrderInput({ idempotencyKey: crypto.randomUUID(), customerId: "", warehouseId: warehouses[0]?.id || "", orderedOn: today(), lines: [emptyLine()] }); setDialogMode("edit");
   }
   function openEdit(order: SalesOrder) {
-    setEditingId(order.id); setCustomerSearch(order.customer.name); setFormError("");
+    setEditingId(order.id); setCustomerSearch(order.customer.name); setCustomerListOpen(false); setCustomerActiveIndex(-1); setCustomerError(""); setFormError("");
     setOrderInput({ customerId: order.customer.id, warehouseId: order.warehouse.id, orderedOn: order.orderedOn, lines: order.lines.map((line) => ({ productId: line.productId, quantity: line.orderedQuantity, unitPrice: line.unitPrice || "" })) }); setDialogMode("edit");
+  }
+  function chooseCustomer(customer: Contact) {
+    setOrderInput((current) => ({ ...current, customerId: customer.id }));
+    setCustomerSearch(customer.name); setCustomerListOpen(false); setCustomerActiveIndex(-1); setCustomerError(""); setFormError("");
+  }
+  function handleCustomerKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault(); setCustomerListOpen(true);
+      if (!customerLoading && !customerError && customers.length) setCustomerActiveIndex((index) => (index + 1) % customers.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault(); setCustomerListOpen(true);
+      if (!customerLoading && !customerError && customers.length) setCustomerActiveIndex((index) => index <= 0 ? customers.length - 1 : index - 1);
+    } else if (event.key === "Home" && customerListOpen && !customerLoading && !customerError && customers.length) {
+      event.preventDefault(); setCustomerActiveIndex(0);
+    } else if (event.key === "End" && customerListOpen && !customerLoading && !customerError && customers.length) {
+      event.preventDefault(); setCustomerActiveIndex(customers.length - 1);
+    } else if (event.key === "Enter" && customerListOpen && !customerLoading && !customerError && customers[customerActiveIndex]) {
+      event.preventDefault(); chooseCustomer(customers[customerActiveIndex]);
+    } else if (event.key === "Escape" && customerListOpen) {
+      event.preventDefault(); setCustomerListOpen(false); setCustomerActiveIndex(-1);
+    }
   }
   function openDetail(id: string) { setSelectedId(id); setSelectedOrder(undefined); setFormError(""); setDialogMode("detail"); }
   function openDispatch(order: SalesOrder) {
@@ -120,7 +149,13 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
       {dialogMode === "edit" && <form className="product-dialog-form" onSubmit={saveOrder}>
         <header className="product-dialog-header"><div><p className="dash-eyebrow">SALES ORDER</p><h2 id="sales-dialog-title">{editingId ? "Edit draft order" : "New sales order"}</h2><p>Confirm the order after checking its customer and quantities.</p></div></header>
         <div className="product-dialog-body sales-form-body">
-          <div className="sales-form-grid"><div className="product-field"><Label htmlFor="sales-customer-search">Find customer</Label><Input id="sales-customer-search" placeholder="Search customers" value={customerSearch} onChange={(event) => { setCustomerSearch(event.target.value); setOrderInput((current) => ({ ...current, customerId: "" })); }} /><Label htmlFor="sales-customer">Customer <span aria-hidden="true">*</span></Label><select id="sales-customer" value={orderInput.customerId} onChange={(event) => { setOrderInput({ ...orderInput, customerId: event.target.value }); setCustomerSearch(customers.find((item) => item.id === event.target.value)?.name || ""); }} required><option value="">Choose customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select>{customerError && <p className="product-error" role="alert">{customerError}</p>}</div>
+          <div className="sales-form-grid"><div className="product-field"><Label htmlFor="sales-customer-search">Customer <span aria-hidden="true">*</span></Label><div className="sales-customer-combobox" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setCustomerListOpen(false); setCustomerActiveIndex(-1); } }}>
+              <div className="sales-customer-control"><Input id="sales-customer-search" placeholder="Search or choose customer" value={customerSearch} role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={customerListOpen} aria-controls="sales-customer-menu" aria-activedescendant={customerListOpen && !customerLoading && !customerError && customers[customerActiveIndex] ? `sales-customer-option-${customers[customerActiveIndex].id}` : undefined} aria-required="true" aria-invalid={Boolean(formError && !orderInput.customerId)} onFocus={() => setCustomerListOpen(true)} onKeyDown={handleCustomerKeyDown} onChange={(event) => { setCustomerSearch(event.target.value); setOrderInput((current) => ({ ...current, customerId: "" })); setCustomerListOpen(true); setCustomerActiveIndex(-1); setCustomerError(""); setFormError(""); }} />
+                <button type="button" className="sales-customer-toggle" aria-label={customerListOpen ? "Hide customer options" : "Show customer options"} aria-expanded={customerListOpen} onClick={() => { setCustomerListOpen((open) => !open); setCustomerActiveIndex(-1); }}><ChevronDown size={15} aria-hidden="true" /></button></div>
+              <div id="sales-customer-menu" className="sales-customer-menu" hidden={!customerListOpen}>{customerListOpen && (customerLoading ? <div className="sales-customer-message" role="status">Searching customers…</div> : customerError ? <div className="sales-customer-message" role="alert">{customerError} <button type="button" onClick={() => setCustomerRetry((attempt) => attempt + 1)}>Try again</button></div> : customers.length ? <div id="sales-customer-options" role="listbox" aria-label="Customer options">{customers.map((customer, index) => <div id={`sales-customer-option-${customer.id}`} key={customer.id} role="option" aria-selected={orderInput.customerId === customer.id} className={`sales-customer-option${index === customerActiveIndex ? " is-active" : ""}`} onPointerDown={(event) => event.preventDefault()} onClick={() => chooseCustomer(customer)}>{customer.name}</div>)}</div> : <div className="sales-customer-message" role="status">No active customers found.</div>)}</div>
+              {customerError && !customerListOpen && <p className="product-error" role="alert">{customerError}</p>}
+            </div>
+            </div>
             <div className="product-field"><Label htmlFor="sales-warehouse">Dispatch from <span aria-hidden="true">*</span></Label><select id="sales-warehouse" value={orderInput.warehouseId} onChange={(event) => setOrderInput({ ...orderInput, warehouseId: event.target.value })} required><option value="">Choose warehouse</option>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.branchName} · {warehouse.name}</option>)}</select></div>
             <div className="product-field"><Label htmlFor="sales-ordered-on">Order date <span aria-hidden="true">*</span></Label><Input id="sales-ordered-on" type="date" value={orderInput.orderedOn} onChange={(event) => setOrderInput({ ...orderInput, orderedOn: event.target.value })} required /></div></div>
           <div className="sales-line-heading"><h3>Products</h3><Button type="button" variant="ghost" onClick={() => setOrderInput((current) => ({ ...current, lines: [...current.lines, emptyLine()] }))}><Plus size={14} />Add line</Button></div>
@@ -129,7 +164,7 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
             {canReadPrices && <div className="product-field"><Label htmlFor={`sales-price-${index}`}>Unit sale price</Label><Input id={`sales-price-${index}`} type="number" min="0" step="0.0001" value={line.unitPrice || ""} onChange={(event) => setOrderInput((current) => ({ ...current, lines: current.lines.map((item, row) => row === index ? { ...item, unitPrice: event.target.value } : item) }))} placeholder="Optional" /></div>}
             <button type="button" className="sales-remove-line" aria-label="Remove product line" disabled={orderInput.lines.length < 2} onClick={() => setOrderInput((current) => ({ ...current, lines: current.lines.filter((_, row) => row !== index) }))}>×</button></div>)}
           {formError && <p className="product-error" role="alert">{formError}</p>}
-        </div><footer className="product-dialog-footer"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDialogMode(null)}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save draft"}</Button></footer>
+        </div><footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDialogMode(null)}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save draft"}</Button></footer>
       </form>}
 
       {dialogMode === "detail" && <div className="product-dialog-form"><header className="product-dialog-header"><div><p className="dash-eyebrow">SALES ORDER</p><h2 id="sales-dialog-title">{selectedOrder?.orderNumber || "Sales order"}</h2>{selectedOrder && <p>{selectedOrder.customer.name} · {selectedOrder.warehouse.name}</p>}</div></header>
@@ -138,14 +173,14 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
           <div className="sales-detail-lines">{selectedOrder.lines.map((line) => <div className="sales-detail-line" key={line.id}><div><strong>{line.name}</strong><small>{line.sku} · {line.unit}{line.trackBatches ? " · batch tracked" : ""}</small></div><span>Ordered {line.orderedQuantity}</span><span>Dispatched {line.dispatchedQuantity}</span><strong>Due {line.remainingQuantity}</strong>{selectedOrder.canReadPrices && line.unitPrice !== undefined && <small>₹{Number(line.unitPrice).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} / unit</small>}{Number(line.reservedQuantity) > 0 && <small>{line.reservedQuantity} reserved</small>}</div>)}</div>
           {selectedOrder.dispatches.length > 0 && <section className="sales-dispatch-history"><h3>Dispatch history</h3>{selectedOrder.dispatches.map((dispatch) => <div key={dispatch.id}><strong>{dispatch.documentNumber}</strong><span>{dispatch.businessDate} · {dispatch.totalQuantity} units</span></div>)}</section>}
           <div className="sales-detail-actions">{selectedOrder.status === "draft" && canCreate && <Button type="button" variant="ghost" disabled={busy} onClick={() => openEdit(selectedOrder)}><Pencil size={14} />Edit draft</Button>}{selectedOrder.status === "draft" && canConfirm && <Button type="button" disabled={busy} onClick={() => void runStatus("confirmed")}>Confirm and reserve</Button>}{["confirmed", "partially_dispatched"].includes(selectedOrder.status) && canDispatch && <Button type="button" disabled={busy} onClick={() => openDispatch(selectedOrder)}><Truck size={14} />Record dispatch</Button>}{["draft", "confirmed"].includes(selectedOrder.status) && canConfirm && <Button type="button" variant="ghost" disabled={busy} onClick={() => void runStatus("cancelled")}>Cancel order</Button>}{selectedOrder.status === "partially_dispatched" && canConfirm && <Button type="button" variant="ghost" disabled={busy} onClick={() => void runStatus("closed")}>Close remaining</Button>}</div>
-        </>}</div><footer className="product-dialog-footer"><Button type="button" variant="ghost" onClick={() => setDialogMode(null)}>Done</Button></footer>
+        </>}</div><footer className="product-dialog-actions"><Button type="button" variant="ghost" onClick={() => setDialogMode(null)}>Done</Button></footer>
       </div>}
 
       {dialogMode === "dispatch" && selectedOrder && <form className="product-dialog-form" onSubmit={postDispatch}><header className="product-dialog-header"><div><p className="dash-eyebrow">STOCK DISPATCH</p><h2 id="sales-dialog-title">{selectedOrder.orderNumber}</h2><p>Enter what is leaving this warehouse. Reserved batches are allocated by earliest expiry.</p></div></header>
         <div className="product-dialog-body sales-form-body"><div className="sales-form-grid"><div className="product-field"><Label htmlFor="dispatch-date">Dispatch date</Label><Input id="dispatch-date" type="date" required value={dispatchInput.businessDate} onChange={(event) => setDispatchInput({ ...dispatchInput, businessDate: event.target.value })} /></div></div>
           {dispatchInput.lines.map((line, index) => { const orderLine = selectedOrder.lines.find((item) => item.id === line.salesOrderLineId)!; return <div className="sales-dispatch-line" key={line.salesOrderLineId}><div><strong>{orderLine.name}</strong><small>{orderLine.sku} · {orderLine.remainingQuantity} remaining{orderLine.trackBatches ? " · reserved by batch" : ""}</small></div><div className="product-field"><Label htmlFor={`dispatch-quantity-${index}`}>Dispatch quantity</Label><Input id={`dispatch-quantity-${index}`} type="number" min="0.001" max={orderLine.remainingQuantity} step={! ["Kg", "Gram", "Litre", "Meter"].includes(orderLine.unit) ? "1" : "0.001"} value={line.quantity} onChange={(event) => setDispatchInput((current) => ({ ...current, lines: current.lines.map((item, row) => row === index ? { ...item, quantity: event.target.value } : item) }))} /></div></div>; })}
           {formError && <p className="product-error" role="alert">{formError}</p>}
-        </div><footer className="product-dialog-footer"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDialogMode("detail")}>Back</Button><Button type="submit" disabled={busy}>{busy ? "Posting…" : "Post dispatch"}</Button></footer>
+        </div><footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDialogMode("detail")}>Back</Button><Button type="submit" disabled={busy}>{busy ? "Posting…" : "Post dispatch"}</Button></footer>
       </form>}
     </dialog>
   </>;
