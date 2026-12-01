@@ -97,6 +97,8 @@ function SessionCheckingScreen({ step }: { step: "session" | "workspace" }) {
       <div className="session-loader-brand"><span className="session-loader-mark"><Package size={19} strokeWidth={1.8} /></span><span>stockroom<span>.</span></span></div>
       <div className="session-animation" aria-hidden="true">
         <div className="session-animation-glow" />
+        <div className="session-sync-orbit session-sync-orbit-one" />
+        <div className="session-sync-orbit session-sync-orbit-two" />
         <div className="session-shelf">
           <div className="session-shelf-row">
             <span className="session-box session-box-one"><Package size={24} strokeWidth={1.6} /></span>
@@ -107,7 +109,12 @@ function SessionCheckingScreen({ step }: { step: "session" | "workspace" }) {
           <div className="session-shelf-row session-shelf-row-lower"><span /><span /><span /></div>
           <div className="session-shelf-beam session-shelf-beam-lower" />
         </div>
+        <div className="session-conveyor"><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /></div>
+        <span className="session-conveyor-package"><Package size={19} strokeWidth={1.8} /></span>
+        <div className="session-data-chip session-data-chip-one"><span>SKU-4821</span><strong>+24</strong></div>
+        <div className="session-data-chip session-data-chip-two"><span>STOCK UPDATED</span><i /></div>
         <div className="session-scan-line" />
+        <div className="session-scan-flash" />
         <span className="session-scan-label">STOCKROOM · LIVE INVENTORY</span>
       </div>
       <div className="session-loader-copy" role="status" aria-live="polite">
@@ -161,7 +168,7 @@ export default function App() {
     }).catch((error: unknown) => {
       if (active) setMessage(errorMessage(error, "session"));
     }).finally(() => {
-      const delay = Math.max(0, 420 - (performance.now() - startedAt));
+      const delay = Math.max(0, 1100 - (performance.now() - startedAt));
       window.setTimeout(() => { if (active) setCheckingSession(false); }, delay);
     });
     const onPopState = () => {

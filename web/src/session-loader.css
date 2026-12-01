@@ -1,0 +1,243 @@
+.session-animation {
+  height: 224px;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 50% 72%, #bcebd833, transparent 44%),
+    linear-gradient(145deg, #f5fcf8, #edf7f8);
+}
+
+.session-animation-glow {
+  top: 23px;
+  width: 220px;
+  height: 100px;
+  background: #8ee1c24d;
+  animation: session-glow-breathe 3.8s ease-in-out infinite;
+}
+
+.session-sync-orbit {
+  position: absolute;
+  z-index: 0;
+  top: 7px;
+  left: 50%;
+  width: 305px;
+  height: 144px;
+  border: 1px dashed #628e7730;
+  border-radius: 50%;
+  transform: translateX(-50%) rotate(-15deg);
+  animation: session-orbit-turn 14s linear infinite;
+}
+
+.session-sync-orbit-two {
+  top: 22px;
+  width: 265px;
+  height: 118px;
+  border-color: #315dfb25;
+  transform: translateX(-50%) rotate(18deg);
+  animation-direction: reverse;
+  animation-duration: 19s;
+}
+
+.session-shelf {
+  z-index: 2;
+  top: 27px;
+  width: min(260px, 72%);
+}
+
+.session-shelf-row {
+  gap: 12px;
+  height: 53px;
+  padding: 0 12px;
+}
+
+.session-box {
+  height: 42px;
+  border-radius: 8px 8px 4px 4px;
+  box-shadow: 0 7px 13px #2e6c4714;
+  animation: session-box-route 3.8s cubic-bezier(.18,.76,.28,1) infinite;
+}
+
+.session-box-one { animation-delay: 0s; }
+.session-box-two { animation-delay: .25s; }
+.session-box-three { animation-delay: .5s; }
+
+.session-shelf-beam {
+  height: 5px;
+  background: linear-gradient(90deg, #7fa08b, #a6c2ad 52%, #789a83);
+  box-shadow: 0 3px 8px #426b4e21;
+}
+
+.session-shelf-row-lower { height: 37px; }
+.session-shelf-row-lower span {
+  height: 22px;
+  background: linear-gradient(180deg, #ffffffc9, #eff7f1);
+}
+
+.session-shelf-beam-lower { background: #b7ccbe; }
+
+.session-scan-line {
+  z-index: 4;
+  top: 28px;
+  bottom: 44px;
+  left: 12%;
+  width: 2px;
+  background: linear-gradient(180deg, transparent, #315dfb, #55c9a6, #315dfb, transparent);
+  box-shadow: 0 0 9px #315dfb9c, 0 0 24px #47cfaa60;
+  animation: session-scan 3.8s cubic-bezier(.45,0,.3,1) infinite;
+}
+
+.session-scan-flash {
+  position: absolute;
+  z-index: 3;
+  top: 65px;
+  left: 50%;
+  width: 92px;
+  height: 92px;
+  border: 1px solid #315dfb25;
+  border-radius: 50%;
+  background: radial-gradient(circle, #91e1c525 0 12%, transparent 68%);
+  transform: translate(-50%, -50%) scale(.25);
+  opacity: 0;
+  animation: session-scan-flash 3.8s ease-out infinite;
+}
+
+.session-conveyor {
+  position: absolute;
+  z-index: 1;
+  right: 8%;
+  bottom: 25px;
+  left: 8%;
+  height: 13px;
+  overflow: hidden;
+  border-top: 2px solid #789982;
+  border-bottom: 2px solid #b6cdbd;
+  background: repeating-linear-gradient(90deg, #a9c6b2 0 2px, transparent 2px 12px);
+  background-size: 24px 100%;
+  animation: session-belt-flow .36s linear infinite;
+}
+
+.session-conveyor span {
+  position: relative;
+  display: inline-block;
+  width: 2px;
+  height: 100%;
+  margin-left: 24px;
+  background: #91ad9a;
+}
+
+.session-conveyor-package {
+  position: absolute;
+  z-index: 3;
+  bottom: 39px;
+  left: 13%;
+  width: 30px;
+  height: 29px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #d7e6dc;
+  border-radius: 7px;
+  background: #fff;
+  color: #56856c;
+  box-shadow: 0 5px 12px #2e6c471c;
+  animation: session-conveyor-transfer 3.8s cubic-bezier(.45,.05,.4,1) infinite;
+}
+
+.session-data-chip {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid #dbe9e0;
+  border-radius: 7px;
+  background: #ffffffed;
+  box-shadow: 0 6px 16px #17382f16;
+  color: #5c7165;
+  font: 600 8px "Schibsted Grotesk", sans-serif;
+  letter-spacing: .3px;
+  opacity: 0;
+  animation: session-chip-pop 3.8s ease-in-out infinite;
+}
+
+.session-data-chip-one { top: 19px; right: 12%; animation-delay: .12s; }
+.session-data-chip-one strong { color: #1f9d6b; font-size: 10px; }
+.session-data-chip-two { bottom: 52px; left: 10%; animation-delay: .32s; }
+.session-data-chip-two i { width: 6px; height: 6px; border-radius: 50%; background: #1f9d6b; }
+
+.session-scan-label {
+  z-index: 6;
+  bottom: 7px;
+  letter-spacing: 1.2px;
+}
+
+@keyframes session-box-route {
+  0% { transform: translate(-75px, 93px) scale(.48) rotate(-12deg); opacity: 0; }
+  12% { opacity: 1; }
+  24% { transform: translate(-3px, -7px) scale(1.07) rotate(2deg); }
+  31%, 69% { transform: translate(0, 0) scale(1) rotate(0); opacity: 1; }
+  78% { transform: translate(2px, -4px) scale(1.03) rotate(-1deg); opacity: 1; }
+  92%, 100% { transform: translate(72px, -48px) scale(.56) rotate(9deg); opacity: 0; }
+}
+
+@keyframes session-scan {
+  0%, 5% { left: 12%; opacity: 0; }
+  15% { opacity: 1; }
+  53% { left: 88%; opacity: 1; }
+  61%, 100% { left: 88%; opacity: 0; }
+}
+
+@keyframes session-scan-flash {
+  0%, 15% { transform: translate(-50%, -50%) scale(.25); opacity: 0; }
+  26% { transform: translate(-50%, -50%) scale(1); opacity: .9; }
+  44%, 58%, 100% { transform: translate(-50%, -50%) scale(1.45); opacity: 0; }
+}
+
+@keyframes session-conveyor-transfer {
+  0%, 8% { transform: translateX(0) translateY(8px) scale(.7); opacity: 0; }
+  15% { opacity: 1; }
+  53% { transform: translateX(min(42vw, 190px)) translateY(0) scale(1); opacity: 1; }
+  62%, 100% { transform: translateX(min(42vw, 190px)) translateY(-74px) scale(.58); opacity: 0; }
+}
+
+@keyframes session-chip-pop {
+  0%, 10%, 100% { transform: translateY(8px) scale(.88); opacity: 0; }
+  22%, 58% { transform: translateY(0) scale(1); opacity: 1; }
+  69% { transform: translateY(-9px) scale(.96); opacity: 0; }
+}
+
+@keyframes session-glow-breathe {
+  0%, 100% { transform: translateX(-50%) scale(.8); opacity: .55; }
+  50% { transform: translateX(-50%) scale(1.25); opacity: 1; }
+}
+
+@keyframes session-orbit-turn {
+  to { transform: translateX(-50%) rotate(345deg); }
+}
+
+@keyframes session-belt-flow { to { background-position-x: 24px; } }
+
+@media (max-width: 480px) {
+  .session-animation { height: 204px; }
+  .session-sync-orbit { width: min(305px, 92%); }
+  .session-conveyor-package { left: 11%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-animation-glow,
+  .session-sync-orbit,
+  .session-box,
+  .session-scan-line,
+  .session-scan-flash,
+  .session-conveyor,
+  .session-conveyor-package,
+  .session-data-chip {
+    animation: none;
+  }
+
+  .session-box { transform: none; opacity: 1; }
+  .session-scan-line { left: 50%; opacity: .65; }
+  .session-scan-flash { transform: translate(-50%, -50%); opacity: .4; }
+  .session-conveyor { background-position: 0; }
+  .session-conveyor-package { transform: none; opacity: 1; }
+  .session-data-chip { transform: none; opacity: 1; }
+}
