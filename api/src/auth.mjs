@@ -2196,6 +2196,89 @@ export async function createAuthApi(pool, options = {}) {
       json(res,200,{invoice}); return true;
     }
 
+    const productMatch = new RegExp(`^${API}/tenants/(${UUID})/products/(${UUID})$`, "i").exec(path);
+    if ((method === "PUT" || method === "DELETE") && productMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const tenantId = productMatch[1].toLowerCase(); const productId = productMatch[2].toLowerCase();
+      if (method === "DELETE") {
+        await transaction(async (client) => {
+          await tenantAccess(client, session, tenantId, "catalog.manage");
+          const { rows: [current] } = await client.query("SELECT id,status FROM stockroom.products WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, productId]);
+          if (!current) throw new HttpError(404, "not_found");
+          if (current.status === "archived") return;
+          const { rows: [usage] } = await client.query(
+            `SELECT
+               EXISTS(SELECT 1 FROM stockroom.stock_balances WHERE tenant_id=$1 AND product_id=$2 AND quantity_on_hand>0) AS has_stock,
+               EXISTS(SELECT 1 FROM stockroom.purchase_order_lines l JOIN stockroom.purchase_orders o ON o.tenant_id=l.tenant_id AND o.id=l.purchase_order_id WHERE l.tenant_id=$1 AND l.product_id=$2 AND o.status IN ('draft','confirmed','partially_received')) OR
+               EXISTS(SELECT 1 FROM stockroom.sales_order_lines l JOIN stockroom.sales_orders o ON o.tenant_id=l.tenant_id AND o.id=l.sales_order_id WHERE l.tenant_id=$1 AND l.product_id=$2 AND o.status IN ('draft','confirmed','partially_dispatched')) OR
+               EXISTS(SELECT 1 FROM stockroom.stock_reservations WHERE tenant_id=$1 AND product_id=$2 AND status='active') OR
+               EXISTS(SELECT 1 FROM stockroom.stock_document_lines l JOIN stockroom.stock_documents d ON d.tenant_id=l.tenant_id AND d.id=l.document_id WHERE l.tenant_id=$1 AND l.product_id=$2 AND d.status IN ('in_transit','partially_received')) OR
+               EXISTS(SELECT 1 FROM stockroom.stock_document_lines l JOIN stockroom.stock_counts c ON c.tenant_id=l.tenant_id AND c.stock_document_id=l.document_id WHERE l.tenant_id=$1 AND l.product_id=$2 AND c.count_status IN ('in_progress','submitted')) AS has_open_orders`,
+            [tenantId, productId]
+          );
+          if (usage.has_stock) throw new HttpError(409, "product_has_stock");
+          if (usage.has_open_orders) throw new HttpError(409, "product_has_open_orders");
+          await client.query("UPDATE stockroom.products SET status='archived',updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, productId]);
+          await auditLocation(client, req, tenantId, session.user_id, "product.archived", "product", productId, {});
+        });
+        json(res, 200, { productId, archived: true }); return true;
+      }
+
+      const body = await readJson(req);
+      requireKeys(body, ["sku", "name", "unit", "trackBatches"], ["taxTreatment", "hsnCode", "gstRate", "cess"]);
+      const sku = typeof body.sku === "string" ? body.sku.trim().toUpperCase() : "";
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      const unitCodes = { Piece: "piece", Box: "box", Kg: "kg", Gram: "g", Litre: "l", Meter: "m" };
+      const fields = {};
+      if (!/^[A-Z0-9][A-Z0-9._/-]{0,79}$/.test(sku)) fields.sku = "Use 1 to 80 letters, digits, dots, dashes, underscores, or slashes for the SKU.";
+      if (!name || [...name].length > 150 || /[\u0000-\u001f\u007f]/u.test(name)) fields.name = "Enter a product name between 1 and 150 characters.";
+      if (typeof body.unit !== "string" || !unitCodes[body.unit]) fields.unit = "Choose a supported base unit.";
+      if (typeof body.trackBatches !== "boolean") fields.trackBatches = "Choose whether this product tracks batches.";
+      const treatment = body.taxTreatment == null ? null : body.taxTreatment;
+      const treatments = new Set(["taxable", "exempt", "nil-rated", "non-gst"]);
+      const validRate = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
+      if (treatment !== null && !treatments.has(treatment)) fields.taxTreatment = "Choose a supported tax treatment.";
+      if (treatment === "taxable" && !validRate(body.gstRate)) fields.gstRate = "Enter a GST rate from 0 to 100 with up to 2 decimal places.";
+      else if (body.gstRate !== undefined && (treatment !== "taxable" || !validRate(body.gstRate))) fields.gstRate = "GST rate is only allowed for taxable products.";
+      if (body.cess !== undefined && (treatment !== "taxable" || !validRate(body.cess))) fields.cess = "Cess is only allowed for taxable products and must be from 0 to 100 with up to 2 decimal places.";
+      if (body.hsnCode != null && (typeof body.hsnCode !== "string" || !/^\d{2,8}$/.test(body.hsnCode))) fields.hsnCode = "HSN must contain 2 to 8 digits.";
+      if (Object.keys(fields).length) throw new HttpError(400, "validation_failed", fields);
+      try {
+        const product = await transaction(async (client) => {
+          await tenantAccess(client, session, tenantId, "catalog.manage");
+          const { rows: [current] } = await client.query("SELECT id,unit_id,track_batches FROM stockroom.products WHERE tenant_id=$1 AND id=$2 AND status='active' FOR UPDATE", [tenantId, productId]);
+          if (!current) throw new HttpError(404, "not_found");
+          const { rows: [unit] } = await client.query("SELECT id,name FROM stockroom.units WHERE code=$1", [unitCodes[body.unit]]);
+          if (!unit) throw new HttpError(400, "validation_failed", { unit: "Choose a supported base unit." });
+          if ((current.unit_id !== unit.id || current.track_batches !== body.trackBatches)) {
+            const { rows: [history] } = await client.query(
+              `SELECT EXISTS(SELECT 1 FROM stockroom.stock_balances WHERE tenant_id=$1 AND product_id=$2) OR
+                      EXISTS(SELECT 1 FROM stockroom.product_batches WHERE tenant_id=$1 AND product_id=$2) OR
+                      EXISTS(SELECT 1 FROM stockroom.stock_document_lines WHERE tenant_id=$1 AND product_id=$2) OR
+                      EXISTS(SELECT 1 FROM stockroom.purchase_order_lines WHERE tenant_id=$1 AND product_id=$2) OR
+                      EXISTS(SELECT 1 FROM stockroom.sales_order_lines WHERE tenant_id=$1 AND product_id=$2) AS has_history`,
+              [tenantId, productId]
+            );
+            if (history.has_history) throw new HttpError(409, "product_has_history");
+          }
+          const { rows: [row] } = await client.query(
+            `UPDATE stockroom.products SET sku=$3,name=$4,unit_id=$5,track_batches=$6,tax_treatment=$7,hsn_code=$8,gst_rate=$9,cess_rate=$10,updated_at=now()
+              WHERE tenant_id=$1 AND id=$2 AND status='active'
+              RETURNING id,sku,name,unit_id,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches`,
+            [tenantId, productId, sku, name, unit.id, body.trackBatches, treatment, body.hsnCode || null, body.gstRate ?? null, body.cess ?? null]
+          );
+          await auditLocation(client, req, tenantId, session.user_id, "product.updated", "product", productId, { sku, name, unit: unit.name });
+          return productResponse({ ...row, unit: unit.name });
+        });
+        json(res, 200, { product }); return true;
+      } catch (error) {
+        if (error.code === "23505" && error.constraint === "products_sku_uq") throw new HttpError(409, "sku_conflict");
+        throw error;
+      }
+    }
+
     const productTaxMatch = new RegExp(`^${API}/tenants/(${UUID})/products/(${UUID})/tax$`, "i").exec(path);
     if (method === "PUT" && productTaxMatch) {
       const session = await currentSession(req, false);

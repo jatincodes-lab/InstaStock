@@ -78,6 +78,17 @@ export function createAuthClient(options?: {
     gstRate?: number;
     cess?: number;
   }): Promise<Product>;
+  updateProduct(tenantId: string, productId: string, input: {
+    sku: string;
+    name: string;
+    unit: string;
+    trackBatches: boolean;
+    taxTreatment?: "taxable" | "exempt" | "nil-rated" | "non-gst" | null;
+    hsnCode?: string;
+    gstRate?: number;
+    cess?: number;
+  }): Promise<Product>;
+  deleteProduct(tenantId: string, productId: string): Promise<void>;
   updateProductTax(tenantId: string, productId: string, input: { taxTreatment: "taxable" | "exempt" | "nil-rated" | "non-gst"; hsnCode?: string; gstRate?: number; cess?: number }): Promise<Product>;
   openingStock(tenantId: string, warehouseId: string): Promise<OpeningStockSnapshot>;
   postOpeningStock(tenantId: string, warehouseId: string, input: OpeningStockRequest): Promise<OpeningStockSnapshot & { documentId: string; documentNumber: string }>;

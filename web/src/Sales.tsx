@@ -93,8 +93,10 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
   const [selectedInvoice, setSelectedInvoice] = useState<SalesInvoice>(); const [paymentAmount, setPaymentAmount] = useState(""); const [paymentMethod, setPaymentMethod] = useState("upi"); const [paymentDate, setPaymentDate] = useState(today()); const [paymentReference, setPaymentReference] = useState("");
   const [priceDispatchId, setPriceDispatchId] = useState(""); const [invoicePriceInputs, setInvoicePriceInputs] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState(""); const [busy, setBusy] = useState(false); const dialogRef = useRef<HTMLDialogElement>(null);
+  const [statusConfirmation, setStatusConfirmation] = useState<"cancelled" | "closed">(); const [statusConfirmationError, setStatusConfirmationError] = useState(""); const statusConfirmationRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => { const dialog = dialogRef.current; if (dialogMode && dialog && !dialog.open) dialog.showModal(); if (!dialogMode && dialog?.open) dialog.close(); }, [dialogMode]);
+  useEffect(() => { const dialog = statusConfirmationRef.current; if (statusConfirmation && dialog && !dialog.open) dialog.showModal(); if (!statusConfirmation && dialog?.open) dialog.close(); }, [statusConfirmation]);
   useEffect(() => {
     if (dialogMode !== "edit" || !customerListOpen) return;
     let current = true; setCustomerError(""); setCustomerLoading(true);
@@ -214,10 +216,19 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
   }
   async function runStatus(status: "confirmed" | "cancelled" | "closed") {
     if (!selectedOrder || busy) return;
-    const question = status === "confirmed" ? `Confirm ${selectedOrder.orderNumber} and reserve stock?` : status === "cancelled" ? `Cancel ${selectedOrder.orderNumber}? Reserved stock will be released.` : `Close ${selectedOrder.orderNumber}? Any unshipped quantity will be cancelled and its reservation released.`;
-    if (status !== "confirmed" && !window.confirm(question)) return;
+    if (status !== "confirmed") { setStatusConfirmationError(""); setStatusConfirmation(status); return; }
+    await applyStatus(status);
+  }
+  async function applyStatus(status: "confirmed" | "cancelled" | "closed") {
+    if (!selectedOrder || busy) return;
     setBusy(true); setFormError("");
-    try { setSelectedOrder(await onSetStatus(selectedOrder.id, status)); onReload(); } catch (error) { setFormError(errorMessage(error)); } finally { setBusy(false); }
+    try { setSelectedOrder(await onSetStatus(selectedOrder.id, status)); onReload(); if (status !== "confirmed") setStatusConfirmation(undefined); }
+    catch (error) { if (status !== "confirmed") setStatusConfirmationError(errorMessage(error)); else setFormError(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+  async function confirmStatusChange() {
+    if (!statusConfirmation || busy) return;
+    await applyStatus(statusConfirmation);
   }
   async function postDispatch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (busy || !selectedOrder) return;
@@ -296,6 +307,13 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
         {selectedInvoice.payments.length > 0 && <section className="invoice-payment-history"><h3>Payment history</h3>{selectedInvoice.payments.map((payment) => <div key={payment.id}><span>{formatInvoiceDate(payment.paidOn)} · {payment.method.replaceAll("_", " ")}{payment.reference ? ` · ${payment.reference}` : ""}{payment.reversalReason && <small className="invoice-reversal-note">Reversed: {payment.reversalReason}</small>}</span><strong>{money(payment.amount)} · {payment.status}</strong>{invoiceActions.canRecordPayments && payment.status === "posted" && <Button type="button" variant="ghost" disabled={busy} onClick={() => void reversePayment(payment)}>Reverse</Button>}</div>)}</section>}
         {formError && <p className="product-error" role="alert">{formError}</p>}</div><footer className="product-dialog-actions invoice-actions"><Button type="button" variant="ghost" onClick={() => setDialogMode("detail")}>Back to order</Button></footer>
       </div>}
+    </dialog>
+    <dialog ref={statusConfirmationRef} className="product-dialog sales-confirm-dialog" role="alertdialog" aria-labelledby="sales-status-confirm-title" aria-describedby="sales-status-confirm-description" onCancel={(event) => { event.preventDefault(); if (!busy) setStatusConfirmation(undefined); }} onClose={() => { if (!busy) setStatusConfirmation(undefined); }}>
+      <form className="product-dialog-form" onSubmit={(event) => { event.preventDefault(); void confirmStatusChange(); }}>
+        <header className="product-dialog-header"><div><p className="dash-eyebrow">SALES ORDER</p><h2 id="sales-status-confirm-title">{statusConfirmation === "cancelled" ? "Cancel this order?" : "Close this order?"}</h2><p>{selectedOrder?.orderNumber} · {selectedOrder?.customer.name}</p></div></header>
+        <div className="product-dialog-body"><p id="sales-status-confirm-description" className="sales-confirm-copy">{statusConfirmation === "cancelled" ? "The order will be cancelled. Any reserved stock will be released. Dispatched items will remain in your records." : "Any unshipped quantity will be cancelled and its reservation released. Dispatched items will remain in your records."}</p>{statusConfirmationError && <p className="product-error" role="alert">{statusConfirmationError}</p>}</div>
+        <footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => setStatusConfirmation(undefined)}>Keep order</Button><Button type="submit" className={statusConfirmation === "cancelled" ? "sales-confirm-danger" : undefined} disabled={busy}>{busy ? "Saving…" : statusConfirmation === "cancelled" ? "Cancel order" : "Close order"}</Button></footer>
+      </form>
     </dialog>
   </>;
 }

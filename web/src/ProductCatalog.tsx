@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Package, Plus, Search, X } from "lucide-react";
+import { Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 
 type TaxTreatment = "taxable" | "exempt" | "nil-rated" | "non-gst" | "";
-type ProductTaxInput = { taxTreatment: Exclude<TaxTreatment, "">; hsnCode?: string; gstRate?: number; cess?: number };
 export type ProductStock = { id: string; productId: string; warehouseId: string; quantity: number; unitCost?: number; batchNumber?: string; manufacturedAt?: string; expiresAt?: string; mrp?: number };
 export type Product = {
   id: string;
@@ -27,7 +26,7 @@ const taxLabels: Record<Exclude<TaxTreatment, "">, string> = {
   "non-gst": "Non-GST",
 };
 
-export default function ProductCatalog({ products, onAdd, onUpdateTax, loading, loadError, onReload, warehouseId, branchName, warehouseName, locationLabels }: { products: Product[]; onAdd: (input: { sku: string; name: string; unit: string; trackBatches: boolean; taxTreatment?: Exclude<TaxTreatment, "">; hsnCode?: string; gstRate?: number; cess?: number }) => Promise<Product>; onUpdateTax: (productId: string, input: ProductTaxInput) => Promise<void>; loading: boolean; loadError: string; onReload: () => void; warehouseId: string; branchName: string; warehouseName: string; locationLabels: Record<string, string> }) {
+export default function ProductCatalog({ products, onAdd, onUpdate, onDelete, loading, loadError, onReload, warehouseId, branchName, warehouseName, locationLabels }: { products: Product[]; onAdd: (input: { sku: string; name: string; unit: string; trackBatches: boolean; taxTreatment?: Exclude<TaxTreatment, "">; hsnCode?: string; gstRate?: number; cess?: number }) => Promise<Product>; onUpdate: (productId: string, input: { sku: string; name: string; unit: string; trackBatches: boolean; taxTreatment?: Exclude<TaxTreatment, ""> | null; hsnCode?: string; gstRate?: number; cess?: number }) => Promise<void>; onDelete: (productId: string) => Promise<void>; loading: boolean; loadError: string; onReload: () => void; warehouseId: string; branchName: string; warehouseName: string; locationLabels: Record<string, string> }) {
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
   const [name, setName] = useState("");
@@ -41,7 +40,8 @@ export default function ProductCatalog({ products, onAdd, onUpdateTax, loading, 
   const [sku, setSku] = useState("");
   const [saving, setSaving] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [taxEditing, setTaxEditing] = useState<Product>(); const [taxTreatmentEdit, setTaxTreatmentEdit] = useState<TaxTreatment>(""); const [hsnCodeEdit, setHsnCodeEdit] = useState(""); const [gstRateEdit, setGstRateEdit] = useState(""); const [cessEdit, setCessEdit] = useState(""); const [taxError, setTaxError] = useState(""); const [taxSaving, setTaxSaving] = useState(false); const taxDialogRef = useRef<HTMLDialogElement>(null);
+  const [taxEditing, setTaxEditing] = useState<Product>(); const [skuEdit, setSkuEdit] = useState(""); const [nameEdit, setNameEdit] = useState(""); const [unitEdit, setUnitEdit] = useState("Piece"); const [trackBatchesEdit, setTrackBatchesEdit] = useState(false); const [taxTreatmentEdit, setTaxTreatmentEdit] = useState<TaxTreatment>(""); const [hsnCodeEdit, setHsnCodeEdit] = useState(""); const [gstRateEdit, setGstRateEdit] = useState(""); const [cessEdit, setCessEdit] = useState(""); const [taxError, setTaxError] = useState(""); const [taxSaving, setTaxSaving] = useState(false); const taxDialogRef = useRef<HTMLDialogElement>(null);
+  const [deletingProduct, setDeletingProduct] = useState<Product>(); const [deleteError, setDeleteError] = useState(""); const [deleting, setDeleting] = useState(false); const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
     return term ? products.filter((product) => `${product.name} ${product.sku}`.toLowerCase().includes(term)) : products;
@@ -57,6 +57,11 @@ export default function ProductCatalog({ products, onAdd, onUpdateTax, loading, 
     if (taxEditing && dialog && !dialog.open) dialog.showModal();
     if (!taxEditing && dialog?.open) dialog.close();
   }, [taxEditing]);
+  useEffect(() => {
+    const dialog = deleteDialogRef.current;
+    if (deletingProduct && dialog && !dialog.open) dialog.showModal();
+    if (!deletingProduct && dialog?.open) dialog.close();
+  }, [deletingProduct]);
 
   function beginCreate() {
     setSku(`SKU-${crypto.randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase()}`);
@@ -65,23 +70,35 @@ export default function ProductCatalog({ products, onAdd, onUpdateTax, loading, 
   }
 
   function beginTaxEdit(product: Product) {
-    setTaxEditing(product); setTaxTreatmentEdit(product.taxTreatment || ""); setHsnCodeEdit(product.hsnCode || ""); setGstRateEdit(product.gstRate === undefined ? "" : String(product.gstRate)); setCessEdit(product.cess === undefined ? "" : String(product.cess)); setTaxError("");
+    setTaxEditing(product); setSkuEdit(product.sku); setNameEdit(product.name); setUnitEdit(product.unit); setTrackBatchesEdit(product.trackBatches); setTaxTreatmentEdit(product.taxTreatment || ""); setHsnCodeEdit(product.hsnCode || ""); setGstRateEdit(product.gstRate === undefined ? "" : String(product.gstRate)); setCessEdit(product.cess === undefined ? "" : String(product.cess)); setTaxError("");
   }
 
   async function saveTax(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!taxEditing || taxSaving) return;
     const gstRateValue = gstRateEdit === "" ? undefined : Number(gstRateEdit); const cessValue = cessEdit === "" ? undefined : Number(cessEdit);
-    if (!taxTreatmentEdit) return setTaxError("Choose the product tax treatment.");
+    const productName = nameEdit.trim();
+    if (!productName) return setTaxError("Enter a product name.");
+    if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,79}$/.test(skuEdit.trim())) return setTaxError("Use 1 to 80 letters, numbers, dots, dashes, underscores, or slashes for the SKU.");
     if (taxTreatmentEdit === "taxable" && (gstRateValue === undefined || !Number.isFinite(gstRateValue) || gstRateValue < 0 || gstRateValue > 100)) return setTaxError("Enter the GST rate from 0 to 100%.");
     if (cessValue !== undefined && (!Number.isFinite(cessValue) || cessValue < 0 || cessValue > 100)) return setTaxError("Enter the cess rate from 0 to 100%.");
-    if (!/^\d{2,8}$/.test(hsnCodeEdit)) return setTaxError("Enter the product HSN code using 2 to 8 digits.");
+    if (hsnCodeEdit && !/^\d{2,8}$/.test(hsnCodeEdit)) return setTaxError("Enter the product HSN code using 2 to 8 digits.");
     setTaxSaving(true); setTaxError("");
-    try { await onUpdateTax(taxEditing.id, { taxTreatment: taxTreatmentEdit, hsnCode: hsnCodeEdit || undefined, gstRate: taxTreatmentEdit === "taxable" ? gstRateValue : undefined, cess: taxTreatmentEdit === "taxable" ? cessValue : undefined }); setTaxEditing(undefined); }
+    try { await onUpdate(taxEditing.id, { sku: skuEdit.trim(), name: productName, unit: unitEdit, trackBatches: trackBatchesEdit, taxTreatment: taxTreatmentEdit || null, hsnCode: hsnCodeEdit || undefined, gstRate: taxTreatmentEdit === "taxable" ? gstRateValue : undefined, cess: taxTreatmentEdit === "taxable" ? cessValue : undefined }); setTaxEditing(undefined); }
     catch (cause) {
       const code = cause && typeof cause === "object" && "code" in cause ? String(cause.code) : ""; const fieldErrors = cause && typeof cause === "object" && "fields" in cause ? cause.fields : null;
       const fields = fieldErrors && typeof fieldErrors === "object" && !Array.isArray(fieldErrors) ? Object.values(fieldErrors as Record<string, string>) : [];
-      setTaxError(code === "unauthenticated" ? "Your session expired. Sign in again before saving." : code === "not_found" || code === "forbidden" ? "You do not have permission to edit product tax details." : code === "validation_failed" ? fields.join(" ") || "Check the tax details and try again." : "Could not update product tax details. Try again.");
+      setTaxError(code === "unauthenticated" ? "Your session expired. Sign in again before saving." : code === "not_found" || code === "forbidden" ? "You do not have permission to edit this product." : code === "product_has_history" ? "Base unit and batch tracking cannot change after stock or transaction history exists." : code === "sku_conflict" ? "That SKU is already used in this workspace." : code === "validation_failed" ? fields.join(" ") || "Check the product details and try again." : "Could not update this product. Try again.");
     } finally { setTaxSaving(false); }
+  }
+
+  async function confirmDelete() {
+    if (!deletingProduct || deleting) return;
+    setDeleting(true); setDeleteError("");
+    try { await onDelete(deletingProduct.id); setDeletingProduct(undefined); }
+    catch (cause) {
+      const code = cause && typeof cause === "object" && "code" in cause ? String(cause.code) : "";
+      setDeleteError(code === "unauthenticated" ? "Your session expired. Sign in again before deleting." : code === "not_found" || code === "forbidden" ? "You do not have permission to delete this product." : code === "product_has_stock" ? "Move or adjust this product’s stock to zero before deleting it." : code === "product_has_open_orders" ? "This product is on an open order, transfer, or stock count. Complete or cancel it first." : "Could not delete this product. Try again.");
+    } finally { setDeleting(false); }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -109,7 +126,7 @@ export default function ProductCatalog({ products, onAdd, onUpdateTax, loading, 
     <div className="dash-page-heading product-heading"><div><p className="dash-eyebrow">INVENTORY</p><h1>Products</h1><p>{loading ? "Loading your catalog…" : `Your product catalog for ${products.length ? `${products.length} ${products.length === 1 ? "item" : "items"}` : "this workspace"}.`}</p></div><Button onClick={beginCreate} disabled={loading || Boolean(loadError)}><Plus size={15} />Add product</Button></div>
     {loadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load products</h2><p>{loadError}</p><Button variant="ghost" onClick={onReload}>Try again</Button></section> : loading ? <p className="auth-working" role="status">Loading products…</p> : <>
       {products.length > 0 && <label className="product-search"><Search size={16} /><Input aria-label="Search products" placeholder="Search products or SKU" value={query} onChange={(event) => setQuery(event.target.value)} /></label>}
-      {products.length === 0 ? <section className="dash-card product-empty"><span className="empty-illustration"><Package size={26} strokeWidth={1.4} /></span><h2>Your catalog starts here</h2><p>Add products one at a time. You can import a file after the basics are in place.</p><Button onClick={beginCreate}><Plus size={15} />Add first product</Button></section> : filtered.length === 0 ? <section className="dash-card product-no-results"><h2>No matching products</h2><p>Try another name or SKU.</p></section> : <div className="dash-card product-table-wrap"><table className="product-table"><thead><tr><th scope="col">SKU</th><th scope="col">Product</th><th scope="col">Base unit</th><th scope="col">Tax</th><th scope="col">On hand</th></tr></thead><tbody>{filtered.map((product) => { const currentStock = product.stockByLocation.filter((stock) => stock.warehouseId === warehouseId); const total = currentStock.reduce((sum, stock) => sum + stock.quantity, 0); const hasStock = currentStock.length > 0; return <tr key={product.id}><td><span className="sku">{product.sku}</span></td><td className="product-name-cell">{product.name}{product.trackBatches && <small className="batch-tracked-label">Batch tracked</small>}</td><td>{product.unit}</td><td>{product.taxTreatment === "taxable" ? <>{product.gstRate}% GST{product.hsnCode && <small className="product-hsn">HSN {product.hsnCode}</small>}</> : product.taxTreatment ? taxLabels[product.taxTreatment] : "Not set"}<Button type="button" variant="ghost" className="product-tax-edit" aria-label={`${product.taxTreatment ? "Edit" : "Set"} tax details for ${product.name}`} onClick={() => beginTaxEdit(product)}>{product.taxTreatment ? "Edit tax" : "Set tax"}</Button></td><td className="product-stock-cell">{hasStock ? <>{total.toLocaleString(undefined, { maximumFractionDigits: 3 })} {product.unit}<small className="product-stock-location">{locationLabels[warehouseId] ?? warehouseName}</small></> : "—"}</td></tr>; })}</tbody></table><p className="product-note">On-hand quantities are shown for {locationLabels[warehouseId] ?? `${branchName} · ${warehouseName}`}.</p></div>}
+      {products.length === 0 ? <section className="dash-card product-empty"><span className="empty-illustration"><Package size={26} strokeWidth={1.4} /></span><h2>Your catalog starts here</h2><p>Add products one at a time. You can import a file after the basics are in place.</p><Button onClick={beginCreate}><Plus size={15} />Add first product</Button></section> : filtered.length === 0 ? <section className="dash-card product-no-results"><h2>No matching products</h2><p>Try another name or SKU.</p></section> : <div className="dash-card product-table-wrap"><table className="product-table"><thead><tr><th scope="col">SKU</th><th scope="col">Product</th><th scope="col">Base unit</th><th scope="col">Tax</th><th scope="col">On hand</th><th scope="col">Actions</th></tr></thead><tbody>{filtered.map((product) => { const currentStock = product.stockByLocation.filter((stock) => stock.warehouseId === warehouseId); const total = currentStock.reduce((sum, stock) => sum + stock.quantity, 0); const hasStock = currentStock.length > 0; return <tr key={product.id}><td><span className="sku">{product.sku}</span></td><td className="product-name-cell">{product.name}{product.trackBatches && <small className="batch-tracked-label">Batch tracked</small>}</td><td>{product.unit}</td><td>{product.taxTreatment === "taxable" ? <>{product.gstRate}% GST{product.hsnCode && <small className="product-hsn">HSN {product.hsnCode}</small>}</> : product.taxTreatment ? taxLabels[product.taxTreatment] : "Not set"}</td><td className="product-stock-cell">{hasStock ? <>{total.toLocaleString(undefined, { maximumFractionDigits: 3 })} {product.unit}<small className="product-stock-location">{locationLabels[warehouseId] ?? warehouseName}</small></> : "—"}</td><td className="product-row-actions"><Button type="button" variant="ghost" className="product-icon-action" aria-label={`Edit ${product.name}`} title="Edit product" onClick={() => beginTaxEdit(product)}><Pencil size={15} /></Button><Button type="button" variant="ghost" className="product-icon-action is-destructive" aria-label={`Delete ${product.name}`} title="Delete product" onClick={() => { setDeleteError(""); setDeletingProduct(product); }}><Trash2 size={15} /></Button></td></tr>; })}</tbody></table><p className="product-note">On-hand quantities are shown for {locationLabels[warehouseId] ?? `${branchName} · ${warehouseName}`}.</p></div>}
     </>}
 
     <dialog ref={dialogRef} className="product-dialog" aria-labelledby="product-dialog-title" onCancel={(event) => { event.preventDefault(); if (!saving) setCreating(false); }} onClose={() => { if (!saving) setCreating(false); }}>
@@ -130,14 +147,27 @@ export default function ProductCatalog({ products, onAdd, onUpdateTax, loading, 
         <footer className="product-dialog-actions"><Button type="button" variant="ghost" onClick={() => setCreating(false)} disabled={saving}>Cancel</Button><Button type="submit" disabled={saving}>{saving ? "Saving…" : "Add product"}<Plus size={15} /></Button></footer>
       </form>
     </dialog>
-    <dialog ref={taxDialogRef} className="product-dialog" aria-labelledby="product-tax-dialog-title" onCancel={(event) => { event.preventDefault(); if (!taxSaving) setTaxEditing(undefined); }} onClose={() => { if (!taxSaving) setTaxEditing(undefined); }}>
-      <form className="product-dialog-form" onSubmit={saveTax}><header className="product-dialog-header"><div><p className="dash-eyebrow">PRODUCT TAX</p><h2 id="product-tax-dialog-title">Tax details</h2><p>{taxEditing?.name} · {taxEditing?.sku}</p></div><button className="product-dialog-close" type="button" aria-label="Close dialog" disabled={taxSaving} onClick={() => setTaxEditing(undefined)}><X size={18} /></button></header>
-        <div className="product-dialog-body product-tax-edit-body"><div className="product-field"><Label htmlFor="product-tax-treatment-edit">Tax treatment <span aria-hidden="true">*</span></Label><select id="product-tax-treatment-edit" value={taxTreatmentEdit} onChange={(event) => { const treatment = event.target.value as TaxTreatment; setTaxTreatmentEdit(treatment); setTaxError(""); if (treatment !== "taxable") { setGstRateEdit(""); setCessEdit(""); } }} required><option value="">Choose tax treatment</option><option value="taxable">Taxable</option><option value="exempt">Exempt</option><option value="nil-rated">Nil-rated</option><option value="non-gst">Non-GST</option></select></div>
-          {taxTreatmentEdit && <div className="product-field"><Label htmlFor="product-hsn-edit">HSN code <span aria-hidden="true">*</span></Label><Input id="product-hsn-edit" inputMode="numeric" maxLength={8} placeholder="2 to 8 digits" value={hsnCodeEdit} onChange={(event) => { setHsnCodeEdit(event.target.value.replace(/\D/g, "")); setTaxError(""); }} required /></div>}
-          {taxTreatmentEdit === "taxable" && <><div className="product-field"><Label htmlFor="product-gst-rate-edit">GST rate (%) <span aria-hidden="true">*</span></Label><Input id="product-gst-rate-edit" type="number" inputMode="decimal" min="0" max="100" step="0.01" value={gstRateEdit} onChange={(event) => { setGstRateEdit(event.target.value); setTaxError(""); }} required /></div><div className="product-field"><Label htmlFor="product-cess-edit">Cess (%) <span className="field-optional">Optional</span></Label><Input id="product-cess-edit" type="number" inputMode="decimal" min="0" max="100" step="0.01" value={cessEdit} onChange={(event) => { setCessEdit(event.target.value); setTaxError(""); }} /></div></>}
-          <p className="product-tax-hint">This changes tax details for future invoices only. Issued invoices keep their saved tax values.</p>{taxError && <p className="product-error" role="alert">{taxError}</p>}
-        </div><footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={taxSaving} onClick={() => setTaxEditing(undefined)}>Cancel</Button><Button type="submit" disabled={taxSaving}>{taxSaving ? "Saving…" : "Save tax details"}</Button></footer>
+    <dialog ref={taxDialogRef} className="product-dialog" aria-labelledby="product-edit-dialog-title" onCancel={(event) => { event.preventDefault(); if (!taxSaving) setTaxEditing(undefined); }} onClose={() => { if (!taxSaving) setTaxEditing(undefined); }}>
+      <form className="product-dialog-form" onSubmit={saveTax}><header className="product-dialog-header"><div><p className="dash-eyebrow">INVENTORY</p><h2 id="product-edit-dialog-title">Edit product</h2><p>Update the catalog details for {taxEditing?.name}.</p></div><button className="product-dialog-close" type="button" aria-label="Close dialog" disabled={taxSaving} onClick={() => setTaxEditing(undefined)}><X size={18} /></button></header>
+        <div className="product-dialog-body product-edit-body">
+          <div className="product-field"><Label htmlFor="product-sku-edit">SKU <span aria-hidden="true">*</span></Label><Input id="product-sku-edit" maxLength={80} value={skuEdit} onChange={(event) => { setSkuEdit(event.target.value); setTaxError(""); }} required /></div>
+          <div className="product-field"><Label htmlFor="product-name-edit">Product name <span aria-hidden="true">*</span></Label><Input id="product-name-edit" autoFocus maxLength={150} value={nameEdit} onChange={(event) => { setNameEdit(event.target.value); setTaxError(""); }} required /></div>
+          <div className="product-field"><Label htmlFor="product-unit-edit">Base unit <span aria-hidden="true">*</span></Label><select id="product-unit-edit" value={unitEdit} onChange={(event) => { setUnitEdit(event.target.value); setTaxError(""); }} required><option>Piece</option><option>Box</option><option>Kg</option><option>Gram</option><option>Litre</option><option>Meter</option></select></div>
+          <label className="product-batch-toggle"><input type="checkbox" checked={trackBatchesEdit} onChange={(event) => { setTrackBatchesEdit(event.target.checked); setTaxError(""); }} /><span><strong>Track batches</strong><small>Store batch quantities, dates, and prices separately.</small></span></label>
+          <details className="product-tax-details" open><summary>GST &amp; tax details <span>Optional</span></summary><div className="product-tax-fields">
+            <div className="product-field"><Label htmlFor="product-tax-treatment-edit">Tax treatment</Label><select id="product-tax-treatment-edit" value={taxTreatmentEdit} onChange={(event) => { const treatment = event.target.value as TaxTreatment; setTaxTreatmentEdit(treatment); setTaxError(""); if (treatment !== "taxable") { setGstRateEdit(""); setCessEdit(""); } }}><option value="">Set later</option><option value="taxable">Taxable</option><option value="exempt">Exempt</option><option value="nil-rated">Nil-rated</option><option value="non-gst">Non-GST</option></select></div>
+            {taxTreatmentEdit && <div className="product-field"><Label htmlFor="product-hsn-edit">HSN code <span className="field-optional">Optional</span></Label><Input id="product-hsn-edit" inputMode="numeric" maxLength={8} placeholder="2 to 8 digits" value={hsnCodeEdit} onChange={(event) => { setHsnCodeEdit(event.target.value.replace(/\D/g, "")); setTaxError(""); }} /></div>}
+            {taxTreatmentEdit === "taxable" && <><div className="product-field"><Label htmlFor="product-gst-rate-edit">GST rate (%) <span aria-hidden="true">*</span></Label><Input id="product-gst-rate-edit" type="number" inputMode="decimal" min="0" max="100" step="0.01" value={gstRateEdit} onChange={(event) => { setGstRateEdit(event.target.value); setTaxError(""); }} required /></div><div className="product-field"><Label htmlFor="product-cess-edit">Cess (%) <span className="field-optional">Optional</span></Label><Input id="product-cess-edit" type="number" inputMode="decimal" min="0" max="100" step="0.01" value={cessEdit} onChange={(event) => { setCessEdit(event.target.value); setTaxError(""); }} /></div></>}
+          </div><p className="product-tax-hint">Issued invoices keep their saved product and tax values.</p></details>
+          {taxError && <p className="product-error" role="alert">{taxError}</p>}
+        </div><footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={taxSaving} onClick={() => setTaxEditing(undefined)}>Cancel</Button><Button type="submit" disabled={taxSaving}>{taxSaving ? "Saving…" : "Save changes"}</Button></footer>
       </form>
+    </dialog>
+    <dialog ref={deleteDialogRef} className="product-dialog product-delete-dialog" aria-labelledby="product-delete-dialog-title" aria-describedby="product-delete-dialog-description" role="alertdialog" onCancel={(event) => { event.preventDefault(); if (!deleting) setDeletingProduct(undefined); }} onClose={() => { if (!deleting) setDeletingProduct(undefined); }}>
+      <div className="product-dialog-form"><header className="product-dialog-header"><div><p className="dash-eyebrow">REMOVE FROM CATALOG</p><h2 id="product-delete-dialog-title">Delete product?</h2><p>{deletingProduct?.name} · {deletingProduct?.sku}</p></div><button className="product-dialog-close" type="button" aria-label="Close dialog" disabled={deleting} onClick={() => setDeletingProduct(undefined)}><X size={18} /></button></header>
+        <div className="product-dialog-body"><p id="product-delete-dialog-description" className="product-delete-description">This removes the product from the active catalog. Existing transaction history is preserved. Products with stock or open orders cannot be deleted.</p>{deleteError && <p className="product-error" role="alert">{deleteError}</p>}</div>
+        <footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={deleting} onClick={() => setDeletingProduct(undefined)}>Cancel</Button><Button type="button" className="product-delete-confirm" disabled={deleting} onClick={() => void confirmDelete()}>{deleting ? "Deleting…" : "Delete product"}<Trash2 size={15} /></Button></footer>
+      </div>
     </dialog>
   </>;
 }

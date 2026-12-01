@@ -50,3 +50,4 @@
   .sales-dialog[open] .product-dialog-header,.sales-dialog[open] .product-dialog-actions,.sales-dialog[open] .invoice-payment-form,.sales-dialog[open] .invoice-payment-history,.sales-dialog[open] .product-error{display:none!important}
   .sales-dialog::backdrop{background:#fff!important}
 }
+.sales-confirm-dialog{width:min(480px,calc(100% - 32px))}.sales-confirm-copy{margin:0;color:#5f6d60;font-size:12px;line-height:1.65}.sales-confirm-danger{background:#b44135!important;color:#fff!important}.sales-confirm-danger:hover:not(:disabled){background:#9e3329!important}.sales-confirm-danger:focus-visible{outline:2px solid #b44135;outline-offset:3px}

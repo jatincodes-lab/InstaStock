@@ -415,6 +415,17 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       return result.product;
     },
 
+    async updateProduct(tenantId, productId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/products/${encodeURIComponent(productId)}`, { root: "/api/v1", method: "PUT", body: input, csrfToken: await csrfToken() });
+      if (!isProduct(result?.product) || result.product.id !== productId) throw new AuthError(0, "invalid_response");
+      return result.product;
+    },
+
+    async deleteProduct(tenantId, productId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/products/${encodeURIComponent(productId)}`, { root: "/api/v1", method: "DELETE", csrfToken: await csrfToken() });
+      if (result?.productId !== productId || result?.archived !== true) throw new AuthError(0, "invalid_response");
+    },
+
     async updateProductTax(tenantId, productId, input) {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/products/${encodeURIComponent(productId)}/tax`, { root: "/api/v1", method: "PUT", body: input, csrfToken: await csrfToken() });
       if (!UUID.test(result?.product?.id) || result.product.id !== productId || result.product.taxTreatment !== input.taxTreatment) throw new AuthError(0, "invalid_response");
