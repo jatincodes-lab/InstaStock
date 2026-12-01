@@ -4,7 +4,9 @@ import type { OpeningStockRequest, OpeningStockSnapshot } from "../OpeningStock"
 import type { StockAdjustmentRequest, StockMovementPage, StockOnHandSnapshot } from "../StockOnHand";
 import type { Contact, ContactFilters, ContactInput } from "../Contacts";
 import type { PurchaseFilters, PurchaseOrder, PurchaseOrderInput, PurchasePage, PurchaseReceiptInput } from "../Purchases";
-import type { SalesDispatchInput, SalesFilters, SalesOrder, SalesOrderInput, SalesPage } from "../Sales";
+import type { DispatchInvoiceRow, SalesDispatchInput, SalesFilters, SalesInvoice, SalesOrder, SalesOrderInput, SalesPage } from "../Sales";
+
+export type InvoiceProfile = { legalName: string; address: string; city: string; state: string; postalCode: string; stateCode: string; email: string; phone: string; gstin: string; taxRegime: "regular" | "composition" | "unregistered"; invoicePrefix: string; footerNote: string };
 
 export type Membership = {
   tenantId: string;
@@ -57,6 +59,13 @@ export function createAuthClient(options?: {
   updateSalesOrder(tenantId: string, orderId: string, input: SalesOrderInput): Promise<SalesOrder>;
   setSalesOrderStatus(tenantId: string, orderId: string, status: "confirmed" | "cancelled" | "closed"): Promise<SalesOrder>;
   dispatchSalesOrder(tenantId: string, orderId: string, input: SalesDispatchInput): Promise<{ id: string; documentNumber: string; replay: boolean }>;
+  invoiceProfile(tenantId: string): Promise<{ profile: InvoiceProfile | null; canManage: boolean }>;
+  updateInvoiceProfile(tenantId: string, profile: InvoiceProfile): Promise<{ profile: InvoiceProfile; canManage: boolean }>;
+  salesInvoices(tenantId: string, orderId: string): Promise<{ dispatches: DispatchInvoiceRow[]; canIssue: boolean; canRecordPayments: boolean }>;
+  issueSalesInvoice(tenantId: string, orderId: string, input: { idempotencyKey: string; dispatchId: string; issuedOn: string; dueOn?: string }): Promise<SalesInvoice>;
+  salesInvoice(tenantId: string, invoiceId: string): Promise<SalesInvoice>;
+  recordInvoicePayment(tenantId: string, invoiceId: string, input: { idempotencyKey: string; amount: string; method: string; paidOn: string; reference?: string }): Promise<SalesInvoice>;
+  reverseInvoicePayment(tenantId: string, invoiceId: string, paymentId: string, reason: string): Promise<SalesInvoice>;
   products(tenantId: string): Promise<Product[]>;
   createProduct(tenantId: string, product: {
     sku: string;

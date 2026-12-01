@@ -134,7 +134,7 @@ function contactInput(body, update = false) {
   let address = null;
   if (body.address !== undefined && body.address !== null) {
     if (!body.address || typeof body.address !== "object" || Array.isArray(body.address)) throw new HttpError(400, "validation_failed");
-    requireKeys(body.address, [], ["label", "address", "city", "state", "postalCode", "countryCode"]);
+    requireKeys(body.address, [], ["label", "address", "city", "state", "stateCode", "postalCode", "countryCode"]);
     const read = (key, max) => {
       const raw = body.address[key] === undefined ? "" : body.address[key];
       if (typeof raw !== "string" || [...raw.trim()].length > max || /[\u0000-\u001f\u007f]/u.test(raw)) throw new HttpError(400, "validation_failed");
@@ -143,9 +143,9 @@ function contactInput(body, update = false) {
     const values = {
       label: read("label", 80) || "Primary",
       address: read("address", 300), city: read("city", 100), state: read("state", 100),
-      postalCode: read("postalCode", 20), countryCode: (read("countryCode", 2) || "IN").toUpperCase(),
+      postalCode: read("postalCode", 20), stateCode: read("stateCode", 2), countryCode: (read("countryCode", 2) || "IN").toUpperCase(),
     };
-    if (!/^[A-Z]{2}$/.test(values.countryCode)) throw new HttpError(400, "validation_failed");
+    if (!/^[A-Z]{2}$/.test(values.countryCode) || values.stateCode && !/^(0[1-9]|1[0-9]|2[0-9]|3[0-8])$/.test(values.stateCode)) throw new HttpError(400, "validation_failed");
     if ([values.address, values.city, values.state, values.postalCode].some(Boolean)) address = values;
   }
   return { name, roles: [...roles].sort(), email, mobile, gstin, address, customerDiscountPercent: roles.includes("customer") ? customerDiscountPercent : null };
@@ -158,7 +158,7 @@ function contactPayload(row) {
     ...(Object.hasOwn(row, "customer_discount_percent") ? { customerDiscountPercent: row.customer_discount_percent } : {}),
     ...(row.address || row.city || row.state || row.postal_code ? { address: {
       ...(row.label ? { label: row.label } : {}), ...(row.address ? { address: row.address } : {}), ...(row.city ? { city: row.city } : {}),
-      ...(row.state ? { state: row.state } : {}), ...(row.postal_code ? { postalCode: row.postal_code } : {}), countryCode: row.country_code || "IN",
+      ...(row.state ? { state: row.state } : {}), ...(row.state_code ? { stateCode: row.state_code } : {}), ...(row.postal_code ? { postalCode: row.postal_code } : {}), countryCode: row.country_code || "IN",
     } } : {}),
   };
 }
@@ -261,6 +261,57 @@ function salesDispatchInput(body) {
     lines.push({ salesOrderLineId, quantity });
   }
   return { idempotencyKey: body.idempotencyKey.toLowerCase(), businessDate: body.businessDate, lines };
+}
+
+const INDIA_STATE_CODES = new Set(["01","02","03","04","05","06","07","08","09","10","11","12","13","14","15","16","17","18","19","20","21","22","23","24","26","27","28","29","30","31","32","33","34","35","36","37","38","97"]);
+
+function invoiceSettingsInput(body) {
+  requireKeys(body, ["legalName", "address", "city", "state", "postalCode", "stateCode", "taxRegime", "invoicePrefix"], ["email", "phone", "gstin", "footerNote"]);
+  const read = (key, max) => {
+    const value = body[key];
+    if (typeof value !== "string" || [...value.trim()].length > max || /[\u0000-\u001f\u007f]/u.test(value)) throw new HttpError(400, "validation_failed", { [key]: `Enter up to ${max} printable characters.` });
+    return value.trim();
+  };
+  const legalName = read("legalName", 150); const address = read("address", 500); const city = read("city", 100);
+  const state = read("state", 100); const postalCode = read("postalCode", 20); const stateCode = read("stateCode", 2);
+  const taxRegime = body.taxRegime; const invoicePrefix = read("invoicePrefix", 3).toUpperCase();
+  const email = body.email === undefined || body.email === "" ? null : normalizeEmail(read("email", 254));
+  const phone = body.phone === undefined || body.phone === "" ? null : read("phone", 30);
+  const gstin = body.gstin === undefined || body.gstin === "" ? null : read("gstin", 15).toUpperCase();
+  const footerNote = body.footerNote === undefined || body.footerNote === "" ? null : read("footerNote", 240);
+  if (!legalName || !address || !city || !state || !postalCode || !INDIA_STATE_CODES.has(stateCode) || !["regular", "composition", "unregistered"].includes(taxRegime) || !/^[A-Z0-9]{1,3}$/.test(invoicePrefix)) throw new HttpError(400, "validation_failed", { profile: "Complete the business name, address, state, tax registration, and invoice prefix." });
+  if (body.email && !email) throw new HttpError(400, "validation_failed", { email: "Enter a valid email address." });
+  if (taxRegime === "unregistered" ? gstin !== null : !gstin || !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin) || gstin.slice(0, 2) !== stateCode) throw new HttpError(400, "validation_failed", { gstin: "Enter a valid GSTIN that matches the selected state, or choose unregistered." });
+  return { legalName, address, city, state, postalCode, stateCode, taxRegime, invoicePrefix, email, phone, gstin, footerNote };
+}
+
+function salesInvoiceInput(body) {
+  requireKeys(body, ["idempotencyKey", "dispatchId", "issuedOn"], ["dueOn"]);
+  if (typeof body.idempotencyKey !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.idempotencyKey) || typeof body.dispatchId !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.dispatchId) || !validDate(body.issuedOn)) throw new HttpError(400, "validation_failed");
+  const dueOn = body.dueOn === undefined || body.dueOn === null || body.dueOn === "" ? null : body.dueOn;
+  if (dueOn !== null && (!validDate(dueOn) || dueOn < body.issuedOn)) throw new HttpError(400, "validation_failed", { dueOn: "Due date must be on or after the invoice date." });
+  return { idempotencyKey: body.idempotencyKey.toLowerCase(), dispatchId: body.dispatchId.toLowerCase(), issuedOn: body.issuedOn, dueOn };
+}
+
+function invoicePaymentInput(body) {
+  requireKeys(body, ["idempotencyKey", "amount", "method", "paidOn"], ["reference"]);
+  if (typeof body.idempotencyKey !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.idempotencyKey) || !validDate(body.paidOn) || !["cash", "bank_transfer", "upi", "card", "cheque", "other"].includes(body.method)) throw new HttpError(400, "validation_failed");
+  const amount = decimalText(body.amount, 2, 16);
+  if (!amount || scaledDecimal(amount, 2) <= 0n) throw new HttpError(400, "validation_failed", { amount: "Payment must be greater than zero, with at most two decimal places." });
+  const reference = body.reference === undefined || body.reference === null || body.reference === "" ? null : body.reference;
+  if (reference !== null && (typeof reference !== "string" || [...reference.trim()].length > 120 || /[\u0000-\u001f\u007f]/u.test(reference))) throw new HttpError(400, "validation_failed", { reference: "Reference must be at most 120 printable characters." });
+  return { idempotencyKey: body.idempotencyKey.toLowerCase(), amount, method: body.method, paidOn: body.paidOn, reference: reference?.trim() || null };
+}
+
+function invoicePaymentReversalInput(body) {
+  requireKeys(body, ["reason"]);
+  if (typeof body.reason !== "string" || !body.reason.trim() || [...body.reason.trim()].length > 240 || /[\u0000-\u001f\u007f]/u.test(body.reason)) throw new HttpError(400, "validation_failed", { reason: "Enter a reason of up to 240 printable characters." });
+  return body.reason.trim();
+}
+
+function financialYear(date) {
+  const [year, month] = date.split("-").map(Number); const start = month >= 4 ? year : year - 1;
+  return `${String(start).slice(-2)}-${String(start + 1).slice(-2)}`;
 }
 
 function productResponse(row) {
@@ -399,6 +450,35 @@ async function salesOrderPayload(client, tenantId, salesOrderId, canReadPrices) 
       };
     }),
     dispatches: dispatches.map((row) => ({ id: row.id, documentNumber: row.document_number, businessDate: row.business_date, postedAt: new Date(row.posted_at).toISOString(), lineCount: row.line_count, totalQuantity: row.total_quantity })),
+  };
+}
+
+async function salesInvoicePayload(client, tenantId, invoiceId) {
+  const { rows: [invoice] } = await client.query(`SELECT i.*,so.order_number,d.document_number AS dispatch_number,d.business_date::text AS dispatch_date,
+      COALESCE((SELECT sum(p.amount) FROM stockroom.sales_invoice_payments p WHERE p.tenant_id=i.tenant_id AND p.invoice_id=i.id AND p.status='posted'),0)::numeric(18,2)::text AS paid_total,
+      greatest(i.total-COALESCE((SELECT sum(p.amount) FROM stockroom.sales_invoice_payments p WHERE p.tenant_id=i.tenant_id AND p.invoice_id=i.id AND p.status='posted'),0),0)::numeric(18,2)::text AS balance_due,
+      (i.due_on < (now() AT TIME ZONE 'Asia/Kolkata')::date) AS overdue
+    FROM stockroom.sales_invoices i JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
+    JOIN stockroom.stock_documents d ON d.tenant_id=i.tenant_id AND d.id=i.dispatch_document_id
+    WHERE i.tenant_id=$1 AND i.id=$2`, [tenantId, invoiceId]);
+  if (!invoice) throw new HttpError(404, "not_found");
+  const [{ rows: lines }, { rows: payments }] = await Promise.all([
+    client.query("SELECT * FROM stockroom.sales_invoice_lines WHERE tenant_id=$1 AND invoice_id=$2 ORDER BY line_number", [tenantId, invoiceId]),
+    client.query("SELECT id,amount::text,method,paid_on::text,reference,status,created_at,reversal_reason,reversed_at FROM stockroom.sales_invoice_payments WHERE tenant_id=$1 AND invoice_id=$2 ORDER BY paid_on,id", [tenantId, invoiceId]),
+  ]);
+  const settled = scaledDecimal(invoice.paid_total, 2) >= scaledDecimal(invoice.total, 2);
+  const paymentStatus = invoice.status === "voided" ? "voided" : settled ? "paid" : scaledDecimal(invoice.paid_total, 2) > 0n ? "partially_paid" : invoice.overdue ? "overdue" : "unpaid";
+  return {
+    id: invoice.id, invoiceNumber: invoice.invoice_number, financialYear: invoice.financial_year, invoiceType: invoice.invoice_type, status: invoice.status,
+    paymentStatus, issuedOn: invoice.issued_on instanceof Date ? invoice.issued_on.toISOString().slice(0, 10) : invoice.issued_on,
+    dueOn: invoice.due_on instanceof Date ? invoice.due_on.toISOString().slice(0, 10) : invoice.due_on || undefined,
+    order: { id: invoice.sales_order_id, number: invoice.order_number }, dispatch: { id: invoice.dispatch_document_id, number: invoice.dispatch_number, date: invoice.dispatch_date },
+    seller: { name: invoice.seller_name, address: invoice.seller_address, city: invoice.seller_city, state: invoice.seller_state, postalCode: invoice.seller_postal_code, stateCode: invoice.seller_state_code, email: invoice.seller_email || undefined, phone: invoice.seller_phone || undefined, gstin: invoice.seller_gstin || undefined, taxRegime: invoice.seller_tax_regime, footerNote: invoice.footer_note || undefined },
+    customer: { name: invoice.customer_name, email: invoice.customer_email || undefined, phone: invoice.customer_phone || undefined, gstin: invoice.customer_gstin || undefined, address: invoice.customer_address || undefined, city: invoice.customer_city || undefined, state: invoice.customer_state || undefined, postalCode: invoice.customer_postal_code || undefined, stateCode: invoice.customer_state_code || undefined },
+    placeOfSupplyStateCode: invoice.place_of_supply_state_code || undefined,
+    totals: { subtotal: invoice.subtotal, discount: invoice.discount_total, taxable: invoice.taxable_total, cgst: invoice.cgst_total, sgst: invoice.sgst_total, igst: invoice.igst_total, cess: invoice.cess_total, total: invoice.total, paid: invoice.paid_total, balanceDue: invoice.balance_due },
+    lines: lines.map((line) => ({ id: line.id, number: line.line_number, productId: line.product_id, sku: line.sku, description: line.description, hsnCode: line.hsn_code || undefined, unit: line.unit, quantity: line.quantity, unitPrice: line.unit_price, subtotal: line.subtotal, discountPercent: line.discount_percent, discount: line.discount_amount, taxableValue: line.taxable_value, taxTreatment: line.tax_treatment, gstRate: line.gst_rate, cessRate: line.cess_rate, cgst: line.cgst_amount, sgst: line.sgst_amount, igst: line.igst_amount, cess: line.cess_amount, total: line.line_total })),
+     payments: payments.map((payment) => ({ id: payment.id, amount: payment.amount, method: payment.method, paidOn: payment.paid_on, reference: payment.reference || undefined, status: payment.status, createdAt: new Date(payment.created_at).toISOString(), reversalReason: payment.reversal_reason || undefined, reversedAt: payment.reversed_at ? new Date(payment.reversed_at).toISOString() : undefined })),
   };
 }
 
@@ -1001,6 +1081,36 @@ export async function createAuthApi(pool, options = {}) {
       json(res, 200, result); return true;
     }
 
+    const invoiceProfileMatch = new RegExp(`^${API}/tenants/(${UUID})/settings/invoice-profile$`, "i").exec(path);
+    if (invoiceProfileMatch && ["GET", "PUT"].includes(method)) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      if (method === "PUT") await requireCsrf(req, session);
+      const input = method === "PUT" ? invoiceSettingsInput(await readJson(req)) : null;
+      const result = await transaction(async (client) => {
+        const tenantId = invoiceProfileMatch[1].toLowerCase();
+        const actor = await tenantAccess(client, session, tenantId, method === "PUT" ? "settings.manage" : "invoices.read");
+        let row;
+        if (input) {
+          ({ rows: [row] } = await client.query(`INSERT INTO stockroom.sales_invoice_settings
+              (tenant_id,legal_name,address,city,state,postal_code,state_code,email,phone,gstin,tax_regime,invoice_prefix,footer_note,updated_by)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+            ON CONFLICT (tenant_id) DO UPDATE SET legal_name=EXCLUDED.legal_name,address=EXCLUDED.address,city=EXCLUDED.city,state=EXCLUDED.state,
+              postal_code=EXCLUDED.postal_code,state_code=EXCLUDED.state_code,email=EXCLUDED.email,phone=EXCLUDED.phone,gstin=EXCLUDED.gstin,
+              tax_regime=EXCLUDED.tax_regime,invoice_prefix=EXCLUDED.invoice_prefix,footer_note=EXCLUDED.footer_note,updated_by=EXCLUDED.updated_by,updated_at=now()
+            RETURNING legal_name,address,city,state,postal_code,state_code,email,phone,gstin,tax_regime,invoice_prefix,footer_note`,
+            [tenantId,input.legalName,input.address,input.city,input.state,input.postalCode,input.stateCode,input.email,input.phone,input.gstin,input.taxRegime,input.invoicePrefix,input.footerNote,session.user_id]));
+          await auditLocation(client, req, tenantId, session.user_id, "invoice.profile_updated", "tenant", tenantId, { taxRegime: input.taxRegime, stateCode: input.stateCode });
+        } else {
+          ({ rows: [row] } = await client.query(`SELECT legal_name,address,city,state,postal_code,state_code,email,phone,gstin,tax_regime,invoice_prefix,footer_note
+            FROM stockroom.sales_invoice_settings WHERE tenant_id=$1`, [tenantId]));
+        }
+        const profile = row ? { legalName: row.legal_name, address: row.address, city: row.city, state: row.state, postalCode: row.postal_code, stateCode: row.state_code, email: row.email || "", phone: row.phone || "", gstin: row.gstin || "", taxRegime: row.tax_regime, invoicePrefix: row.invoice_prefix, footerNote: row.footer_note || "" } : null;
+        return { profile, configured: Boolean(profile), canManage: actor.permissions.has("settings.manage") };
+      });
+      json(res, 200, result); return true;
+    }
+
     const contactsMatch = new RegExp(`^${API}/tenants/(${UUID})/contacts$`, "i").exec(path);
     if (method === "GET" && contactsMatch) {
       const session = await currentSession(req, false);
@@ -1028,9 +1138,9 @@ export async function createAuthApi(pool, options = {}) {
           client.query(`SELECT count(*)::int AS total FROM stockroom.contacts c WHERE ${filters}`, params),
           client.query(
             `SELECT c.id,c.name,c.email,c.mobile,c.gstin,c.status,c.customer_discount_percent::text,array_agg(cr.role ORDER BY cr.role) AS roles,
-                    ca.label,ca.address,ca.city,ca.state,ca.postal_code,ca.country_code
+                    ca.label,ca.address,ca.city,ca.state,ca.state_code,ca.postal_code,ca.country_code
                FROM stockroom.contacts c JOIN stockroom.contact_roles cr ON cr.tenant_id=c.tenant_id AND cr.contact_id=c.id
-               LEFT JOIN stockroom.contact_addresses ca ON ca.tenant_id=c.tenant_id AND ca.contact_id=c.id AND ca.is_default
+              LEFT JOIN stockroom.contact_addresses ca ON ca.tenant_id=c.tenant_id AND ca.contact_id=c.id AND ca.is_default
               WHERE ${filters} GROUP BY c.id,ca.id ORDER BY c.name,c.id LIMIT $5 OFFSET $6`, [...params, limit, offset]
           ),
         ]);
@@ -1054,12 +1164,12 @@ export async function createAuthApi(pool, options = {}) {
         );
         for (const role of input.roles) await client.query("INSERT INTO stockroom.contact_roles(tenant_id,contact_id,role) VALUES ($1,$2,$3)", [tenantId, row.id, role]);
         if (input.address) await client.query(
-          `INSERT INTO stockroom.contact_addresses(tenant_id,contact_id,label,address,city,state,postal_code,country_code,is_default)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true)`,
-          [tenantId, row.id, input.address.label, input.address.address || null, input.address.city || null, input.address.state || null, input.address.postalCode || null, input.address.countryCode]
+          `INSERT INTO stockroom.contact_addresses(tenant_id,contact_id,label,address,city,state,state_code,postal_code,country_code,is_default)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)`,
+          [tenantId, row.id, input.address.label, input.address.address || null, input.address.city || null, input.address.state || null, input.address.stateCode || null, input.address.postalCode || null, input.address.countryCode]
         );
          await auditLocation(client, req, tenantId, session.user_id, "contact.created", "contact", row.id, { name: row.name, roles: input.roles, customerDiscountPercent: input.customerDiscountPercent ?? null });
-        return contactPayload({ ...row, roles: input.roles, label: input.address?.label, address: input.address?.address, city: input.address?.city, state: input.address?.state, postal_code: input.address?.postalCode, country_code: input.address?.countryCode });
+        return contactPayload({ ...row, roles: input.roles, label: input.address?.label, address: input.address?.address, city: input.address?.city, state: input.address?.state, state_code: input.address?.stateCode, postal_code: input.address?.postalCode, country_code: input.address?.countryCode });
       });
       json(res, 201, { contact });
       return true;
@@ -1085,12 +1195,12 @@ export async function createAuthApi(pool, options = {}) {
         for (const role of input.roles) await client.query("INSERT INTO stockroom.contact_roles(tenant_id,contact_id,role) VALUES ($1,$2,$3)", [tenantId, contactId, role]);
         await client.query("DELETE FROM stockroom.contact_addresses WHERE tenant_id=$1 AND contact_id=$2 AND is_default=true", [tenantId, contactId]);
         if (input.address) await client.query(
-          `INSERT INTO stockroom.contact_addresses(tenant_id,contact_id,label,address,city,state,postal_code,country_code,is_default)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true)`,
-          [tenantId, contactId, input.address.label, input.address.address || null, input.address.city || null, input.address.state || null, input.address.postalCode || null, input.address.countryCode]
+          `INSERT INTO stockroom.contact_addresses(tenant_id,contact_id,label,address,city,state,state_code,postal_code,country_code,is_default)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)`,
+          [tenantId, contactId, input.address.label, input.address.address || null, input.address.city || null, input.address.state || null, input.address.stateCode || null, input.address.postalCode || null, input.address.countryCode]
         );
         await auditLocation(client, req, tenantId, session.user_id, "contact.updated", "contact", contactId, { name: updated.name, roles: input.roles, customerDiscountPercent: updated.customer_discount_percent });
-        return contactPayload({ ...updated, roles: input.roles, label: input.address?.label, address: input.address?.address, city: input.address?.city, state: input.address?.state, postal_code: input.address?.postalCode, country_code: input.address?.countryCode });
+        return contactPayload({ ...updated, roles: input.roles, label: input.address?.label, address: input.address?.address, city: input.address?.city, state: input.address?.state, state_code: input.address?.stateCode, postal_code: input.address?.postalCode, country_code: input.address?.countryCode });
       });
       json(res, 200, { contact });
       return true;
@@ -1117,7 +1227,7 @@ export async function createAuthApi(pool, options = {}) {
         );
         const { rows: roles } = await client.query("SELECT role FROM stockroom.contact_roles WHERE tenant_id=$1 AND contact_id=$2 ORDER BY role", [tenantId, contactId]);
         const { rows: [address] } = await client.query(
-          "SELECT label,address,city,state,postal_code,country_code FROM stockroom.contact_addresses WHERE tenant_id=$1 AND contact_id=$2 AND is_default=true", [tenantId, contactId]
+          "SELECT label,address,city,state,state_code,postal_code,country_code FROM stockroom.contact_addresses WHERE tenant_id=$1 AND contact_id=$2 AND is_default=true", [tenantId, contactId]
         );
         if (body.status !== current.status) await auditLocation(client, req, tenantId, session.user_id, `contact.${body.status}`, "contact", contactId, { name: row.name, status: body.status });
         return contactPayload({ ...row, roles: roles.map((item) => item.role), ...address });
@@ -1819,6 +1929,199 @@ export async function createAuthApi(pool, options = {}) {
         throw error;
       }
       json(res, result.replay ? 200 : 201, result); return true;
+    }
+
+    const salesInvoicesMatch = new RegExp(`^${API}/tenants/(${UUID})/sales/(${UUID})/invoices$`, "i").exec(path);
+    if (salesInvoicesMatch && method === "GET") {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const result = await transaction(async (client) => {
+        const tenantId = salesInvoicesMatch[1].toLowerCase(); const orderId = salesInvoicesMatch[2].toLowerCase();
+        const actor = await tenantAccess(client, session, tenantId, "invoices.read");
+        const { rows: [order] } = await client.query("SELECT warehouse_id FROM stockroom.sales_orders WHERE tenant_id=$1 AND id=$2", [tenantId, orderId]);
+        if (!order) throw new HttpError(404, "not_found");
+        await purchaseWarehouseAccess(client, tenantId, actor, order.warehouse_id);
+        const { rows } = await client.query(`SELECT d.id,d.document_number,d.business_date::text,count(dl.stock_document_line_id)::int AS line_count,
+            COALESCE(sum(sl.quantity),0)::text AS total_quantity,i.id AS invoice_id,i.invoice_number,i.invoice_type,i.status AS invoice_status,i.total::text AS invoice_total,
+            i.due_on::text AS due_on,COALESCE(p.paid,0)::numeric(18,2)::text AS paid_total,
+            greatest(i.total-COALESCE(p.paid,0),0)::numeric(18,2)::text AS balance_due,(i.due_on < (now() AT TIME ZONE 'Asia/Kolkata')::date) AS overdue
+          FROM stockroom.dispatches x JOIN stockroom.stock_documents d ON d.tenant_id=x.tenant_id AND d.id=x.stock_document_id
+          JOIN stockroom.dispatch_lines dl ON dl.tenant_id=x.tenant_id
+          JOIN stockroom.stock_document_lines sl ON sl.tenant_id=dl.tenant_id AND sl.id=dl.stock_document_line_id AND sl.document_id=d.id
+          LEFT JOIN stockroom.sales_invoices i ON i.tenant_id=d.tenant_id AND i.dispatch_document_id=d.id
+          LEFT JOIN LATERAL (SELECT sum(amount) AS paid FROM stockroom.sales_invoice_payments WHERE tenant_id=i.tenant_id AND invoice_id=i.id AND status='posted') p ON true
+          WHERE x.tenant_id=$1 AND x.sales_order_id=$2 AND d.status='posted' GROUP BY d.id,i.id,p.paid ORDER BY d.business_date,d.id`, [tenantId, orderId]);
+        return { dispatches: rows.map((row) => ({ id: row.id, number: row.document_number, date: row.business_date, lineCount: row.line_count, quantity: row.total_quantity,
+          ...(row.invoice_id ? { invoice: { id: row.invoice_id, number: row.invoice_number, type: row.invoice_type, status: row.invoice_status, total: row.invoice_total, balanceDue: row.balance_due, dueOn: row.due_on || undefined, paymentStatus: row.invoice_status === "voided" ? "voided" : scaledDecimal(row.paid_total, 2) >= scaledDecimal(row.invoice_total, 2) ? "paid" : scaledDecimal(row.paid_total, 2) > 0n ? "partially_paid" : row.overdue ? "overdue" : "unpaid" } } : {}) })),
+          canIssue: actor.permissions.has("invoices.issue"), canRecordPayments: actor.permissions.has("payments.record") };
+      });
+      json(res, 200, result); return true;
+    }
+
+    if (salesInvoicesMatch && method === "POST") {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const input = salesInvoiceInput(await readJson(req)); const tenantId = salesInvoicesMatch[1].toLowerCase(); const orderId = salesInvoicesMatch[2].toLowerCase();
+      let invoice;
+      try {
+        invoice = await transaction(async (client) => {
+          const actor = await tenantAccess(client, session, tenantId, "invoices.issue");
+          const { rows: [order] } = await client.query(`SELECT id,order_number,status,customer_id,warehouse_id,discount_percent::text,discount_source
+            FROM stockroom.sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, [tenantId, orderId]);
+          if (!order) throw new HttpError(404, "not_found");
+          await purchaseWarehouseAccess(client, tenantId, actor, order.warehouse_id);
+          await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`sales-invoice:${tenantId}:${input.idempotencyKey}`]);
+          const { rows: [prior] } = await client.query(`SELECT id,dispatch_document_id,issued_on::text,due_on::text FROM stockroom.sales_invoices
+            WHERE tenant_id=$1 AND idempotency_key=$2 FOR UPDATE`, [tenantId, input.idempotencyKey]);
+          if (prior) {
+            if (prior.dispatch_document_id !== input.dispatchId || prior.issued_on !== input.issuedOn || (prior.due_on || null) !== input.dueOn) throw new HttpError(409, "idempotency_conflict");
+            return salesInvoicePayload(client, tenantId, prior.id);
+          }
+          const { rows: [dispatch] } = await client.query(`SELECT d.id,d.document_number,d.status,d.document_type,d.business_date::text,x.customer_id,x.sales_order_id
+            FROM stockroom.stock_documents d JOIN stockroom.dispatches x ON x.tenant_id=d.tenant_id AND x.stock_document_id=d.id
+            WHERE d.tenant_id=$1 AND d.id=$2 AND x.sales_order_id=$3 FOR UPDATE OF d`, [tenantId, input.dispatchId, orderId]);
+          if (!dispatch || dispatch.status !== "posted" || dispatch.document_type !== "dispatch") throw new HttpError(409, "dispatch_not_invoiceable");
+           const { rows: [dateCheck] } = await client.query("SELECT $1::date <= (now() AT TIME ZONE 'Asia/Kolkata')::date AND $1::date >= $2::date AS valid", [input.issuedOn, dispatch.business_date]);
+          if (!dateCheck.valid) throw new HttpError(400, "validation_failed", { issuedOn: "Invoice date must be on or after dispatch and cannot be in the future." });
+          const { rows: [profile] } = await client.query("SELECT * FROM stockroom.sales_invoice_settings WHERE tenant_id=$1", [tenantId]);
+          if (!profile) throw new HttpError(409, "invoice_profile_incomplete");
+          const { rows: [customer] } = await client.query(`SELECT c.name,c.email,c.mobile,c.gstin,ca.address,ca.city,ca.state,ca.state_code,ca.postal_code
+            FROM stockroom.contacts c LEFT JOIN stockroom.contact_addresses ca ON ca.tenant_id=c.tenant_id AND ca.contact_id=c.id AND ca.is_default=true
+            WHERE c.tenant_id=$1 AND c.id=$2`, [tenantId, order.customer_id]);
+          if (!customer) throw new HttpError(409, "sales_customer_unavailable");
+          const { rows: lines } = await client.query(`SELECT sol.id AS order_line_id,sol.product_id,sol.unit_price::text,o.discount_percent::text,p.sku,p.name,p.hsn_code,
+              u.name AS unit,p.tax_treatment,p.gst_rate::text,COALESCE(p.cess_rate,0)::text AS cess_rate,sum(sl.quantity)::text AS quantity
+            FROM stockroom.dispatch_lines dl JOIN stockroom.stock_document_lines sl ON sl.tenant_id=dl.tenant_id AND sl.id=dl.stock_document_line_id
+            JOIN stockroom.sales_order_lines sol ON sol.tenant_id=dl.tenant_id AND sol.id=dl.sales_order_line_id
+            JOIN stockroom.sales_orders o ON o.tenant_id=sol.tenant_id AND o.id=sol.sales_order_id
+            JOIN stockroom.products p ON p.tenant_id=sol.tenant_id AND p.id=sol.product_id JOIN stockroom.units u ON u.id=p.unit_id
+            WHERE dl.tenant_id=$1 AND sl.document_id=$2 GROUP BY sol.id,o.id,p.id,u.id ORDER BY min(sl.line_number),sol.line_number`, [tenantId, input.dispatchId]);
+          if (!lines.length) throw new HttpError(409, "dispatch_not_invoiceable");
+          if (lines.some((line) => line.unit_price === null)) throw new HttpError(409, "invoice_price_required");
+          if (lines.some((line) => !["taxable", "exempt", "nil-rated", "non-gst"].includes(line.tax_treatment))) throw new HttpError(409, "invoice_tax_setup_required");
+           if (profile.tax_regime !== "unregistered" && lines.some((line) => !line.hsn_code)) throw new HttpError(409, "invoice_hsn_required");
+          if (profile.tax_regime === "regular" && lines.some((line) => line.tax_treatment === "taxable" && line.gst_rate === null)) throw new HttpError(409, "invoice_tax_setup_required");
+          const hasTaxableLines = profile.tax_regime === "regular" && lines.some((line) => line.tax_treatment === "taxable");
+          if (hasTaxableLines && !INDIA_STATE_CODES.has(customer.state_code || "")) throw new HttpError(409, "invoice_customer_state_required");
+          const intrastate = hasTaxableLines && profile.state_code === customer.state_code;
+          const interstate = hasTaxableLines && profile.state_code !== customer.state_code;
+          const invoiceType = profile.tax_regime === "composition" ? "bill_of_supply" : profile.tax_regime === "unregistered" ? "invoice" : hasTaxableLines ? "tax_invoice" : "bill_of_supply";
+          const fy = financialYear(input.issuedOn); const series = `${fy}:${profile.invoice_prefix}`;
+          const { rows: [sequence] } = await client.query(`INSERT INTO stockroom.document_number_sequences(tenant_id,document_type,series,next_value,prefix)
+              VALUES ($1,'sales_invoice',$2,2,$3) ON CONFLICT (tenant_id,document_type,series) DO UPDATE
+              SET next_value=stockroom.document_number_sequences.next_value+1,prefix=EXCLUDED.prefix,updated_at=now()
+              RETURNING next_value-1 AS sequence`, [tenantId, series, profile.invoice_prefix]);
+          const invoiceNumber = `${profile.invoice_prefix}-${fy}-${String(sequence.sequence).padStart(5, "0")}`;
+          if (invoiceNumber.length > 16) throw new HttpError(409, "invoice_number_series_exhausted");
+          const { rows: [created] } = await client.query(`INSERT INTO stockroom.sales_invoices
+              (tenant_id,invoice_number,financial_year,invoice_type,sales_order_id,dispatch_document_id,issued_on,due_on,seller_name,seller_address,seller_city,seller_state,seller_postal_code,seller_state_code,seller_email,seller_phone,seller_gstin,seller_tax_regime,footer_note,
+               customer_name,customer_email,customer_phone,customer_gstin,customer_address,customer_city,customer_state,customer_postal_code,customer_state_code,place_of_supply_state_code,
+               subtotal,discount_total,discount_percent,discount_source,taxable_total,cgst_total,sgst_total,igst_total,cess_total,total,idempotency_key,created_by)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,0,0,$30,$31,0,0,0,0,0,0,$32,$33) RETURNING id`,
+            [tenantId,invoiceNumber,fy,invoiceType,orderId,input.dispatchId,input.issuedOn,input.dueOn,profile.legal_name,profile.address,profile.city,profile.state,profile.postal_code,profile.state_code,profile.email,profile.phone,profile.gstin,profile.tax_regime,profile.footer_note,
+             customer.name,customer.email,customer.mobile,customer.gstin,customer.address,customer.city,customer.state,customer.postal_code,customer.state_code,customer.state_code,order.discount_percent,order.discount_source,input.idempotencyKey,session.user_id]);
+          for (const [index, line] of lines.entries()) {
+            const gstRate = line.gst_rate || "0"; const cessRate = line.cess_rate || "0";
+            const taxable = profile.tax_regime === "regular" && line.tax_treatment === "taxable";
+            const { rows: [amounts] } = await client.query(`WITH base AS (SELECT round($1::numeric*$2::numeric,2) AS subtotal),
+              discount AS (SELECT subtotal,least(subtotal,round(subtotal*$3::numeric/100,2)) AS discount FROM base),
+              value AS (SELECT subtotal,discount,greatest(subtotal-discount,0) AS taxable FROM discount),
+              taxes AS (SELECT *,CASE WHEN $4::boolean THEN round(taxable*$5::numeric/100,2) ELSE 0::numeric END AS gst,
+                CASE WHEN $4::boolean THEN round(taxable*$8::numeric/100,2) ELSE 0::numeric END AS cess FROM value)
+              SELECT subtotal::text,discount::text,taxable::text,
+                CASE WHEN $6::boolean THEN round(gst/2,2) ELSE 0::numeric END::text AS cgst,
+                CASE WHEN $6::boolean THEN gst-round(gst/2,2) ELSE 0::numeric END::text AS sgst,
+                CASE WHEN $7::boolean THEN gst ELSE 0::numeric END::text AS igst,cess::text,
+                (taxable+gst+cess)::numeric(18,2)::text AS total FROM taxes`, [line.quantity,line.unit_price,order.discount_percent,taxable,gstRate,intrastate,interstate,cessRate]);
+            await client.query(`INSERT INTO stockroom.sales_invoice_lines
+                (tenant_id,invoice_id,line_number,product_id,sku,description,hsn_code,unit,quantity,unit_price,subtotal,discount_percent,discount_amount,taxable_value,tax_treatment,gst_rate,cess_rate,cgst_amount,sgst_amount,igst_amount,cess_amount,line_total)
+              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+              [tenantId,created.id,index+1,line.product_id,line.sku,line.name,line.hsn_code,line.unit,line.quantity,line.unit_price,amounts.subtotal,order.discount_percent,amounts.discount,amounts.taxable,line.tax_treatment,taxable?gstRate:"0",taxable?cessRate:"0",amounts.cgst,amounts.sgst,amounts.igst,amounts.cess,amounts.total]);
+          }
+          await client.query(`UPDATE stockroom.sales_invoices i SET subtotal=x.subtotal,discount_total=x.discount,taxable_total=x.taxable,cgst_total=x.cgst,sgst_total=x.sgst,igst_total=x.igst,cess_total=x.cess,total=x.total
+            FROM (SELECT invoice_id,sum(subtotal)::numeric(18,2) subtotal,sum(discount_amount)::numeric(18,2) discount,sum(taxable_value)::numeric(18,2) taxable,
+              sum(cgst_amount)::numeric(18,2) cgst,sum(sgst_amount)::numeric(18,2) sgst,sum(igst_amount)::numeric(18,2) igst,sum(cess_amount)::numeric(18,2) cess,sum(line_total)::numeric(18,2) total
+              FROM stockroom.sales_invoice_lines WHERE tenant_id=$1 AND invoice_id=$2 GROUP BY invoice_id) x WHERE i.tenant_id=$1 AND i.id=x.invoice_id`, [tenantId,created.id]);
+          await auditLocation(client, req, tenantId, session.user_id, "sales.invoice_issued", "sales_invoice", created.id, { invoiceNumber, salesOrderId: orderId, dispatchId: input.dispatchId, total: (await client.query("SELECT total::text FROM stockroom.sales_invoices WHERE tenant_id=$1 AND id=$2", [tenantId,created.id])).rows[0].total });
+          return salesInvoicePayload(client, tenantId, created.id);
+        });
+      } catch (error) {
+        if (error.code === "23505" && error.constraint === "sales_invoices_tenant_id_dispatch_document_id_key") throw new HttpError(409, "dispatch_already_invoiced");
+        if (error.code === "23505" && error.constraint === "sales_invoices_tenant_id_idempotency_key_key") throw new HttpError(409, "idempotency_conflict");
+        if (error.code === "22003") throw new HttpError(400, "validation_failed", { amount: "Invoice totals exceed the supported amount range." });
+        throw error;
+      }
+      json(res, 201, { invoice }); return true;
+    }
+
+    const invoiceMatch = new RegExp(`^${API}/tenants/(${UUID})/invoices/(${UUID})$`, "i").exec(path);
+    if (method === "GET" && invoiceMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const invoice = await transaction(async (client) => {
+        const tenantId = invoiceMatch[1].toLowerCase(); const invoiceId = invoiceMatch[2].toLowerCase();
+        const actor = await tenantAccess(client, session, tenantId, "invoices.read");
+        const { rows: [location] } = await client.query(`SELECT so.warehouse_id FROM stockroom.sales_invoices i JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id WHERE i.tenant_id=$1 AND i.id=$2`, [tenantId,invoiceId]);
+        if (!location) throw new HttpError(404, "not_found");
+        await purchaseWarehouseAccess(client,tenantId,actor,location.warehouse_id);
+        return salesInvoicePayload(client,tenantId,invoiceId);
+      });
+      json(res,200,{invoice}); return true;
+    }
+
+    const invoicePaymentsMatch = new RegExp(`^${API}/tenants/(${UUID})/invoices/(${UUID})/payments$`, "i").exec(path);
+    if (method === "POST" && invoicePaymentsMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req,session);
+      const input = invoicePaymentInput(await readJson(req)); const tenantId = invoicePaymentsMatch[1].toLowerCase(); const invoiceId = invoicePaymentsMatch[2].toLowerCase();
+      const invoice = await transaction(async (client) => {
+        const actor = await tenantAccess(client,session,tenantId,"payments.record");
+        const { rows: [current] } = await client.query(`SELECT i.id,i.status,i.issued_on::text,i.total,so.warehouse_id FROM stockroom.sales_invoices i JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id WHERE i.tenant_id=$1 AND i.id=$2 FOR UPDATE OF i`,[tenantId,invoiceId]);
+        if (!current) throw new HttpError(404,"not_found");
+        await purchaseWarehouseAccess(client,tenantId,actor,current.warehouse_id);
+        if (current.status !== "issued") throw new HttpError(409,"invoice_not_payable");
+        if (input.paidOn < current.issued_on) throw new HttpError(400,"validation_failed",{paidOn:"Payment date must be on or after the invoice date."});
+         const { rows: [dateCheck] } = await client.query("SELECT $1::date <= (now() AT TIME ZONE 'Asia/Kolkata')::date AS valid",[input.paidOn]);
+        if (!dateCheck.valid) throw new HttpError(400,"validation_failed",{paidOn:"Payment date cannot be in the future."});
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",[`invoice-payment:${tenantId}:${input.idempotencyKey}`]);
+        const { rows: [prior] } = await client.query("SELECT id,invoice_id,amount::text,method,paid_on::text,reference FROM stockroom.sales_invoice_payments WHERE tenant_id=$1 AND idempotency_key=$2 FOR UPDATE",[tenantId,input.idempotencyKey]);
+        if (prior) {
+          if (prior.amount !== input.amount || prior.method !== input.method || prior.paid_on !== input.paidOn || (prior.reference || null) !== input.reference || prior.invoice_id && prior.invoice_id !== invoiceId) throw new HttpError(409,"idempotency_conflict");
+          return salesInvoicePayload(client,tenantId,invoiceId);
+        }
+        const { rows: [balance] } = await client.query(`SELECT greatest($2::numeric-COALESCE(sum(amount) FILTER (WHERE status='posted'),0),0)::numeric(18,2)::text AS due
+          FROM stockroom.sales_invoice_payments WHERE tenant_id=$1 AND invoice_id=$3`,[tenantId,current.total,invoiceId]);
+        if (scaledDecimal(input.amount,2) > scaledDecimal(balance.due,2)) throw new HttpError(409,"payment_exceeds_balance",{balanceDue:balance.due});
+        await client.query(`INSERT INTO stockroom.sales_invoice_payments(tenant_id,invoice_id,amount,method,paid_on,reference,idempotency_key,created_by)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,[tenantId,invoiceId,input.amount,input.method,input.paidOn,input.reference,input.idempotencyKey,session.user_id]);
+        await auditLocation(client,req,tenantId,session.user_id,"invoice.payment_recorded","sales_invoice",invoiceId,{ amount:input.amount,method:input.method,paidOn:input.paidOn });
+        return salesInvoicePayload(client,tenantId,invoiceId);
+      });
+      json(res,201,{invoice}); return true;
+    }
+
+    const paymentReversalMatch = new RegExp(`^${API}/tenants/(${UUID})/invoices/(${UUID})/payments/(${UUID})/reversal$`, "i").exec(path);
+    if (method === "POST" && paymentReversalMatch) {
+      const session = await currentSession(req,false);
+      if (!session) throw new HttpError(401,"unauthenticated");
+      await requireCsrf(req,session);
+      const reason = invoicePaymentReversalInput(await readJson(req)); const tenantId = paymentReversalMatch[1].toLowerCase(); const invoiceId = paymentReversalMatch[2].toLowerCase(); const paymentId = paymentReversalMatch[3].toLowerCase();
+      const invoice = await transaction(async (client) => {
+        const actor = await tenantAccess(client,session,tenantId,"payments.record");
+        const { rows: [current] } = await client.query(`SELECT i.status,so.warehouse_id FROM stockroom.sales_invoices i JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id WHERE i.tenant_id=$1 AND i.id=$2 FOR UPDATE OF i`,[tenantId,invoiceId]);
+        if (!current) throw new HttpError(404,"not_found");
+        await purchaseWarehouseAccess(client,tenantId,actor,current.warehouse_id);
+        const { rows: [payment] } = await client.query("SELECT status FROM stockroom.sales_invoice_payments WHERE tenant_id=$1 AND invoice_id=$2 AND id=$3 FOR UPDATE",[tenantId,invoiceId,paymentId]);
+        if (!payment) throw new HttpError(404,"not_found");
+        if (payment.status === "posted") {
+          await client.query("UPDATE stockroom.sales_invoice_payments SET status='reversed',reversed_at=now(),reversed_by=$4,reversal_reason=$5 WHERE tenant_id=$1 AND invoice_id=$2 AND id=$3",[tenantId,invoiceId,paymentId,session.user_id,reason]);
+          await auditLocation(client,req,tenantId,session.user_id,"invoice.payment_reversed","sales_invoice",invoiceId,{paymentId,reason});
+        }
+        return salesInvoicePayload(client,tenantId,invoiceId);
+      });
+      json(res,200,{invoice}); return true;
     }
 
     const productsMatch = new RegExp(`^${API}/tenants/(${UUID})/products$`, "i").exec(path);

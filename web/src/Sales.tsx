@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Eye, Package, Pencil, Plus, Truck } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Eye, Package, Pencil, Plus, Printer, Truck } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
@@ -16,12 +16,27 @@ export type SalesDispatchInput = { idempotencyKey: string; businessDate: string;
 export type SalesLine = { id: string; productId: string; sku: string; name: string; unit: string; trackBatches: boolean; orderedQuantity: string; dispatchedQuantity: string; remainingQuantity: string; reservedQuantity: string; unitPrice?: string; discountAmount?: string; lineNetAmount?: string };
 export type SalesOrder = { id: string; orderNumber: string; status: SalesStatus; customer: { id: string; name: string }; warehouse: { id: string; name: string }; orderedOn: string; createdAt: string; canReadPrices: boolean; discountPercent?: string; discountSource?: "customer" | "workspace" | "none"; lines: SalesLine[]; dispatches: { id: string; documentNumber: string; businessDate: string; postedAt: string; lineCount: number; totalQuantity: string }[] };
 export type SalesSummary = Omit<SalesOrder, "lines" | "dispatches" | "canReadPrices" | "createdAt"> & { lineCount: number };
+type InvoiceSummary = { id: string; number: string; type: "tax_invoice" | "bill_of_supply" | "invoice"; status: "issued" | "voided"; total: string; balanceDue: string; dueOn?: string; paymentStatus: string };
+export type DispatchInvoiceRow = { id: string; number: string; date: string; lineCount: number; quantity: string; invoice?: InvoiceSummary };
+type InvoicePayment = { id: string; amount: string; method: string; paidOn: string; reference?: string; status: "posted" | "reversed"; createdAt: string; reversalReason?: string; reversedAt?: string };
+export type SalesInvoice = {
+  id: string; invoiceNumber: string; financialYear: string; invoiceType: "tax_invoice" | "bill_of_supply" | "invoice"; status: "issued" | "voided"; paymentStatus: string; issuedOn: string; dueOn?: string;
+  order: { id: string; number: string }; dispatch: { id: string; number: string; date: string };
+  seller: { name: string; address: string; city: string; state: string; postalCode: string; stateCode: string; email?: string; phone?: string; gstin?: string; taxRegime: string; footerNote?: string };
+  customer: { name: string; email?: string; phone?: string; gstin?: string; address?: string; city?: string; state?: string; postalCode?: string; stateCode?: string };
+  placeOfSupplyStateCode?: string; totals: { subtotal: string; discount: string; taxable: string; cgst: string; sgst: string; igst: string; cess: string; total: string; paid: string; balanceDue: string };
+  lines: { id: string; number: number; productId: string; sku: string; description: string; hsnCode?: string; unit: string; quantity: string; unitPrice: string; subtotal: string; discountPercent: string; discount: string; taxableValue: string; taxTreatment: string; gstRate: string; cessRate: string; cgst: string; sgst: string; igst: string; cess: string; total: string }[];
+  payments: InvoicePayment[];
+};
 export type SalesPage = { orders: SalesSummary[]; total: number; limit: number; offset: number; canReadPrices: boolean; canCreate: boolean; canConfirm: boolean; canDispatch: boolean };
 type WarehouseOption = { id: string; name: string; branchName: string };
 
 const emptyLine = (): SalesLineInput => ({ productId: "", quantity: "", unitPrice: "" });
 const today = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; };
 const displayStatus = (status: SalesStatus) => status.replaceAll("_", " ");
+const money = (value: string | number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value) || 0);
+const invoiceTypeLabel = (type: SalesInvoice["invoiceType"]) => type === "tax_invoice" ? "Tax invoice" : type === "bill_of_supply" ? "Bill of supply" : "Invoice";
+const formatInvoiceDate = (value: string) => new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(`${value}T12:00:00`));
 function errorMessage(error: unknown) {
   const code = error instanceof AuthError ? error.code : "";
   if (code === "unauthenticated") return "Your session expired. Sign in again to manage sales.";
@@ -35,23 +50,41 @@ function errorMessage(error: unknown) {
   if (code === "validation_failed") return "Check the sales order details and try again.";
   return "The sales action could not be completed. Check your connection and try again.";
 }
+function invoiceErrorMessage(error: unknown) {
+  const code = error instanceof AuthError ? error.code : "";
+  if (code === "invoice_profile_incomplete") return "Complete the invoice profile in Settings before issuing an invoice.";
+  if (code === "invoice_tax_setup_required") return "Set the product tax treatment and GST rate before issuing this invoice.";
+  if (code === "invoice_hsn_required") return "Add an HSN code to each product before issuing an invoice for a GST-registered business.";
+  if (code === "invoice_customer_state_required") return "Add the customer's state and state code in Contacts before issuing this invoice.";
+  if (code === "dispatch_already_invoiced") return "This dispatch already has an invoice. Reload the order to view it.";
+  if (code === "payment_exceeds_balance") return "That payment is above the current balance. Reload the invoice and enter the remaining amount.";
+  if (code === "invoice_not_payable") return "This invoice cannot accept payments in its current status.";
+  return errorMessage(error).replace("sales action", "invoice action");
+}
 
-export default function Sales({ orders, total, filters, loading, loadError, products, warehouses, defaultDiscountPercent = "0", canReadPrices, canCreate, canConfirm, canDispatch, onFilter, onReload, onLoadOrder, onSearchCustomers, onSaveOrder, onSetStatus, onDispatch }: {
+export default function Sales({ orders, total, filters, loading, loadError, products, warehouses, defaultDiscountPercent = "0", canReadPrices, canCreate, canConfirm, canDispatch, onFilter, onReload, onLoadOrder, onLoadInvoices, onIssueInvoice, onLoadInvoice, onRecordPayment, onReversePayment, onSearchCustomers, onSaveOrder, onSetStatus, onDispatch }: {
   orders: SalesSummary[]; total: number; filters: SalesFilters; loading: boolean; loadError: string; products: Product[]; warehouses: WarehouseOption[];
   defaultDiscountPercent?: string;
   canReadPrices: boolean; canCreate: boolean; canConfirm: boolean; canDispatch: boolean;
   onFilter: (filters: SalesFilters) => void; onReload: () => void; onLoadOrder: (id: string) => Promise<SalesOrder>;
+  onLoadInvoices: (orderId: string) => Promise<{ dispatches: DispatchInvoiceRow[]; canIssue: boolean; canRecordPayments: boolean }>;
+  onIssueInvoice: (orderId: string, input: { idempotencyKey: string; dispatchId: string; issuedOn: string; dueOn?: string }) => Promise<SalesInvoice>;
+  onLoadInvoice: (invoiceId: string) => Promise<SalesInvoice>;
+  onRecordPayment: (invoiceId: string, input: { idempotencyKey: string; amount: string; method: string; paidOn: string; reference?: string }) => Promise<SalesInvoice>;
+  onReversePayment: (invoiceId: string, paymentId: string, reason: string) => Promise<SalesInvoice>;
   onSearchCustomers: (filters: Partial<ContactFilters>) => Promise<Contact[]>; onSaveOrder: (input: SalesOrderInput, orderId?: string) => Promise<void>;
   onSetStatus: (orderId: string, status: "confirmed" | "cancelled" | "closed") => Promise<SalesOrder>;
   onDispatch: (orderId: string, input: SalesDispatchInput) => Promise<void>;
 }) {
-  const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "dispatch" | null>(null);
+  const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "dispatch" | "invoice" | null>(null);
   const [editingId, setEditingId] = useState<string>(); const [selectedId, setSelectedId] = useState<string>(); const [selectedOrder, setSelectedOrder] = useState<SalesOrder>();
   const [detailLoading, setDetailLoading] = useState(false); const [customerSearch, setCustomerSearch] = useState(""); const [customers, setCustomers] = useState<Contact[]>([]); const [customerError, setCustomerError] = useState("");
   const [customerLoading, setCustomerLoading] = useState(false); const [customerListOpen, setCustomerListOpen] = useState(false); const [customerActiveIndex, setCustomerActiveIndex] = useState(-1); const [customerRetry, setCustomerRetry] = useState(0);
   const [orderInput, setOrderInput] = useState<SalesOrderInput>({ idempotencyKey: crypto.randomUUID(), customerId: "", warehouseId: "", orderedOn: today(), lines: [emptyLine()] });
   const [dispatchInput, setDispatchInput] = useState<SalesDispatchInput>({ idempotencyKey: "", businessDate: today(), lines: [] });
   const [discountPreview, setDiscountPreview] = useState<{ percent: string; source: "customer" | "workspace" | "none" } | null>(null);
+  const [dispatchInvoices, setDispatchInvoices] = useState<DispatchInvoiceRow[]>([]); const [invoiceActions, setInvoiceActions] = useState({ canIssue: false, canRecordPayments: false }); const [invoicesLoading, setInvoicesLoading] = useState(false);
+  const [selectedInvoice, setSelectedInvoice] = useState<SalesInvoice>(); const [paymentAmount, setPaymentAmount] = useState(""); const [paymentMethod, setPaymentMethod] = useState("upi"); const [paymentDate, setPaymentDate] = useState(today()); const [paymentReference, setPaymentReference] = useState("");
   const [formError, setFormError] = useState(""); const [busy, setBusy] = useState(false); const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => { const dialog = dialogRef.current; if (dialogMode && dialog && !dialog.open) dialog.showModal(); if (!dialogMode && dialog?.open) dialog.close(); }, [dialogMode]);
@@ -70,10 +103,11 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
   }, [customerActiveIndex, customerError, customerListOpen, customerLoading, customers]);
   useEffect(() => {
     if (dialogMode !== "detail" || !selectedId) return;
-    let current = true; setDetailLoading(true); setFormError("");
+    let current = true; setDetailLoading(true); setInvoicesLoading(true); setFormError(""); setSelectedInvoice(undefined);
     onLoadOrder(selectedId).then((order) => { if (current) setSelectedOrder(order); }).catch((error) => { if (current) setFormError(errorMessage(error)); }).finally(() => { if (current) setDetailLoading(false); });
+    onLoadInvoices(selectedId).then((result) => { if (current) { setDispatchInvoices(result.dispatches); setInvoiceActions({ canIssue: result.canIssue, canRecordPayments: result.canRecordPayments }); } }).catch(() => { if (current) { setDispatchInvoices([]); setInvoiceActions({ canIssue: false, canRecordPayments: false }); } }).finally(() => { if (current) setInvoicesLoading(false); });
     return () => { current = false; };
-  }, [dialogMode, selectedId, onLoadOrder]);
+  }, [dialogMode, selectedId, onLoadOrder, onLoadInvoices]);
 
   function openNew() {
     setEditingId(undefined); setCustomerSearch(""); setCustomerListOpen(false); setCustomerActiveIndex(-1); setCustomerError(""); setFormError("");
@@ -112,6 +146,38 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
   function openDispatch(order: SalesOrder) {
     setDispatchInput({ idempotencyKey: crypto.randomUUID(), businessDate: today(), lines: order.lines.filter((line) => Number(line.remainingQuantity) > 0).map((line) => ({ salesOrderLineId: line.id, quantity: "" })) });
     setFormError(""); setDialogMode("dispatch");
+  }
+  async function issueInvoice(dispatchId: string) {
+    if (!selectedOrder || busy) return;
+    setBusy(true); setFormError("");
+    try {
+      const invoice = await onIssueInvoice(selectedOrder.id, { idempotencyKey: crypto.randomUUID(), dispatchId, issuedOn: today() });
+      setSelectedInvoice(invoice); setDispatchInvoices((rows) => rows.map((row) => row.id === dispatchId ? { ...row, invoice: { id: invoice.id, number: invoice.invoiceNumber, type: invoice.invoiceType, status: invoice.status, total: invoice.totals.total, balanceDue: invoice.totals.balanceDue, paymentStatus: invoice.paymentStatus } } : row)); setDialogMode("invoice");
+    } catch (error) { setFormError(invoiceErrorMessage(error)); } finally { setBusy(false); }
+  }
+  async function openInvoice(invoiceId: string) {
+    setBusy(true); setFormError("");
+    try { setSelectedInvoice(await onLoadInvoice(invoiceId)); setPaymentAmount(""); setPaymentDate(today()); setPaymentReference(""); setDialogMode("invoice"); }
+    catch (error) { setFormError(invoiceErrorMessage(error)); }
+    finally { setBusy(false); }
+  }
+  async function savePayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!selectedInvoice || busy) return;
+    const amount = paymentAmount.trim();
+    if (!/^\d+(?:\.\d{1,2})?$/.test(amount) || Number(amount) <= 0 || Number(amount) > Number(selectedInvoice.totals.balanceDue)) { setFormError("Enter a payment greater than zero and no more than the remaining balance."); return; }
+    setBusy(true); setFormError("");
+    try { setSelectedInvoice(await onRecordPayment(selectedInvoice.id, { idempotencyKey: crypto.randomUUID(), amount, method: paymentMethod, paidOn: paymentDate, reference: paymentReference.trim() || undefined })); setPaymentAmount(""); setPaymentReference(""); }
+    catch (error) { setFormError(invoiceErrorMessage(error)); }
+    finally { setBusy(false); }
+  }
+  async function reversePayment(payment: InvoicePayment) {
+    if (!selectedInvoice || busy || payment.status !== "posted") return;
+    const reason = window.prompt("Why is this payment being reversed?");
+    if (!reason?.trim()) return;
+    setBusy(true); setFormError("");
+    try { setSelectedInvoice(await onReversePayment(selectedInvoice.id, payment.id, reason.trim())); }
+    catch (error) { setFormError(invoiceErrorMessage(error)); }
+    finally { setBusy(false); }
   }
   async function saveOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (busy) return;
@@ -178,7 +244,7 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
           <div className="sales-detail-meta"><span className={`sales-status is-${selectedOrder.status}`}>{displayStatus(selectedOrder.status)}</span><span>Ordered {selectedOrder.orderedOn}</span></div>
           {selectedOrder.canReadPrices && selectedOrder.discountPercent !== undefined && <p className="sales-discount-note">{selectedOrder.discountPercent}% {selectedOrder.discountSource === "customer" ? "customer discount" : selectedOrder.discountSource === "workspace" ? "workspace default discount" : "discount"} saved on this order.</p>}
           <div className="sales-detail-lines">{selectedOrder.lines.map((line) => <div className="sales-detail-line" key={line.id}><div><strong>{line.name}</strong><small>{line.sku} · {line.unit}{line.trackBatches ? " · batch tracked" : ""}</small></div><span>Ordered {line.orderedQuantity}</span><span>Dispatched {line.dispatchedQuantity}</span><strong>Due {line.remainingQuantity}</strong>{selectedOrder.canReadPrices && line.unitPrice !== undefined && <small>₹{Number(line.unitPrice).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} / unit</small>}{selectedOrder.canReadPrices && line.discountAmount !== undefined && <small>Discount: ₹{Number(line.discountAmount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</small>}{selectedOrder.canReadPrices && line.lineNetAmount !== undefined && <strong>After discount: ₹{Number(line.lineNetAmount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</strong>}{Number(line.reservedQuantity) > 0 && <small>{line.reservedQuantity} reserved</small>}</div>)}</div>
-          {selectedOrder.dispatches.length > 0 && <section className="sales-dispatch-history"><h3>Dispatch history</h3>{selectedOrder.dispatches.map((dispatch) => <div key={dispatch.id}><strong>{dispatch.documentNumber}</strong><span>{dispatch.businessDate} · {dispatch.totalQuantity} units</span></div>)}</section>}
+          {selectedOrder.dispatches.length > 0 && <section className="sales-dispatch-history"><h3>Dispatch history and invoices</h3>{invoicesLoading ? <p role="status">Loading invoices…</p> : selectedOrder.dispatches.map((dispatch) => { const invoiceRow = dispatchInvoices.find((row) => row.id === dispatch.id); return <div className="sales-dispatch-invoice-row" key={dispatch.id}><div><strong>{dispatch.documentNumber}</strong><span>{dispatch.businessDate} · {dispatch.totalQuantity} units</span></div>{invoiceRow?.invoice ? <><span className={`sales-status is-${invoiceRow.invoice.paymentStatus}`}>{invoiceRow.invoice.number} · {invoiceRow.invoice.paymentStatus.replaceAll("_", " ")}</span><Button type="button" variant="ghost" disabled={busy} onClick={() => void openInvoice(invoiceRow.invoice!.id)}><Eye size={14} />View invoice</Button></> : invoiceActions.canIssue ? <Button type="button" disabled={busy} onClick={() => void issueInvoice(dispatch.id)}>Issue invoice</Button> : <span>Invoice unavailable</span>}</div>; })}</section>}
           <div className="sales-detail-actions">{selectedOrder.status === "draft" && canCreate && <Button type="button" variant="ghost" disabled={busy} onClick={() => openEdit(selectedOrder)}><Pencil size={14} />Edit draft</Button>}{selectedOrder.status === "draft" && canConfirm && <Button type="button" disabled={busy} onClick={() => void runStatus("confirmed")}>Confirm and reserve</Button>}{["confirmed", "partially_dispatched"].includes(selectedOrder.status) && canDispatch && <Button type="button" disabled={busy} onClick={() => openDispatch(selectedOrder)}><Truck size={14} />Record dispatch</Button>}{["draft", "confirmed"].includes(selectedOrder.status) && canConfirm && <Button type="button" variant="ghost" disabled={busy} onClick={() => void runStatus("cancelled")}>Cancel order</Button>}{selectedOrder.status === "partially_dispatched" && canConfirm && <Button type="button" variant="ghost" disabled={busy} onClick={() => void runStatus("closed")}>Close remaining</Button>}</div>
         </>}</div><footer className="product-dialog-actions"><Button type="button" variant="ghost" onClick={() => setDialogMode(null)}>Done</Button></footer>
       </div>}
@@ -189,6 +255,20 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
           {formError && <p className="product-error" role="alert">{formError}</p>}
         </div><footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDialogMode("detail")}>Back</Button><Button type="submit" disabled={busy}>{busy ? "Posting…" : "Post dispatch"}</Button></footer>
       </form>}
+
+      {dialogMode === "invoice" && selectedInvoice && <div className="product-dialog-form invoice-dialog-form"><header className="product-dialog-header invoice-toolbar"><div><p className="dash-eyebrow">{invoiceTypeLabel(selectedInvoice.invoiceType)}</p><h2 id="sales-dialog-title">{selectedInvoice.invoiceNumber}</h2><p>{selectedInvoice.paymentStatus.replaceAll("_", " ")} · Dispatch {selectedInvoice.dispatch.number}</p></div><Button type="button" variant="ghost" onClick={() => window.print()}><Printer size={15} />Print invoice</Button></header>
+        <div className="product-dialog-body invoice-app-body"><article className="invoice-paper" aria-label={`Invoice ${selectedInvoice.invoiceNumber}`}>
+          <header className="invoice-paper-head"><div className="invoice-seller"><span className="invoice-monogram">{selectedInvoice.seller.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</span><div><h1>{selectedInvoice.seller.name}</h1><p>{selectedInvoice.seller.address}</p><p>{[selectedInvoice.seller.city, selectedInvoice.seller.state, selectedInvoice.seller.postalCode].filter(Boolean).join(", ")}</p>{selectedInvoice.seller.email && <p>{selectedInvoice.seller.email}</p>}{selectedInvoice.seller.phone && <p>{selectedInvoice.seller.phone}</p>}</div></div><div className="invoice-title"><h2>INVOICE</h2><strong>{selectedInvoice.invoiceNumber}</strong><span>{formatInvoiceDate(selectedInvoice.issuedOn)}</span><small>{invoiceTypeLabel(selectedInvoice.invoiceType)}</small></div></header>
+          <div className="invoice-blue-rule" />
+          <section className="invoice-parties"><div><h3>Bill to</h3><strong>{selectedInvoice.customer.name}</strong>{[selectedInvoice.customer.address, [selectedInvoice.customer.city, selectedInvoice.customer.state, selectedInvoice.customer.postalCode].filter(Boolean).join(", ")].filter(Boolean).map((line, index) => <span key={index}>{line}</span>)}{selectedInvoice.customer.email && <span>{selectedInvoice.customer.email}</span>}{selectedInvoice.customer.phone && <span>{selectedInvoice.customer.phone}</span>}{selectedInvoice.customer.gstin && <span>GSTIN: {selectedInvoice.customer.gstin}</span>}</div><div><h3>Invoice details</h3><p><span>Invoice number</span><strong>{selectedInvoice.invoiceNumber}</strong></p><p><span>Date</span><strong>{formatInvoiceDate(selectedInvoice.issuedOn)}</strong></p><p><span>Dispatch</span><strong>{selectedInvoice.dispatch.number}</strong></p>{selectedInvoice.dueOn && <p><span>Due date</span><strong>{formatInvoiceDate(selectedInvoice.dueOn)}</strong></p>}{selectedInvoice.placeOfSupplyStateCode && <p><span>Place of supply</span><strong>{selectedInvoice.placeOfSupplyStateCode} · {selectedInvoice.customer.state}</strong></p>}{selectedInvoice.seller.gstin && <p><span>Seller GSTIN</span><strong>{selectedInvoice.seller.gstin}</strong></p>}</div></section>
+          <table className="invoice-lines"><thead><tr><th>Product</th><th>HSN</th><th>Qty</th><th>Unit price</th><th>Tax rate</th><th>Amount</th></tr></thead><tbody>{selectedInvoice.lines.map((line) => <tr key={line.id}><td><strong>{line.description}</strong><small>{line.sku}</small></td><td>{line.hsnCode || "—"}</td><td>{Number(line.quantity).toLocaleString("en-IN")} {line.unit}</td><td>{money(line.unitPrice)}</td><td>{Number(line.gstRate) > 0 ? `${line.gstRate}%` : "—"}{Number(line.cessRate) > 0 && <small>+ {line.cessRate}% cess</small>}</td><td>{money(line.subtotal)}</td></tr>)}</tbody></table>
+          <section className="invoice-totals"><p><span>Subtotal</span><strong>{money(selectedInvoice.totals.subtotal)}</strong></p>{Number(selectedInvoice.totals.discount) > 0 && <p><span>Discount</span><strong>−{money(selectedInvoice.totals.discount)}</strong></p>}<p><span>Taxable value</span><strong>{money(selectedInvoice.totals.taxable)}</strong></p>{Number(selectedInvoice.totals.cgst) > 0 && <p><span>CGST</span><strong>{money(selectedInvoice.totals.cgst)}</strong></p>}{Number(selectedInvoice.totals.sgst) > 0 && <p><span>SGST</span><strong>{money(selectedInvoice.totals.sgst)}</strong></p>}{Number(selectedInvoice.totals.igst) > 0 && <p><span>IGST</span><strong>{money(selectedInvoice.totals.igst)}</strong></p>}{Number(selectedInvoice.totals.cess) > 0 && <p><span>Cess</span><strong>{money(selectedInvoice.totals.cess)}</strong></p>}<p className="invoice-grand-total"><span>Total</span><strong>{money(selectedInvoice.totals.total)}</strong></p>{Number(selectedInvoice.totals.paid) > 0 && <p><span>Paid</span><strong>{money(selectedInvoice.totals.paid)}</strong></p>}<p className="invoice-balance"><span>Balance due</span><strong>{money(selectedInvoice.totals.balanceDue)}</strong></p></section>
+          <footer className="invoice-paper-footer"><span>{selectedInvoice.seller.footerNote || "Thank you for your business."}</span><span>Generated by Stockroom</span></footer>
+        </article>
+        {invoiceActions.canRecordPayments && selectedInvoice.status === "issued" && Number(selectedInvoice.totals.balanceDue) > 0 && <form className="invoice-payment-form" onSubmit={savePayment}><h3>Record payment</h3><div className="invoice-payment-fields"><label>Amount<input aria-label="Payment amount" type="number" inputMode="decimal" min="0.01" max={selectedInvoice.totals.balanceDue} step="0.01" required value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} /></label><label>Method<select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}><option value="upi">UPI</option><option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="card">Card</option><option value="cheque">Cheque</option><option value="other">Other</option></select></label><label>Paid on<input aria-label="Payment date" type="date" required max={today()} value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} /></label><label>Reference<input aria-label="Payment reference" maxLength={120} value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} /></label></div><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save payment"}</Button></form>}
+        {selectedInvoice.payments.length > 0 && <section className="invoice-payment-history"><h3>Payment history</h3>{selectedInvoice.payments.map((payment) => <div key={payment.id}><span>{formatInvoiceDate(payment.paidOn)} · {payment.method.replaceAll("_", " ")}{payment.reference ? ` · ${payment.reference}` : ""}{payment.reversalReason && <small className="invoice-reversal-note">Reversed: {payment.reversalReason}</small>}</span><strong>{money(payment.amount)} · {payment.status}</strong>{invoiceActions.canRecordPayments && payment.status === "posted" && <Button type="button" variant="ghost" disabled={busy} onClick={() => void reversePayment(payment)}>Reverse</Button>}</div>)}</section>}
+        {formError && <p className="product-error" role="alert">{formError}</p>}</div><footer className="product-dialog-actions invoice-actions"><Button type="button" variant="ghost" onClick={() => setDialogMode("detail")}>Back to order</Button><Button type="button" onClick={() => window.print()}><Printer size={14} />Print</Button></footer>
+      </div>}
     </dialog>
   </>;
 }

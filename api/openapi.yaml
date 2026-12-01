@@ -490,6 +490,144 @@ paths:
         '403': { $ref: '#/components/responses/CsrfError' }
         '404': { description: Tenant, customer, warehouse, product, or permission not found. }
         '409': { description: Idempotency key was used with different order details. }
+  /api/v1/tenants/{tenantId}/settings/invoice-profile:
+    get:
+      summary: Read the seller details used on new invoices
+      description: Requires invoices.read. Existing invoices keep their original seller snapshot when this profile changes.
+      security: [{ sessionCookie: [] }]
+      parameters: [{ $ref: '#/components/parameters/TenantId' }]
+      responses:
+        '200': { description: Current invoice profile and whether the caller can manage it. }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Tenant or invoices.read permission not found. }
+    put:
+      summary: Save seller invoice details
+      description: Requires settings.manage and same-origin CSRF. GSTIN must match the selected state and registration type.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvoiceProfileInput' }
+      responses:
+        '200': { description: Updated profile. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Tenant or settings.manage permission not found. }
+  /api/v1/tenants/{tenantId}/sales/{salesOrderId}/invoices:
+    get:
+      summary: List posted dispatches and invoices for a sales order
+      description: Requires invoices.read and access to the order warehouse.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/SalesOrderId'
+      responses:
+        '200': { description: Dispatches with invoice balances, plus issue and payment permissions. }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Order, warehouse scope, or permission not found. }
+    post:
+      summary: Issue an invoice for a posted dispatch
+      description: Requires invoices.issue and same-origin CSRF. The immutable invoice snapshot and calculated GST are committed atomically. Each dispatch can be invoiced once.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/SalesOrderId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [idempotencyKey, dispatchId, issuedOn]
+              properties:
+                idempotencyKey: { type: string, format: uuid }
+                dispatchId: { type: string, format: uuid }
+                issuedOn: { type: string, format: date }
+                dueOn: { type: [string, 'null'], format: date }
+      responses:
+        '201': { description: Invoice issued and returned. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Order, warehouse scope, or permission not found. }
+        '409': { description: Dispatch already invoiced, profile, HSN or product tax setup missing, or request key reused. }
+  /api/v1/tenants/{tenantId}/invoices/{invoiceId}:
+    get:
+      summary: Read an issued invoice and its payment history
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: invoiceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: Immutable invoice details, live paid amount, and outstanding balance. }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Invoice, warehouse scope, or permission not found. }
+  /api/v1/tenants/{tenantId}/invoices/{invoiceId}/payments:
+    post:
+      summary: Record a payment against an invoice
+      description: Requires payments.record and same-origin CSRF. A payment must not exceed the remaining balance.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: invoiceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvoicePaymentInput' }
+      responses:
+        '201': { description: Payment posted and invoice balance recalculated. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Invoice, warehouse scope, or permission not found. }
+        '409': { description: Payment exceeds balance, invoice is not payable, or request key reused. }
+  /api/v1/tenants/{tenantId}/invoices/{invoiceId}/payments/{paymentId}/reversal:
+    post:
+      summary: Reverse a recorded invoice payment
+      description: Requires payments.record and same-origin CSRF. The payment is retained in the ledger with a required reason.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: invoiceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: paymentId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 240 }
+      responses:
+        '200': { description: Payment reversed and invoice balance recalculated. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Invoice, payment, warehouse scope, or permission not found. }
   /api/v1/tenants/{tenantId}/settings/sales-discounts:
     get:
       summary: Read the tenant-wide default customer discount
@@ -958,6 +1096,33 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    InvoiceProfileInput:
+      type: object
+      additionalProperties: false
+      required: [legalName, address, city, state, postalCode, stateCode, taxRegime, invoicePrefix]
+      properties:
+        legalName: { type: string, minLength: 1, maxLength: 150 }
+        address: { type: string, minLength: 1, maxLength: 500 }
+        city: { type: string, minLength: 1, maxLength: 100 }
+        state: { type: string, minLength: 1, maxLength: 100 }
+        postalCode: { type: string, minLength: 1, maxLength: 20 }
+        stateCode: { type: string, pattern: '^[0-9]{2}$' }
+        email: { type: [string, 'null'], format: email }
+        phone: { type: [string, 'null'], maxLength: 30 }
+        gstin: { type: [string, 'null'], pattern: '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$' }
+        taxRegime: { type: string, enum: [regular, composition, unregistered] }
+        invoicePrefix: { type: string, pattern: '^[A-Z0-9]{1,3}$' }
+        footerNote: { type: [string, 'null'], maxLength: 240 }
+    InvoicePaymentInput:
+      type: object
+      additionalProperties: false
+      required: [idempotencyKey, amount, method, paidOn]
+      properties:
+        idempotencyKey: { type: string, format: uuid }
+        amount: { type: string, pattern: '^\d+(\.\d{1,2})?$' }
+        method: { type: string, enum: [cash, bank_transfer, upi, card, cheque, other] }
+        paidOn: { type: string, format: date }
+        reference: { type: [string, 'null'], maxLength: 120 }
     PurchaseOrderLineInput:
       type: object
       additionalProperties: false

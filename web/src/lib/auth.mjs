@@ -52,7 +52,7 @@ function isContact(value) {
     Array.isArray(value.roles) && value.roles.length > 0 && value.roles.length <= 2 && new Set(value.roles).size === value.roles.length && value.roles.every((role) => ["supplier", "customer"].includes(role)) &&
     typeof value.active === "boolean" && ["email", "mobile", "gstin"].every((key) => value[key] === undefined || typeof value[key] === "string") &&
     (value.customerDiscountPercent === undefined || value.customerDiscountPercent === null || typeof value.customerDiscountPercent === "string" && /^\d+(?:\.\d{1,2})?$/.test(value.customerDiscountPercent) && Number(value.customerDiscountPercent) <= 100) &&
-    (value.address === undefined || (value.address && typeof value.address === "object" && !Array.isArray(value.address) && ["label", "address", "city", "state", "postalCode", "countryCode"].every((key) => value.address[key] === undefined || typeof value.address[key] === "string")));
+    (value.address === undefined || (value.address && typeof value.address === "object" && !Array.isArray(value.address) && ["label", "address", "city", "state", "stateCode", "postalCode", "countryCode"].every((key) => value.address[key] === undefined || typeof value.address[key] === "string")));
 }
 
 const PURCHASE_STATUSES = ["draft", "confirmed", "partially_received", "closed", "cancelled"];
@@ -88,6 +88,21 @@ function isSalesOrder(value) {
     (value.discountSource === undefined || ["customer", "workspace", "none"].includes(value.discountSource)) &&
     Array.isArray(value.dispatches) && value.dispatches.every((dispatch) => dispatch && UUID.test(dispatch.id) && typeof dispatch.documentNumber === "string" &&
       typeof dispatch.businessDate === "string" && Number.isInteger(dispatch.lineCount) && dispatch.lineCount >= 1 && typeof dispatch.totalQuantity === "string");
+}
+
+function isSalesInvoice(value) {
+  return value && UUID.test(value.id) && typeof value.invoiceNumber === "string" && typeof value.financialYear === "string" &&
+    ["tax_invoice", "bill_of_supply", "invoice"].includes(value.invoiceType) && ["issued", "voided"].includes(value.status) &&
+    ["unpaid", "partially_paid", "paid", "overdue", "voided"].includes(value.paymentStatus) && typeof value.issuedOn === "string" &&
+    value.seller && typeof value.seller.name === "string" && value.customer && typeof value.customer.name === "string" &&
+    value.totals && ["subtotal", "discount", "taxable", "cgst", "sgst", "igst", "cess", "total", "paid", "balanceDue"].every((key) => typeof value.totals[key] === "string" && /^\d+(?:\.\d+)?$/.test(value.totals[key])) &&
+    Array.isArray(value.lines) && value.lines.length > 0 && value.lines.every((line) => line && typeof line.description === "string" && typeof line.quantity === "string" && typeof line.unitPrice === "string" && typeof line.total === "string") &&
+    Array.isArray(value.payments) && value.payments.every((payment) => payment && UUID.test(payment.id) && typeof payment.amount === "string" && ["posted", "reversed"].includes(payment.status));
+}
+
+function isInvoiceProfileResult(value) {
+  return value && typeof value.configured === "boolean" && typeof value.canManage === "boolean" &&
+    (value.profile === null || value.profile && typeof value.profile.legalName === "string" && typeof value.profile.stateCode === "string" && ["regular", "composition", "unregistered"].includes(value.profile.taxRegime));
 }
 
 function isProduct(value) {
@@ -337,6 +352,48 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/sales/${encodeURIComponent(orderId)}/dispatches`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
       if (!result?.dispatch || !UUID.test(result.dispatch.id) || typeof result.dispatch.documentNumber !== "string" || typeof result.dispatch.replay !== "boolean" || typeof result.replay !== "boolean") throw new AuthError(0, "invalid_response");
       return result.dispatch;
+    },
+
+    async invoiceProfile(tenantId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/settings/invoice-profile`, { root: "/api/v1" });
+      if (!isInvoiceProfileResult(result)) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async updateInvoiceProfile(tenantId, profile) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/settings/invoice-profile`, { root: "/api/v1", method: "PUT", body: profile, csrfToken: await csrfToken() });
+      if (!isInvoiceProfileResult(result)) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async salesInvoices(tenantId, orderId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/sales/${encodeURIComponent(orderId)}/invoices`, { root: "/api/v1" });
+      if (!Array.isArray(result?.dispatches) || typeof result.canIssue !== "boolean" || typeof result.canRecordPayments !== "boolean" || !result.dispatches.every((dispatch) => UUID.test(dispatch.id) && typeof dispatch.number === "string" && typeof dispatch.date === "string" && (dispatch.invoice === undefined || UUID.test(dispatch.invoice.id)))) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async issueSalesInvoice(tenantId, orderId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/sales/${encodeURIComponent(orderId)}/invoices`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+      if (!isSalesInvoice(result?.invoice)) throw new AuthError(0, "invalid_response");
+      return result.invoice;
+    },
+
+    async salesInvoice(tenantId, invoiceId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/invoices/${encodeURIComponent(invoiceId)}`, { root: "/api/v1" });
+      if (!isSalesInvoice(result?.invoice)) throw new AuthError(0, "invalid_response");
+      return result.invoice;
+    },
+
+    async recordInvoicePayment(tenantId, invoiceId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/invoices/${encodeURIComponent(invoiceId)}/payments`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+      if (!isSalesInvoice(result?.invoice)) throw new AuthError(0, "invalid_response");
+      return result.invoice;
+    },
+
+    async reverseInvoicePayment(tenantId, invoiceId, paymentId, reason) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/invoices/${encodeURIComponent(invoiceId)}/payments/${encodeURIComponent(paymentId)}/reversal`, { root: "/api/v1", method: "POST", body: { reason }, csrfToken: await csrfToken() });
+      if (!isSalesInvoice(result?.invoice)) throw new AuthError(0, "invalid_response");
+      return result.invoice;
     },
 
     async products(tenantId) {
