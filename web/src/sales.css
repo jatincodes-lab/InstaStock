@@ -137,6 +137,7 @@
 .sales-entry-form .sales-customer-control:has(.input[aria-invalid=true]){border-color:#b94c3b}
 .sales-entry-form .sales-customer-toggle{right:4px;width:32px;height:32px;font-size:23px;line-height:1}
 .sales-entry-form .sales-customer-control .input{padding-left:8px;padding-right:38px}
+.sales-entry-form .sales-customer-control .input:-webkit-autofill,.sales-entry-form .sales-customer-control .input:-webkit-autofill:hover,.sales-entry-form .sales-customer-control .input:-webkit-autofill:focus,.sales-entry-form .sales-customer-control .input:autofill{border-radius:6px;background-color:#fff!important;-webkit-box-shadow:0 0 0 1000px #fff inset!important;box-shadow:0 0 0 1000px #fff inset!important;-webkit-text-fill-color:#354139!important;caret-color:#354139}
 .sales-entry-form .sales-summary-lines,.sales-entry-form .sales-summary-total{font-variant-numeric:tabular-nums}
 .sales-entry-summary{position:sticky;top:0;align-self:stretch}
 .sales-entry-section-heading p,.sales-product-unit,.sales-stock-availability>span,.sales-stock-message,.sales-summary-note,.sales-summary-footnote,.sales-entry-footer>span{color:#5f6f60;font-size:12px}
