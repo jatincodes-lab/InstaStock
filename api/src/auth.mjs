@@ -2434,7 +2434,7 @@ export async function createAuthApi(pool, options = {}) {
                EXISTS(SELECT 1 FROM stockroom.purchase_order_lines l JOIN stockroom.purchase_orders o ON o.tenant_id=l.tenant_id AND o.id=l.purchase_order_id WHERE l.tenant_id=$1 AND l.product_id=$2 AND o.status IN ('draft','confirmed','partially_received')) OR
                EXISTS(SELECT 1 FROM stockroom.sales_order_lines l JOIN stockroom.sales_orders o ON o.tenant_id=l.tenant_id AND o.id=l.sales_order_id WHERE l.tenant_id=$1 AND l.product_id=$2 AND o.status IN ('draft','confirmed','partially_dispatched')) OR
                EXISTS(SELECT 1 FROM stockroom.stock_reservations WHERE tenant_id=$1 AND product_id=$2 AND status='active') OR
-               EXISTS(SELECT 1 FROM stockroom.stock_document_lines l JOIN stockroom.stock_documents d ON d.tenant_id=l.tenant_id AND d.id=l.document_id WHERE l.tenant_id=$1 AND l.product_id=$2 AND d.status IN ('in_transit','partially_received')) OR
+               EXISTS(SELECT 1 FROM stockroom.stock_document_lines l JOIN stockroom.stock_documents d ON d.tenant_id=l.tenant_id AND d.id=l.document_id WHERE l.tenant_id=$1 AND l.product_id=$2 AND d.document_type='transfer' AND d.status IN ('draft','partially_shipped','in_transit','partially_received')) OR
                EXISTS(SELECT 1 FROM stockroom.stock_document_lines l JOIN stockroom.stock_counts c ON c.tenant_id=l.tenant_id AND c.stock_document_id=l.document_id WHERE l.tenant_id=$1 AND l.product_id=$2 AND c.count_status IN ('in_progress','submitted')) AS has_open_orders`,
             [tenantId, productId]
           );
@@ -2906,6 +2906,183 @@ export async function createAuthApi(pool, options = {}) {
         };
       });
       json(res, 200, report); return true;
+    }
+
+    const transfersMatch = new RegExp(`^${API}/tenants/(${UUID})/transfers$`, "i").exec(path);
+    const transferActionMatch = new RegExp(`^${API}/tenants/(${UUID})/transfers/(${UUID})/(ship|receive|cancel|discrepancy)$`, "i").exec(path);
+    const transferDetailMatch = new RegExp(`^${API}/tenants/(${UUID})/transfers/(${UUID})$`, "i").exec(path);
+    if ((method === "GET" && transfersMatch) || (method === "GET" && transferDetailMatch)) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const tenantId = (transfersMatch?.[1] || transferDetailMatch?.[1]).toLowerCase();
+      const transferId = transferDetailMatch?.[2]?.toLowerCase();
+      const result = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "stock.read");
+        let query = `SELECT d.id,d.document_number,d.status,d.business_date::text,d.source_warehouse_id,destination_warehouse_id,
+                            sw.name AS source_name,dw.name AS destination_name,d.created_at,
+                            ((EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes s JOIN stockroom.warehouses w ON w.tenant_id=s.tenant_id AND w.branch_id=s.branch_id WHERE s.membership_id=$2 AND w.id=d.source_warehouse_id) OR EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes s WHERE s.membership_id=$2 AND s.warehouse_id=d.source_warehouse_id)) AND
+                             (EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes s JOIN stockroom.warehouses w ON w.tenant_id=s.tenant_id AND w.branch_id=s.branch_id WHERE s.membership_id=$2 AND w.id=d.destination_warehouse_id) OR EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes s WHERE s.membership_id=$2 AND s.warehouse_id=d.destination_warehouse_id))) AS scoped
+                       FROM stockroom.stock_documents d JOIN stockroom.warehouses sw ON sw.tenant_id=d.tenant_id AND sw.id=d.source_warehouse_id
+                       JOIN stockroom.warehouses dw ON dw.tenant_id=d.tenant_id AND dw.id=d.destination_warehouse_id
+                      WHERE d.tenant_id=$1 AND d.document_type='transfer'`;
+        const args = [tenantId, actor.membership_id];
+        if (transferId) { query += " AND d.id=$3"; args.push(transferId); }
+        query += " ORDER BY d.created_at DESC LIMIT 201";
+        const { rows } = await client.query(query, args);
+        const visible = rows.filter((row) => ["tenant_owner", "administrator"].includes(actor.role) || row.scoped);
+        if (transferId && !visible[0]) throw new HttpError(404, "not_found");
+        const documents = transferId ? visible : visible.slice(0, 200);
+        const mapped = [];
+        for (const doc of documents) {
+          const { rows: lines } = await client.query(`SELECT l.id AS line_id,l.product_id,p.name AS product_name,p.sku,u.name AS unit,l.product_batch_id,pb.batch_number,l.quantity::text,tl.shipped_quantity::text,tl.received_quantity::text,tl.cancelled_quantity::text,tl.lost_quantity::text,COALESCE(t.quantity,0)::text AS in_transit
+             FROM stockroom.stock_document_lines l JOIN stockroom.products p ON p.tenant_id=l.tenant_id AND p.id=l.product_id JOIN stockroom.units u ON u.id=p.unit_id
+             LEFT JOIN stockroom.product_batches pb ON pb.tenant_id=l.tenant_id AND pb.id=l.product_batch_id JOIN stockroom.stock_transfer_lines tl ON tl.tenant_id=l.tenant_id AND tl.stock_document_line_id=l.id LEFT JOIN stockroom.transfer_in_transit_balances t ON t.tenant_id=l.tenant_id AND t.stock_document_line_id=l.id
+            WHERE l.tenant_id=$1 AND l.document_id=$2 ORDER BY l.line_number`, [tenantId, doc.id]);
+          mapped.push({ id: doc.id, number: doc.document_number, status: doc.status, businessDate: doc.business_date, sourceWarehouseId: doc.source_warehouse_id, sourceWarehouse: doc.source_name, destinationWarehouseId: doc.destination_warehouse_id, destinationWarehouse: doc.destination_name, createdAt: doc.created_at, lines: lines.map((line) => ({ id: line.line_id, productId: line.product_id, product: line.product_name, sku: line.sku, unit: line.unit, batchId: line.product_batch_id, batch: line.batch_number, quantity: Number(line.quantity), shipped: Number(line.shipped_quantity), received: Number(line.received_quantity), cancelled: Number(line.cancelled_quantity), lost: Number(line.lost_quantity), inTransit: Number(line.in_transit) })) });
+        }
+        return transferId ? mapped[0] : { transfers: mapped, hasMore: visible.length > 200 };
+      });
+      json(res, 200, result); return true;
+    }
+    if (method === "POST" && transfersMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const body = await readJson(req, false, 128 * 1024);
+      requireKeys(body, ["sourceWarehouseId", "destinationWarehouseId", "businessDate", "lines", "idempotencyKey"]);
+      const idOk = (value) => typeof value === "string" && new RegExp(`^${UUID}$`, "i").test(value);
+      if (!idOk(body.sourceWarehouseId) || !idOk(body.destinationWarehouseId) || body.sourceWarehouseId === body.destinationWarehouseId || !validDate(body.businessDate) || !idOk(body.idempotencyKey) || !Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 100) throw new HttpError(400, "validation_failed");
+      const seen = new Set();
+      const lines = body.lines.map((line) => {
+        if (!line || Object.keys(line).some((key) => !["productId", "batchId", "quantity"].includes(key)) || !idOk(line.productId) || line.batchId != null && !idOk(line.batchId)) throw new HttpError(400, "validation_failed");
+        const quantity = decimalText(line.quantity, 3, 12);
+        if (!quantity || scaledDecimal(quantity, 3) <= 0n) throw new HttpError(400, "validation_failed");
+        const key = `${line.productId}:${line.batchId || ""}`;
+        if (seen.has(key)) throw new HttpError(400, "duplicate_transfer_line");
+        seen.add(key); return { productId: line.productId.toLowerCase(), batchId: line.batchId?.toLowerCase() || null, quantity };
+      });
+      const result = await transaction(async (client) => {
+        const tenantId = transfersMatch[1].toLowerCase(); const actor = await tenantAccess(client, session, tenantId, "transfers.create");
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`stock-transfer:${tenantId}:${body.idempotencyKey}`]);
+        const { rows: [prior] } = await client.query("SELECT id,document_type,source_warehouse_id,destination_warehouse_id,business_date::text FROM stockroom.stock_documents WHERE tenant_id=$1 AND idempotency_key=$2 FOR UPDATE", [tenantId, body.idempotencyKey]);
+        if (prior) {
+          if (prior.document_type !== "transfer") throw new HttpError(409, "idempotency_conflict");
+          const { rows: saved } = await client.query("SELECT product_id,product_batch_id,quantity::text FROM stockroom.stock_document_lines WHERE tenant_id=$1 AND document_id=$2 ORDER BY line_number", [tenantId, prior.id]);
+          const same = prior.source_warehouse_id === body.sourceWarehouseId.toLowerCase() && prior.destination_warehouse_id === body.destinationWarehouseId.toLowerCase() && prior.business_date === body.businessDate && saved.length === lines.length && saved.every((line, index) => line.product_id === lines[index].productId && line.product_batch_id === lines[index].batchId && decimalText(line.quantity, 3, 12) === lines[index].quantity);
+          if (!same) throw new HttpError(409, "idempotency_conflict");
+          return { id: prior.id, replay: true };
+        }
+        await warehouseAccess(client, tenantId, actor, body.sourceWarehouseId.toLowerCase(), true);
+        await warehouseAccess(client, tenantId, actor, body.destinationWarehouseId.toLowerCase(), true);
+        const productIds = [...new Set(lines.map((line) => line.productId))];
+        const { rows: products } = await client.query(`SELECT p.id,p.track_batches,u.allows_fraction FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id WHERE p.tenant_id=$1 AND p.id=ANY($2::uuid[]) AND p.status='active' ORDER BY p.id FOR UPDATE OF p`, [tenantId, productIds]);
+        if (products.length !== productIds.length) throw new HttpError(400, "invalid_transfer_product");
+        const productMap = new Map(products.map((row) => [row.id, row]));
+        for (const line of lines) {
+          const product = productMap.get(line.productId);
+          if (!product.allows_fraction && scaledDecimal(line.quantity, 3) % 1000n !== 0n) throw new HttpError(400, "whole_quantity_required");
+          if (product.track_batches !== Boolean(line.batchId)) throw new HttpError(400, "batch_selection_required");
+          if (line.batchId) { const { rowCount } = await client.query("SELECT id FROM stockroom.product_batches WHERE tenant_id=$1 AND product_id=$2 AND id=$3 AND status='active'", [tenantId, line.productId, line.batchId]); if (!rowCount) throw new HttpError(400, "invalid_transfer_batch"); }
+        }
+        const { rows: [seq] } = await client.query(`INSERT INTO stockroom.document_number_sequences(tenant_id,document_type,series,next_value,prefix) VALUES($1,'transfer','default',2,'TR-') ON CONFLICT(tenant_id,document_type,series) DO UPDATE SET next_value=stockroom.document_number_sequences.next_value+1,updated_at=now() RETURNING prefix,next_value-1 AS allocated`, [tenantId]);
+        const number = `${seq.prefix}${String(seq.allocated).padStart(6, "0")}`;
+        const { rows: [doc] } = await client.query(`INSERT INTO stockroom.stock_documents(tenant_id,document_type,document_number,status,business_date,source_warehouse_id,destination_warehouse_id,idempotency_key,created_by) VALUES($1,'transfer',$2,'draft',$3,$4,$5,$6,$7) RETURNING id`, [tenantId, number, body.businessDate, body.sourceWarehouseId.toLowerCase(), body.destinationWarehouseId.toLowerCase(), body.idempotencyKey, session.user_id]);
+        await client.query("INSERT INTO stockroom.stock_transfers(stock_document_id,tenant_id) VALUES($1,$2)", [doc.id, tenantId]);
+        for (const [index, line] of lines.entries()) {
+          const { rows: [docLine] } = await client.query("INSERT INTO stockroom.stock_document_lines(tenant_id,document_id,line_number,product_id,product_batch_id,quantity) VALUES($1,$2,$3,$4,$5,$6) RETURNING id", [tenantId, doc.id, index + 1, line.productId, line.batchId, line.quantity]);
+          await client.query("INSERT INTO stockroom.stock_transfer_lines(tenant_id,stock_document_line_id) VALUES($1,$2)", [tenantId, docLine.id]);
+        }
+        await auditLocation(client, req, tenantId, session.user_id, "transfer.created", "stock_document", doc.id, { number, lines: lines.length });
+        return { id: doc.id, replay: false };
+      });
+      json(res, result.replay ? 200 : 201, result); return true;
+    }
+    if (transferActionMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const action = transferActionMatch[3]; const body = await readJson(req, false, 128 * 1024);
+      if (action === "cancel") requireKeys(body, ["idempotencyKey", "reason"]);
+      else requireKeys(body, action === "discrepancy" ? ["idempotencyKey", "lines", "reason"] : ["idempotencyKey", "lines"]);
+      if (typeof body.idempotencyKey !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.idempotencyKey) || action !== "cancel" && (!Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 100) || ["cancel", "discrepancy"].includes(action) && (typeof body.reason !== "string" || !body.reason.trim() || body.reason.trim().length > 500)) throw new HttpError(400, "validation_failed");
+      const tenantId = transferActionMatch[1].toLowerCase(); const transferId = transferActionMatch[2].toLowerCase();
+      const inputLines = action === "cancel" ? [] : body.lines.map((line) => {
+        if (!line || Object.keys(line).some((field) => !["lineId", "quantity"].includes(field)) || typeof line.lineId !== "string" || !new RegExp(`^${UUID}$`, "i").test(line.lineId)) throw new HttpError(400, "validation_failed");
+        const quantity = decimalText(line.quantity, 3, 12); if (!quantity || scaledDecimal(quantity, 3) <= 0n) throw new HttpError(400, "validation_failed"); return { lineId: line.lineId.toLowerCase(), quantity };
+      });
+      if (new Set(inputLines.map((line) => line.lineId)).size !== inputLines.length || action === "cancel" && (typeof body.reason !== "string" || !body.reason.trim() || body.reason.trim().length > 500)) throw new HttpError(400, "validation_failed");
+      const result = await transaction(async (client) => {
+        const permission = action === "ship" || action === "cancel" ? "transfers.ship" : "transfers.receive";
+        const actor = await tenantAccess(client, session, tenantId, permission);
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`stock-transfer-action:${tenantId}:${body.idempotencyKey}`]);
+        const { rows: [priorAction] } = await client.query("SELECT stock_document_id,action,request_hash,response FROM stockroom.stock_transfer_actions WHERE tenant_id=$1 AND idempotency_key=$2", [tenantId, body.idempotencyKey]);
+        const requestHash = createHash("sha256").update(JSON.stringify({ transferId, action, lines: inputLines, reason: body.reason?.trim() || null })).digest("hex");
+        if (priorAction) { if (priorAction.stock_document_id !== transferId || priorAction.action !== action || priorAction.request_hash !== requestHash) throw new HttpError(409, "idempotency_conflict"); return priorAction.response; }
+        const { rows: [doc] } = await client.query("SELECT * FROM stockroom.stock_documents WHERE tenant_id=$1 AND id=$2 AND document_type='transfer' FOR UPDATE", [tenantId, transferId]);
+        if (!doc) throw new HttpError(404, "not_found");
+        await warehouseAccess(client, tenantId, actor, doc.source_warehouse_id, true);
+        await warehouseAccess(client, tenantId, actor, doc.destination_warehouse_id, true);
+        const { rows: lines } = await client.query(`SELECT l.id,l.product_id,l.product_batch_id,l.quantity::text,p.name,p.track_batches,tl.shipped_quantity::text,tl.received_quantity::text,tl.cancelled_quantity::text,tl.lost_quantity::text,t.quantity::text AS transit_quantity,t.inventory_value::text AS transit_value
+          FROM stockroom.stock_document_lines l JOIN stockroom.products p ON p.tenant_id=l.tenant_id AND p.id=l.product_id JOIN stockroom.stock_transfer_lines tl ON tl.tenant_id=l.tenant_id AND tl.stock_document_line_id=l.id LEFT JOIN stockroom.transfer_in_transit_balances t ON t.tenant_id=l.tenant_id AND t.stock_document_line_id=l.id WHERE l.tenant_id=$1 AND l.document_id=$2 ORDER BY l.id FOR UPDATE OF tl`, [tenantId, transferId]);
+        if (action === "cancel") {
+          if (["cancelled", "received"].includes(doc.status)) throw new HttpError(409, "transfer_not_cancellable");
+          for (const line of lines) await client.query("UPDATE stockroom.stock_transfer_lines SET cancelled_quantity=cancelled_quantity+GREATEST(0,$3::numeric-shipped_quantity-cancelled_quantity) WHERE tenant_id=$1 AND stock_document_line_id=$2", [tenantId, line.id, line.quantity]);
+          const transit = await client.query("SELECT 1 FROM stockroom.transfer_in_transit_balances t JOIN stockroom.stock_document_lines l ON l.tenant_id=t.tenant_id AND l.id=t.stock_document_line_id WHERE t.tenant_id=$1 AND l.document_id=$2 AND t.quantity>0 LIMIT 1", [tenantId, transferId]);
+          await client.query("UPDATE stockroom.stock_documents SET status=$3,version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, transferId, doc.status === "draft" ? "cancelled" : transit.rowCount ? doc.status : "received"]);
+          await auditLocation(client, req, tenantId, session.user_id, "transfer.cancelled", "stock_document", transferId, { reason: body.reason.trim() });
+        } else {
+          if (doc.status === "draft" && action !== "ship" || doc.status === "cancelled" || doc.status === "received") throw new HttpError(409, "transfer_not_actionable");
+          if (inputLines.some((item) => !lines.some((line) => line.id === item.lineId))) throw new HttpError(400, "invalid_transfer_line");
+          for (const input of inputLines) {
+            const line = lines.find((item) => item.id === input.lineId); const q = input.quantity;
+            if (action === "ship") {
+              if (scaledDecimal(line.shipped_quantity, 3) + scaledDecimal(line.cancelled_quantity, 3) + scaledDecimal(q, 3) > scaledDecimal(line.quantity, 3)) throw new HttpError(400, "ship_quantity_exceeds_remaining");
+              const { rows: [balance] } = await client.query("SELECT quantity_on_hand::text FROM stockroom.stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3 AND product_batch_id IS NOT DISTINCT FROM $4::uuid FOR UPDATE", [tenantId, doc.source_warehouse_id, line.product_id, line.product_batch_id]);
+              const { rows: [reserved] } = await client.query("SELECT COALESCE(sum(quantity),0)::text AS quantity FROM stockroom.stock_reservations WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3 AND product_batch_id IS NOT DISTINCT FROM $4::uuid AND status='active'", [tenantId, doc.source_warehouse_id, line.product_id, line.product_batch_id]);
+              const available = BigInt((balance?.quantity_on_hand || "0.000").replace(".", "").padEnd((balance?.quantity_on_hand || "0.000").split(".")[0].length + 3, "0")) - scaledDecimal(reserved.quantity, 3);
+              if (scaledDecimal(q, 3) > available) throw new HttpError(409, "insufficient_stock");
+              const { rows: [valuation] } = await client.query("SELECT average_unit_cost::text,inventory_value::text,quantity_on_hand::text FROM stockroom.stock_valuations WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3 FOR UPDATE", [tenantId, doc.source_warehouse_id, line.product_id]);
+              if (!valuation || scaledDecimal(valuation.quantity_on_hand, 3) < scaledDecimal(q, 3)) throw new HttpError(409, "stock_valuation_unavailable");
+              const value = scaledDecimal(q, 3) === scaledDecimal(valuation.quantity_on_hand, 3) ? scaledDecimal(valuation.inventory_value, 4) : scaledDecimal(valuation.inventory_value, 4) * scaledDecimal(q, 3) / scaledDecimal(valuation.quantity_on_hand, 3);
+              const cost = formatScaledDecimal(value * 1000n / scaledDecimal(q, 3), 4);
+              const valueText = formatScaledDecimal(value, 4);
+              await client.query(`UPDATE stockroom.stock_balances SET quantity_on_hand=quantity_on_hand-$5::numeric,updated_at=now() WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3 AND product_batch_id IS NOT DISTINCT FROM $4::uuid`, [tenantId, doc.source_warehouse_id, line.product_id, line.product_batch_id, q]);
+              await client.query("UPDATE stockroom.stock_valuations SET quantity_on_hand=quantity_on_hand-$4::numeric,inventory_value=GREATEST(0,inventory_value-$5::numeric),average_unit_cost=CASE WHEN quantity_on_hand-$4::numeric=0 THEN 0 ELSE GREATEST(0,inventory_value-$5::numeric)/(quantity_on_hand-$4::numeric) END,updated_at=now() WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3", [tenantId, doc.source_warehouse_id, line.product_id, q, valueText]);
+              await client.query("INSERT INTO stockroom.transfer_in_transit_balances(tenant_id,stock_document_line_id,quantity,inventory_value) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,stock_document_line_id) DO UPDATE SET quantity=stockroom.transfer_in_transit_balances.quantity+EXCLUDED.quantity,inventory_value=stockroom.transfer_in_transit_balances.inventory_value+EXCLUDED.inventory_value,updated_at=now()", [tenantId, line.id, q, valueText]);
+              for (const [loc, warehouseId, delta, val] of [["warehouse", doc.source_warehouse_id, `-${q}`, `-${valueText}`], ["in_transit", null, q, valueText]]) await client.query("INSERT INTO stockroom.stock_movements(tenant_id,document_line_id,warehouse_id,product_id,product_batch_id,transfer_line_id,location_type,event_type,quantity_delta,unit_cost,value_delta,business_date,actor_id,posting_key) VALUES($1,$2,$3,$4,$5,$6,$7,'transfer_ship',$8::numeric,$9,$10::numeric,$11,$12,$13)", [tenantId, line.id, warehouseId, line.product_id, line.product_batch_id, line.id, loc, delta, cost, val, doc.business_date, session.user_id, `${body.idempotencyKey}:${line.id}:${loc}`]);
+              await client.query("UPDATE stockroom.stock_transfer_lines SET shipped_quantity=shipped_quantity+$3::numeric WHERE tenant_id=$1 AND stock_document_line_id=$2", [tenantId, line.id, q]);
+            } else {
+              const transitQty = line.transit_quantity || "0.000"; const transitValue = line.transit_value || "0.0000";
+              if (scaledDecimal(q, 3) > scaledDecimal(transitQty, 3)) throw new HttpError(400, "receive_quantity_exceeds_transit");
+              const value = scaledDecimal(q, 3) === scaledDecimal(transitQty, 3) ? scaledDecimal(transitValue, 4) : scaledDecimal(transitValue, 4) * scaledDecimal(q, 3) / scaledDecimal(transitQty, 3);
+              const valueText = formatScaledDecimal(value, 4); const cost = scaledDecimal(q, 3) ? formatScaledDecimal(value * 1000n / scaledDecimal(q, 3), 4) : "0.0000";
+              if (action === "discrepancy") {
+                await client.query("UPDATE stockroom.transfer_in_transit_balances SET quantity=quantity-$3::numeric,inventory_value=inventory_value-$4::numeric,updated_at=now() WHERE tenant_id=$1 AND stock_document_line_id=$2", [tenantId, line.id, q, valueText]);
+                await client.query("INSERT INTO stockroom.stock_movements(tenant_id,document_line_id,product_id,product_batch_id,transfer_line_id,location_type,event_type,quantity_delta,unit_cost,value_delta,business_date,actor_id,posting_key) VALUES($1,$2,$3,$4,$5,'in_transit','transfer_discrepancy',-$6::numeric,$7,-$8::numeric,$9,$10,$11)", [tenantId, line.id, line.product_id, line.product_batch_id, line.id, q, cost, valueText, doc.business_date, session.user_id, `${body.idempotencyKey}:${line.id}:discrepancy`]);
+                await client.query("UPDATE stockroom.stock_transfer_lines SET lost_quantity=lost_quantity+$3::numeric,discrepancy_note=$4 WHERE tenant_id=$1 AND stock_document_line_id=$2", [tenantId, line.id, q, body.reason.trim()]);
+                continue;
+              }
+              await client.query("UPDATE stockroom.transfer_in_transit_balances SET quantity=quantity-$3::numeric,inventory_value=inventory_value-$4::numeric,updated_at=now() WHERE tenant_id=$1 AND stock_document_line_id=$2", [tenantId, line.id, q, valueText]);
+              if (line.product_batch_id) await client.query("INSERT INTO stockroom.stock_balances(tenant_id,warehouse_id,product_id,product_batch_id,quantity_on_hand) VALUES($1,$2,$3,$4,$5) ON CONFLICT(tenant_id,warehouse_id,product_id,product_batch_id) WHERE product_batch_id IS NOT NULL DO UPDATE SET quantity_on_hand=stockroom.stock_balances.quantity_on_hand+EXCLUDED.quantity_on_hand,updated_at=now()", [tenantId, doc.destination_warehouse_id, line.product_id, line.product_batch_id, q]);
+              else await client.query("INSERT INTO stockroom.stock_balances(tenant_id,warehouse_id,product_id,quantity_on_hand) VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,warehouse_id,product_id) WHERE product_batch_id IS NULL DO UPDATE SET quantity_on_hand=stockroom.stock_balances.quantity_on_hand+EXCLUDED.quantity_on_hand,updated_at=now()", [tenantId, doc.destination_warehouse_id, line.product_id, q]);
+              await client.query("INSERT INTO stockroom.stock_valuations(tenant_id,warehouse_id,product_id,quantity_on_hand,inventory_value,average_unit_cost) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(tenant_id,warehouse_id,product_id) DO UPDATE SET quantity_on_hand=stockroom.stock_valuations.quantity_on_hand+EXCLUDED.quantity_on_hand,inventory_value=stockroom.stock_valuations.inventory_value+EXCLUDED.inventory_value,average_unit_cost=(stockroom.stock_valuations.inventory_value+EXCLUDED.inventory_value)/(stockroom.stock_valuations.quantity_on_hand+EXCLUDED.quantity_on_hand),updated_at=now()", [tenantId, doc.destination_warehouse_id, line.product_id, q, valueText, cost]);
+              for (const [loc, warehouseId, delta, val] of [["in_transit", null, `-${q}`, `-${valueText}`], ["warehouse", doc.destination_warehouse_id, q, valueText]]) await client.query("INSERT INTO stockroom.stock_movements(tenant_id,document_line_id,warehouse_id,product_id,product_batch_id,transfer_line_id,location_type,event_type,quantity_delta,unit_cost,value_delta,business_date,actor_id,posting_key) VALUES($1,$2,$3,$4,$5,$6,$7,'transfer_receive',$8::numeric,$9,$10::numeric,$11,$12,$13)", [tenantId, line.id, warehouseId, line.product_id, line.product_batch_id, line.id, loc, delta, cost, val, doc.business_date, session.user_id, `${body.idempotencyKey}:${line.id}:${loc}`]);
+              await client.query("UPDATE stockroom.stock_transfer_lines SET received_quantity=received_quantity+$3::numeric WHERE tenant_id=$1 AND stock_document_line_id=$2", [tenantId, line.id, q]);
+            }
+          }
+          const { rows: [totals] } = await client.query(`SELECT COALESCE(sum(shipped_quantity),0)::text shipped,COALESCE(sum(received_quantity),0)::text received,COALESCE(sum(cancelled_quantity),0)::text cancelled,COALESCE(sum(lost_quantity),0)::text lost,COALESCE(sum(t.quantity),0)::text transit,COALESCE(sum(l.quantity),0)::text requested FROM stockroom.stock_document_lines l JOIN stockroom.stock_transfer_lines tl ON tl.tenant_id=l.tenant_id AND tl.stock_document_line_id=l.id LEFT JOIN stockroom.transfer_in_transit_balances t ON t.tenant_id=l.tenant_id AND t.stock_document_line_id=l.id WHERE l.tenant_id=$1 AND l.document_id=$2`, [tenantId, transferId]);
+          let status = "draft";
+          if (scaledDecimal(totals.transit, 3) > 0n) status = scaledDecimal(totals.received, 3) > 0n ? "partially_received" : scaledDecimal(totals.shipped, 3) < scaledDecimal(totals.requested, 3) ? "partially_shipped" : "in_transit";
+          else if (scaledDecimal(totals.shipped, 3) > 0n || scaledDecimal(totals.cancelled, 3) > 0n) status = scaledDecimal(totals.received, 3) + scaledDecimal(totals.lost, 3) + scaledDecimal(totals.cancelled, 3) >= scaledDecimal(totals.requested, 3) ? "received" : scaledDecimal(totals.received, 3) > 0n ? "partially_received" : "partially_shipped";
+          await client.query("UPDATE stockroom.stock_documents SET status=$3,posted_by=COALESCE(posted_by,$4),posted_at=COALESCE(posted_at,now()),version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, transferId, status, session.user_id]);
+          await client.query("UPDATE stockroom.stock_transfers SET shipped_at=CASE WHEN $3 IN('in_transit','partially_shipped','partially_received','received') THEN COALESCE(shipped_at,now()) ELSE shipped_at END,received_at=CASE WHEN $3 IN('received','partially_received') AND NOT EXISTS(SELECT 1 FROM stockroom.transfer_in_transit_balances WHERE tenant_id=$1 AND stock_document_line_id IN(SELECT id FROM stockroom.stock_document_lines WHERE tenant_id=$1 AND document_id=$2) AND quantity>0) THEN now() ELSE received_at END WHERE tenant_id=$1 AND stock_document_id=$2", [tenantId, transferId, status]);
+          await auditLocation(client, req, tenantId, session.user_id, `transfer.${action}`, "stock_document", transferId, { lines: inputLines, ...(body.reason ? { reason: body.reason.trim() } : {}) });
+        }
+        const response = { id: transferId, status: action === "cancel" ? "cancelled" : "updated" };
+        await client.query("INSERT INTO stockroom.stock_transfer_actions(tenant_id,idempotency_key,stock_document_id,action,request_hash,response) VALUES($1,$2,$3,$4,$5,$6::jsonb)", [tenantId, body.idempotencyKey, transferId, action, requestHash, JSON.stringify(response)]);
+        return response;
+      });
+      json(res, 200, result); return true;
     }
 
     const stockMatch = new RegExp(`^${API}/tenants/(${UUID})/warehouses/(${UUID})/stock$`, "i").exec(path);

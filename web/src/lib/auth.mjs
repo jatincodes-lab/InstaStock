@@ -538,6 +538,22 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       return result;
     },
 
+    async transfers(tenantId) {
+      return request(`/tenants/${encodeURIComponent(tenantId)}/transfers`, { root: "/api/v1" });
+    },
+
+    async transfer(tenantId, transferId) {
+      return request(`/tenants/${encodeURIComponent(tenantId)}/transfers/${encodeURIComponent(transferId)}`, { root: "/api/v1" });
+    },
+
+    async createTransfer(tenantId, input) {
+      return request(`/tenants/${encodeURIComponent(tenantId)}/transfers`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+    },
+
+    async transferAction(tenantId, transferId, action, input) {
+      return request(`/tenants/${encodeURIComponent(tenantId)}/transfers/${encodeURIComponent(transferId)}/${action}`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+    },
+
     async postStockAdjustment(tenantId, warehouseId, input) {
       const csrf = await csrfToken();
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/warehouses/${encodeURIComponent(warehouseId)}/stock-adjustments`, { root: "/api/v1", method: "POST", body: input, csrfToken: csrf });

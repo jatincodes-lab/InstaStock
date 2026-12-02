@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowDownLeft, ArrowUpRight, ClipboardList, History, Package, Search } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ClipboardList, History, Package, Search, Warehouse } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
+import "./stock-loading.css";
 
 export type StockOnHandRow = {
   productId: string; sku: string; name: string; unit: string; trackBatches: boolean; productActive: boolean; quantity: number;
@@ -18,6 +19,22 @@ export type StockAdjustmentRequest = {
   idempotencyKey: string; reason: string;
   entries: { productId: string; batchId?: string; quantityDelta: string }[];
 };
+
+export function StockOnHandLoading({ warehouseName }: { warehouseName: string }) {
+  return <section className="stock-loading" aria-busy="true" aria-label={`Loading stock for ${warehouseName}`}>
+    <p className="sr-only" role="status">Loading stock for {warehouseName}.</p>
+    <header className="stock-loading-heading" aria-hidden="true">
+      <div><span className="stock-skeleton stock-skeleton-title" /><span className="stock-skeleton stock-skeleton-subtitle" /></div>
+      <div className="stock-loading-location"><Warehouse size={15} /><span className="stock-skeleton stock-skeleton-location" /></div>
+    </header>
+    <div className="stock-loading-metrics" aria-hidden="true">{[0, 1, 2, 3].map((item) => <div className="stock-loading-metric" key={item}><span className="stock-skeleton stock-skeleton-label" /><span className="stock-skeleton stock-skeleton-value" /></div>)}</div>
+    <div className="stock-loading-table" aria-hidden="true">
+      <div className="stock-loading-toolbar"><span className="stock-skeleton stock-skeleton-search" /><span className="stock-skeleton stock-skeleton-filter" /></div>
+      <div className="stock-loading-columns"><span /><span /><span /><span /></div>
+      {[0, 1, 2, 3, 4].map((item) => <div className="stock-loading-row" key={item}><span className="stock-loading-product"><i className="stock-skeleton stock-skeleton-avatar" /><i><b className="stock-skeleton stock-skeleton-name" /><b className="stock-skeleton stock-skeleton-sku" /></i></span><span className="stock-skeleton stock-skeleton-cell" /><span className="stock-skeleton stock-skeleton-cell stock-skeleton-short" /><span className="stock-skeleton stock-skeleton-action" /></div>)}
+    </div>
+  </section>;
+}
 
 export default function StockOnHand({ snapshot, movements, movementLoading, movementError, branchName, warehouseName, onReload, onLoadMovements, onAdjust }: {
   snapshot: StockOnHandSnapshot; movements: StockMovementPage | null; movementLoading: boolean; movementError: string;

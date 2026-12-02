@@ -112,6 +112,10 @@ export function createAuthClient(options?: {
   postOpeningStock(tenantId: string, warehouseId: string, input: OpeningStockRequest): Promise<OpeningStockSnapshot & { documentId: string; documentNumber: string }>;
   stockOnHand(tenantId: string, warehouseId: string): Promise<StockOnHandSnapshot>;
   stockMovements(tenantId: string, warehouseId: string, cursor?: string): Promise<StockMovementPage>;
+  transfers(tenantId: string): Promise<{ transfers: Array<Record<string, unknown>>; hasMore: boolean }>;
+  transfer(tenantId: string, transferId: string): Promise<Record<string, unknown>>;
+  createTransfer(tenantId: string, input: { sourceWarehouseId: string; destinationWarehouseId: string; businessDate: string; lines: Array<{ productId: string; batchId: string | null; quantity: string }>; idempotencyKey: string }): Promise<{ id: string; replay: boolean }>;
+  transferAction(tenantId: string, transferId: string, action: "ship" | "receive" | "cancel" | "discrepancy", input: Record<string, unknown>): Promise<{ id: string; status: string }>;
   postStockAdjustment(tenantId: string, warehouseId: string, input: StockAdjustmentRequest): Promise<{ documentId: string; documentNumber: string; reason: string }>;
   logout(): Promise<void>;
   requestPasswordReset(email: string): Promise<void>;
