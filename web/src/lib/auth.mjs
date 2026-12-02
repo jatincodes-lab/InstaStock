@@ -129,6 +129,18 @@ function isProductCategory(value) {
     Number.isSafeInteger(value.activeSubcategoryCount) && value.activeSubcategoryCount >= 0 && value.activeSubcategoryCount <= value.subcategoryCount;
 }
 
+function isCategoryReport(value) {
+  const decimal = (item) => typeof item === "string" && /^\d+(?:\.\d+)?$/.test(item);
+  return value && ["stock", "sales", "purchases"].includes(value.type) && UUID.test(value.warehouseId) &&
+    Array.isArray(value.availableReports) && value.availableReports.includes(value.type) && value.availableReports.every((report) => ["stock", "sales", "purchases"].includes(report)) &&
+    Array.isArray(value.categories) && value.categories.every((category) => UUID.test(category.id) && typeof category.name === "string" && (category.parentId === null || UUID.test(category.parentId)) && ["active", "archived"].includes(category.status)) &&
+    Array.isArray(value.rows) && value.rows.every((row) => (row.categoryId === null || UUID.test(row.categoryId)) && typeof row.categoryPath === "string" && Number.isSafeInteger(row.productCount) && row.productCount >= 0 && decimal(row.quantity) &&
+      (row.amount === null || decimal(row.amount)) && (row.taxAmount === null || decimal(row.taxAmount)) && Number.isSafeInteger(row.lowStockCount) && row.lowStockCount >= 0 && Number.isSafeInteger(row.unvaluedCount) && row.unvaluedCount >= 0) &&
+    Number.isSafeInteger(value.total) && value.total >= 0 && Number.isSafeInteger(value.limit) && value.limit >= 1 && value.limit <= 100 && Number.isSafeInteger(value.offset) && value.offset >= 0 &&
+    typeof value.canReadCosts === "boolean" && value.summary && Number.isSafeInteger(value.summary.productCount) && value.summary.productCount >= 0 && decimal(value.summary.quantity) &&
+    (value.summary.amount === null || decimal(value.summary.amount)) && (value.summary.taxAmount === null || decimal(value.summary.taxAmount)) && Number.isSafeInteger(value.summary.lowStockCount) && value.summary.lowStockCount >= 0 && Number.isSafeInteger(value.summary.unvaluedCount) && value.summary.unvaluedCount >= 0;
+}
+
 function isStock(value) {
   return value && typeof value.id === "string" && typeof value.productId === "string" && typeof value.warehouseId === "string" &&
     typeof value.quantity === "number" && Number.isFinite(value.quantity) && value.quantity > 0 &&
@@ -421,6 +433,20 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/products`, { root: "/api/v1" });
       if (!Array.isArray(result?.products) || !result.products.every(isProduct)) throw new AuthError(0, "invalid_response");
       return result.products;
+    },
+
+    async importProducts(tenantId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/products/import`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+      if (!Number.isSafeInteger(result?.importedCount) || result.importedCount < 0 || !Array.isArray(result.products) || result.products.length !== result.importedCount || !result.products.every(isProduct) || typeof result.replayed !== "boolean") throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async categoryReport(tenantId, input) {
+      const query = new URLSearchParams({ type: input.type, warehouseId: input.warehouseId, from: input.from, to: input.to, limit: String(input.limit), offset: String(input.offset) });
+      if (input.categoryId !== "all") query.set("categoryId", input.categoryId);
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/reports?${query}`, { root: "/api/v1" });
+      if (!isCategoryReport(result) || result.type !== input.type || result.warehouseId !== input.warehouseId) throw new AuthError(0, "invalid_response");
+      return result;
     },
 
     async productCategories(tenantId) {

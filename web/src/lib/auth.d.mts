@@ -4,6 +4,8 @@ import type { OpeningStockRequest, OpeningStockSnapshot } from "../OpeningStock"
 import type { StockAdjustmentRequest, StockMovementPage, StockOnHandSnapshot } from "../StockOnHand";
 import type { Contact, ContactFilters, ContactInput } from "../Contacts";
 import type { ProductCategory } from "../Categories";
+import type { ProductImportPayloadRow } from "../ProductImport";
+import type { CategoryReportData, CategoryReportInput } from "../Reports";
 import type { PurchaseFilters, PurchaseOrder, PurchaseOrderInput, PurchasePage, PurchaseReceiptInput } from "../Purchases";
 import type { DispatchInvoiceRow, SalesDispatchInput, SalesFilters, SalesInvoice, SalesLinePriceInput, SalesOrder, SalesOrderInput, SalesPage } from "../Sales";
 
@@ -69,6 +71,8 @@ export function createAuthClient(options?: {
   recordInvoicePayment(tenantId: string, invoiceId: string, input: { idempotencyKey: string; amount: string; method: string; paidOn: string; reference?: string }): Promise<SalesInvoice>;
   reverseInvoicePayment(tenantId: string, invoiceId: string, paymentId: string, reason: string): Promise<SalesInvoice>;
   products(tenantId: string): Promise<Product[]>;
+  importProducts(tenantId: string, input: { idempotencyKey: string; rows: ProductImportPayloadRow[] }): Promise<{ importedCount: number; products: Product[]; replayed: boolean }>;
+  categoryReport(tenantId: string, input: CategoryReportInput): Promise<CategoryReportData>;
   productCategories(tenantId: string): Promise<{ categories: ProductCategory[]; canManage: boolean }>;
   createProductCategory(tenantId: string, input: { name: string; parentId?: string | null }): Promise<ProductCategory>;
   updateProductCategory(tenantId: string, categoryId: string, input: { name: string; parentId: string | null; status: "active" | "archived" }): Promise<ProductCategory>;

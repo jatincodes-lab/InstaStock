@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import { createHashGate, cookie, hashPassword, hashToken, keyedHash, normalizeEmail, readCookie, safeEqual, validatePassword, verifyPassword, BusyError, createToken } from "./security.mjs";
 
@@ -2676,6 +2676,236 @@ export async function createAuthApi(pool, options = {}) {
       }
       json(res, 201, { product: created });
       return true;
+    }
+
+    const productImportMatch = new RegExp(`^${API}/tenants/(${UUID})/products/import$`, "i").exec(path);
+    if (method === "POST" && productImportMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const body = await readJson(req, false, 512 * 1024);
+      requireKeys(body, ["idempotencyKey", "rows"]);
+      const tenantId = productImportMatch[1].toLowerCase();
+      if (typeof body.idempotencyKey !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.idempotencyKey)) throw new HttpError(400, "validation_failed", { idempotencyKey: "Reload the import and try again." });
+      if (!Array.isArray(body.rows) || body.rows.length < 1 || body.rows.length > 250) throw new HttpError(400, "validation_failed", { rows: "Import between 1 and 250 products per file." });
+      const idempotencyKey = body.idempotencyKey.toLowerCase();
+      const unitCodes = { Piece: "piece", Box: "box", Kg: "kg", Gram: "g", Litre: "l", Meter: "m" };
+      const treatments = new Set(["taxable", "exempt", "nil-rated", "non-gst"]);
+      const errors = {};
+      const seenSkus = new Set();
+      const rows = body.rows.map((value, index) => {
+        const prefix = `rows.${index}.`;
+        if (!value || typeof value !== "object" || Array.isArray(value)) { errors[`${prefix}row`] = "Each row must be a product object."; return null; }
+        const allowed = new Set(["sku", "name", "unit", "trackBatches", "categoryName", "subcategoryName", "taxTreatment", "hsnCode", "gstRate", "cess"]);
+        if (Object.keys(value).some((key) => !allowed.has(key))) errors[`${prefix}row`] = "This row contains an unsupported column.";
+        const name = typeof value.name === "string" ? value.name.trim() : "";
+        const unit = value.unit;
+        const skuInput = value.sku == null ? "" : typeof value.sku === "string" ? value.sku.trim().toUpperCase() : "!invalid!";
+        const categoryName = value.categoryName == null ? "" : typeof value.categoryName === "string" ? value.categoryName.trim() : "!invalid!";
+        const subcategoryName = value.subcategoryName == null ? "" : typeof value.subcategoryName === "string" ? value.subcategoryName.trim() : "!invalid!";
+        const taxTreatment = value.taxTreatment == null || value.taxTreatment === "" ? null : value.taxTreatment;
+        const hsnCode = value.hsnCode == null || value.hsnCode === "" ? null : value.hsnCode;
+        const gstRate = value.gstRate == null || value.gstRate === "" ? null : value.gstRate;
+        const cess = value.cess == null || value.cess === "" ? null : value.cess;
+        if (!name || [...name].length > 150 || /[\u0000-\u001f\u007f]/u.test(name)) errors[`${prefix}name`] = "Enter a product name between 1 and 150 characters.";
+        if (typeof unit !== "string" || !unitCodes[unit]) errors[`${prefix}unit`] = "Choose a supported base unit.";
+        if (typeof value.trackBatches !== "boolean") errors[`${prefix}trackBatches`] = "Choose whether this product tracks batches.";
+        if (skuInput && !/^SKU-[A-F0-9]{16}$/.test(skuInput)) errors[`${prefix}sku`] = "SKU must use the format SKU- followed by 16 letters or digits (A-F). Leave it blank to generate one.";
+        if (categoryName === "!invalid!" || subcategoryName === "!invalid!" || [...categoryName].length > 200 || [...subcategoryName].length > 200 || /[\u0000-\u001f\u007f]/u.test(categoryName) || /[\u0000-\u001f\u007f]/u.test(subcategoryName)) errors[`${prefix}categoryName`] = "Enter valid category names up to 200 characters.";
+        if (subcategoryName && !categoryName) errors[`${prefix}subcategoryName`] = "Choose a top-level category for this subcategory.";
+        if (taxTreatment !== null && !treatments.has(taxTreatment)) errors[`${prefix}taxTreatment`] = "Choose a supported tax treatment.";
+        const validRate = (rate) => typeof rate === "number" && Number.isFinite(rate) && rate >= 0 && rate <= 100 && Math.abs(rate * 100 - Math.round(rate * 100)) < 1e-8;
+        if (taxTreatment === "taxable" && !validRate(gstRate)) errors[`${prefix}gstRate`] = "Taxable products need a GST rate from 0 to 100 with up to 2 decimal places.";
+        else if (gstRate !== null && (taxTreatment !== "taxable" || !validRate(gstRate))) errors[`${prefix}gstRate`] = "GST rate is only allowed for taxable products.";
+        if (cess !== null && (taxTreatment !== "taxable" || !validRate(cess))) errors[`${prefix}cess`] = "Cess is only allowed for taxable products and must be from 0 to 100.";
+        if (hsnCode !== null && (typeof hsnCode !== "string" || !/^\d{2,8}$/.test(hsnCode))) errors[`${prefix}hsnCode`] = "HSN must contain 2 to 8 digits.";
+        const normalized = { sku: skuInput, name, unit, trackBatches: value.trackBatches, categoryName, subcategoryName, taxTreatment, hsnCode, gstRate, cess };
+        return normalized;
+      });
+      if (Object.keys(errors).length) throw new HttpError(400, "validation_failed", errors);
+      const normalizedRows = rows;
+      for (let index = 0; index < normalizedRows.length; index += 1) {
+        const row = normalizedRows[index];
+        if (!row.sku) row.sku = `SKU-${createHash("sha256").update(`${tenantId}:${JSON.stringify(row)}`).digest("hex").slice(0, 16).toUpperCase()}`;
+        const key = row.sku.toLowerCase();
+        if (seenSkus.has(key)) errors[`rows.${index}.sku`] = "This SKU appears more than once in the file.";
+        seenSkus.add(key);
+      }
+      if (Object.keys(errors).length) throw new HttpError(400, "validation_failed", errors);
+      const payloadHash = createHash("sha256").update(JSON.stringify(normalizedRows)).digest();
+      const result = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "catalog.manage");
+        const { rows: [batch] } = await client.query(
+          `INSERT INTO stockroom.product_import_batches(tenant_id,idempotency_key,payload_hash)
+           VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING idempotency_key`,
+          [tenantId, idempotencyKey, payloadHash]
+        );
+        if (!batch) {
+          const { rows: [prior] } = await client.query("SELECT payload_hash,result FROM stockroom.product_import_batches WHERE tenant_id=$1 AND idempotency_key=$2 FOR UPDATE", [tenantId, idempotencyKey]);
+          if (!prior || !Buffer.from(prior.payload_hash).equals(payloadHash)) throw new HttpError(409, "idempotency_conflict");
+          if (!prior.result) throw new HttpError(503, "service_unavailable");
+          return { ...prior.result, replayed: true };
+        }
+        const { rows: categoryRows } = await client.query("SELECT id,name,parent_id,status FROM stockroom.product_categories WHERE tenant_id=$1 FOR SHARE", [tenantId]);
+        const nameKey = (name) => name.trim().toLowerCase();
+        const categories = categoryRows.map((category) => ({ ...category, name_key: nameKey(category.name) }));
+        for (let index = 0; index < normalizedRows.length; index += 1) {
+          const row = normalizedRows[index];
+          if (row.categoryName) {
+            const matches = categories.filter((category) => !category.parent_id && category.name_key === nameKey(row.categoryName) && category.status === "active");
+            if (matches.length !== 1) errors[`rows.${index}.categoryName`] = "Category was not found or is no longer active.";
+            else {
+              row.categoryId = matches[0].id;
+              if (row.subcategoryName) {
+                const children = categories.filter((category) => category.parent_id === matches[0].id && category.name_key === nameKey(row.subcategoryName) && category.status === "active");
+                if (children.length !== 1) errors[`rows.${index}.subcategoryName`] = "Subcategory was not found under the selected category or is no longer active.";
+                else row.categoryId = children[0].id;
+              }
+            }
+          }
+        }
+        if (Object.keys(errors).length) throw new HttpError(400, "validation_failed", errors);
+        const { rows: unitRows } = await client.query("SELECT id,code,name FROM stockroom.units WHERE code=ANY($1::text[])", [[...new Set(normalizedRows.map((row) => unitCodes[row.unit]))]]);
+        const units = new Map(unitRows.map((unit) => [unit.code, unit]));
+        const products = [];
+        for (let index = 0; index < normalizedRows.length; index += 1) {
+          const row = normalizedRows[index];
+          const unit = units.get(unitCodes[row.unit]);
+          if (!unit) throw new HttpError(400, "validation_failed", { [`rows.${index}.unit`]: "Choose a supported base unit." });
+          const { rows: [product] } = await client.query(
+            `INSERT INTO stockroom.products(tenant_id,sku,name,unit_id,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches,category_id)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             ON CONFLICT (tenant_id,lower(sku)) DO NOTHING
+             RETURNING id,sku,name,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches,category_id`,
+            [tenantId, row.sku, row.name, unit.id, row.taxTreatment, row.hsnCode, row.gstRate, row.cess, row.trackBatches, row.categoryId ?? null]
+          );
+          if (!product) throw new HttpError(409, "import_sku_conflict", { [`rows.${index}.sku`]: "This SKU already exists. No products from this file were imported." });
+          await client.query(
+            `INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary)
+             VALUES ($1,$2,'product.created','product',$3,$4,$5::jsonb)`,
+            [tenantId, session.user_id, product.id, req.requestId || null, JSON.stringify({ sku: product.sku, name: product.name, source: "csv_import" })]
+          );
+          const category = categories.find((item) => item.id === product.category_id);
+          const parent = category?.parent_id ? categories.find((item) => item.id === category.parent_id) : null;
+          products.push(productResponse({ ...product, unit: unit.name, category_name: category?.name, parent_category_name: parent?.name }));
+        }
+        const response = { importedCount: products.length, products };
+        await client.query("UPDATE stockroom.product_import_batches SET result=$3::jsonb WHERE tenant_id=$1 AND idempotency_key=$2", [tenantId, idempotencyKey, JSON.stringify(response)]);
+        await client.query(
+          `INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary)
+           VALUES ($1,$2,'products.imported','product_import',$3,$4,$5::jsonb)`,
+          [tenantId, session.user_id, idempotencyKey, req.requestId || null, JSON.stringify({ importedCount: products.length })]
+        );
+        return { ...response, replayed: false };
+      });
+      json(res, 201, result); return true;
+    }
+
+    const reportsMatch = new RegExp(`^${API}/tenants/(${UUID})/reports$`, "i").exec(path);
+    if (method === "GET" && reportsMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const params = new URL(req.url, "http://localhost").searchParams;
+      const allowed = new Set(["type", "warehouseId", "from", "to", "categoryId", "limit", "offset"]);
+      if ([...params.keys()].some((key) => !allowed.has(key)) || [...new Set(params.keys())].length !== [...params.keys()].length) throw new HttpError(400, "validation_failed");
+      const type = params.get("type");
+      const warehouseId = params.get("warehouseId");
+      const from = params.get("from");
+      const to = params.get("to");
+      const categoryValue = params.get("categoryId") || "";
+      const requestedLimit = params.get("limit") ?? "100";
+      const requestedOffset = params.get("offset") ?? "0";
+      if (!["stock", "sales", "purchases"].includes(type) || !new RegExp(`^${UUID}$`, "i").test(warehouseId || "") || !validDate(from) || !validDate(to) || to < from || Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 5 * 366 * 86400000 ||
+        categoryValue && categoryValue !== "uncategorized" && !new RegExp(`^${UUID}$`, "i").test(categoryValue) || !/^\d{1,3}$/.test(requestedLimit) || Number(requestedLimit) < 1 || Number(requestedLimit) > 100 || !/^\d{1,7}$/.test(requestedOffset) || Number(requestedOffset) > 1000000) throw new HttpError(400, "validation_failed");
+      const tenantId = reportsMatch[1].toLowerCase();
+      const categoryId = categoryValue && categoryValue !== "uncategorized" ? categoryValue.toLowerCase() : null;
+      const uncategorizedOnly = categoryValue === "uncategorized";
+      const limit = Number(requestedLimit); const offset = Number(requestedOffset);
+      const report = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "reports.read");
+        const requiredRead = type === "stock" ? "stock.read" : type === "sales" ? "sales.read" : "purchases.read";
+        if (!actor.permissions.has(requiredRead)) throw new HttpError(404, "not_found");
+        await warehouseAccess(client, tenantId, actor, warehouseId.toLowerCase());
+        const canReadCosts = actor.permissions.has("reports.cost.read");
+        if (categoryId) {
+          const { rowCount } = await client.query("SELECT 1 FROM stockroom.product_categories WHERE tenant_id=$1 AND id=$2", [tenantId, categoryId]);
+          if (!rowCount) throw new HttpError(400, "validation_failed", { categoryId: "Choose a category from this workspace." });
+        }
+        const { rows: categoryRows } = await client.query("SELECT id,name,parent_id,status FROM stockroom.product_categories WHERE tenant_id=$1 ORDER BY lower(name),id", [tenantId]);
+        const categoryJoin = `LEFT JOIN stockroom.product_categories c ON c.tenant_id=p.tenant_id AND c.id=p.category_id
+                              LEFT JOIN stockroom.product_categories parent ON parent.tenant_id=c.tenant_id AND parent.id=c.parent_id`;
+        const categoryScope = `($3::uuid IS NULL OR c.id=$3::uuid OR c.parent_id=$3::uuid) AND (NOT $4::boolean OR p.category_id IS NULL)`;
+        let groupedSql;
+        if (type === "stock") {
+          groupedSql = `WITH product_rows AS (
+            SELECT p.id,p.category_id,COALESCE(sum(b.quantity_on_hand),0)::numeric AS quantity,
+                   ${canReadCosts ? "max(v.inventory_value)" : "NULL::numeric"} AS inventory_value,
+                   max(s.reorder_point) AS reorder_point
+              FROM stockroom.products p
+              LEFT JOIN stockroom.stock_balances b ON b.tenant_id=p.tenant_id AND b.product_id=p.id AND b.warehouse_id=$2
+              ${canReadCosts ? "LEFT JOIN stockroom.stock_valuations v ON v.tenant_id=p.tenant_id AND v.product_id=p.id AND v.warehouse_id=$2" : ""}
+              LEFT JOIN stockroom.product_warehouse_settings s ON s.tenant_id=p.tenant_id AND s.product_id=p.id AND s.warehouse_id=$2
+             WHERE p.tenant_id=$1 AND (p.status='active' OR b.id IS NOT NULL)
+             GROUP BY p.id,p.category_id${canReadCosts ? ",v.inventory_value" : ""}
+          )
+          SELECT c.id AS category_id,COALESCE(parent.name || ' › ' || c.name,c.name,'Uncategorized') AS category_path,
+                 count(*)::int AS product_count,coalesce(sum(pr.quantity),0)::text AS quantity,
+                 ${canReadCosts ? "CASE WHEN count(*) FILTER(WHERE pr.quantity>0 AND pr.inventory_value IS NULL)>0 THEN NULL ELSE coalesce(sum(pr.inventory_value),0)::text END" : "NULL::text"} AS amount,
+                 NULL::text AS tax_amount,count(*) FILTER(WHERE pr.reorder_point IS NOT NULL AND pr.quantity<=pr.reorder_point)::int AS low_stock_count,
+                 ${canReadCosts ? "count(*) FILTER(WHERE pr.quantity>0 AND pr.inventory_value IS NULL)::int" : "0::int"} AS unvalued_count
+            FROM product_rows pr JOIN stockroom.products p ON p.tenant_id=$1 AND p.id=pr.id
+            ${categoryJoin}
+           WHERE ${categoryScope}
+           GROUP BY c.id,c.name,parent.name`;
+        } else if (type === "sales") {
+          groupedSql = `SELECT c.id AS category_id,COALESCE(parent.name || ' › ' || c.name,c.name,'Uncategorized') AS category_path,
+                 count(DISTINCT p.id)::int AS product_count,coalesce(sum(il.quantity),0)::text AS quantity,
+                 coalesce(sum(il.line_total),0)::text AS amount,
+                  coalesce(sum(il.cgst_amount+il.sgst_amount+il.igst_amount+il.cess_amount),0)::text AS tax_amount,0::int AS low_stock_count,0::int AS unvalued_count
+            FROM stockroom.sales_invoice_lines il
+            JOIN stockroom.sales_invoices i ON i.tenant_id=il.tenant_id AND i.id=il.invoice_id AND i.status='issued'
+            JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id AND so.warehouse_id=$2
+            JOIN stockroom.products p ON p.tenant_id=il.tenant_id AND p.id=il.product_id
+            ${categoryJoin}
+           WHERE il.tenant_id=$1 AND i.issued_on BETWEEN $5::date AND $6::date AND ${categoryScope}
+           GROUP BY c.id,c.name,parent.name`;
+        } else {
+          groupedSql = `SELECT c.id AS category_id,COALESCE(parent.name || ' › ' || c.name,c.name,'Uncategorized') AS category_path,
+                 count(DISTINCT p.id)::int AS product_count,coalesce(sum(l.quantity),0)::text AS quantity,
+                 ${canReadCosts ? "CASE WHEN count(*) FILTER(WHERE l.acquisition_unit_cost IS NULL)>0 THEN NULL ELSE coalesce(sum(l.quantity*l.acquisition_unit_cost),0)::text END" : "NULL::text"} AS amount,
+                 NULL::text AS tax_amount,0::int AS low_stock_count,
+                 ${canReadCosts ? "count(*) FILTER(WHERE l.acquisition_unit_cost IS NULL)::int" : "0::int"} AS unvalued_count
+            FROM stockroom.stock_documents d
+            JOIN stockroom.purchase_receipts pr ON pr.tenant_id=d.tenant_id AND pr.stock_document_id=d.id
+            JOIN stockroom.stock_document_lines l ON l.tenant_id=d.tenant_id AND l.document_id=d.id
+            JOIN stockroom.products p ON p.tenant_id=l.tenant_id AND p.id=l.product_id
+            ${categoryJoin}
+           WHERE d.tenant_id=$1 AND d.warehouse_id=$2 AND d.document_type='purchase_receipt' AND d.status='posted'
+             AND d.business_date BETWEEN $5::date AND $6::date AND ${categoryScope}
+           GROUP BY c.id,c.name,parent.name`;
+        }
+        const { rows: [data] } = await client.query(
+          `WITH grouped AS (${groupedSql})
+           SELECT count(*)::int AS row_count,coalesce(sum(product_count),0)::int AS product_count,
+                  coalesce(sum(quantity::numeric),0)::text AS quantity,
+                  ${canReadCosts ? "CASE WHEN coalesce(sum(unvalued_count),0)>0 THEN NULL ELSE coalesce(sum(amount::numeric),0)::text END" : type === "sales" ? "coalesce(sum(amount::numeric),0)::text" : "NULL::text"} AS amount,
+                  coalesce(sum(tax_amount::numeric),0)::text AS tax_amount,
+                  coalesce(sum(low_stock_count),0)::int AS low_stock_count,
+                  coalesce(sum(unvalued_count),0)::int AS unvalued_count,
+                  (SELECT jsonb_agg(to_jsonb(page_row)) FROM (SELECT * FROM grouped ORDER BY category_path LIMIT $7 OFFSET $8) page_row) AS rows
+             FROM grouped WHERE $5::date <= $6::date`, [tenantId, warehouseId.toLowerCase(), categoryId, uncategorizedOnly, from, to, limit, offset]
+        );
+        return {
+          type, warehouseId: warehouseId.toLowerCase(), from, to,
+          categories: categoryRows.map((category) => ({ id: category.id, name: category.name, parentId: category.parent_id, status: category.status })),
+          rows: (data.rows ?? []).map((row) => ({ categoryId: row.category_id, categoryPath: row.category_path, productCount: row.product_count, quantity: row.quantity, amount: row.amount, taxAmount: row.tax_amount, lowStockCount: row.low_stock_count, unvaluedCount: row.unvalued_count })),
+          total: data.row_count, limit, offset,
+          summary: { productCount: data.product_count, quantity: data.quantity, amount: data.amount, taxAmount: data.tax_amount, lowStockCount: data.low_stock_count, unvaluedCount: data.unvalued_count },
+          canReadCosts,
+          availableReports: ["stock", ...(actor.permissions.has("sales.read") ? ["sales"] : []), ...(actor.permissions.has("purchases.read") ? ["purchases"] : [])],
+        };
+      });
+      json(res, 200, report); return true;
     }
 
     const stockMatch = new RegExp(`^${API}/tenants/(${UUID})/warehouses/(${UUID})/stock$`, "i").exec(path);

@@ -6,9 +6,9 @@ This is the working backlog for the current Stockroom app, based on the existing
 
 ## Core workflows
 
-### 1. Product categories — core workflow implemented (migration 010 must be applied)
+### 1. Product categories (implemented)
 
-The category hierarchy, tenant-scoped API, product assignments, category counts and filters, and product selectors are implemented in the current working tree. Migration `api/migrations/010_product_categories.sql` must be applied before deploying this code. Category-based reports and import resolution remain future work.
+The category hierarchy, tenant-scoped API, product assignments, category counts and filters, product selectors, CSV product import, and category-aware stock/sales/purchase summaries are implemented. Reports use each product's current category, including for historical transactions.
 
 #### Category screen
 
@@ -23,7 +23,7 @@ The category hierarchy, tenant-scoped API, product assignments, category counts 
 - Product create/edit: optional category selector with parent and indented subcategory options; selecting a subcategory assigns that subcategory, whose parent is derived. Allow clearing the assignment to “Uncategorized.”
 - Product catalog: show the category path and add a category filter; selecting a parent includes its subcategories, while selecting a subcategory filters to that exact subcategory.
 - Product search/selection in purchase and sales forms: include category context in results and provide category filtering when the catalog is large. Category must not change stock, pricing, tax, batch, or reservation behavior.
-- Future reports/imports: group and filter by category path; imports should resolve category names within the tenant and report unknown or ambiguous names.
+- Product CSV import: resolve category and subcategory names within the tenant; show unknown or inactive paths as row-level errors. Implemented with preview and all-or-nothing commit.
 
 #### Data, API, and lifecycle rules
 
@@ -31,7 +31,7 @@ The category hierarchy, tenant-scoped API, product assignments, category counts 
 - Use existing product permissions for category reads and writes. Category CRUD, product assignment, counts, and filters must always be tenant-scoped.
 - A product may be assigned to a top-level category or one subcategory, or left uncategorized. Inactive categories cannot be newly assigned.
 - Prevent archiving a category with active products assigned to it or active subcategories beneath it; require reassignment first. Keep archive/reactivate reversible and avoid hard deletion.
-- Add a forward-only migration that converts each tenant's distinct non-empty free-text category into an active top-level category, links products, and retains the original text until the new API/UI has switched over safely.
+- Migration 010 converts each tenant's distinct non-empty legacy category into a top-level category and retains the original text for compatibility. Applied.
 - The category ID and path returned by product APIs must be used consistently in product lists, product selectors, and category counts.
 
 #### Completion checks
@@ -75,12 +75,11 @@ The Team navigation page currently falls through to the “coming next” screen
 
 ### 6. Reports
 
-The Reports navigation page is also a placeholder. Add permission-aware reports for:
+The Reports page now includes permission-aware category summaries for:
 
-- Stock on hand, movement ledger, valuation, and low stock.
-- Purchase and sales totals with date and location filters.
-- Transfer and count variances after those workflows exist.
-- Drill-down from a summary to its source documents.
+- Current stock, valuation when permitted, and low stock.
+- Issued sales invoices and posted purchase receipts with date and warehouse filters.
+- Remaining reports include movement ledger, transfer/count variances after those workflows exist, and drill-down to source documents.
 
 The app already has overview metrics and stock movement data; the reports page should build on those sources and reconcile to posted documents.
 
@@ -88,7 +87,7 @@ The app already has overview metrics and stock movement data; the reports page s
 
 ### 7. Import and export
 
-- CSV import preview with row-level validation, duplicate detection, and safe retry after partial failures.
+- Product CSV import with template, preview, row validation, duplicate handling, and idempotent all-or-nothing commit is implemented. Apply migration 011 before enabling imports. Imports for contacts and other records remain pending.
 - Bounded CSV exports for contacts, products, stock, and transactions, respecting location and cost permissions.
 - Protect spreadsheet users from formula injection and handle encoding, delimiters, and newlines.
 
