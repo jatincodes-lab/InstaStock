@@ -270,3 +270,24 @@
   .sales-entry-footer .button-primary{background:#315dfb;color:#fff}
   .sales-entry-footer .button-ghost{border:1px solid #cbd5cc;background:#fff;color:#344235}
 }
+@media(max-width:560px){
+  .sales-entry-summary{position:relative;bottom:auto;z-index:auto;margin:0 11px 10px;padding:7px 10px;border:1px solid #e5eae3;border-radius:9px;box-shadow:none}
+  .sales-entry-footer{position:sticky;bottom:0}
+  .sales-entry-footer>div{grid-template-columns:minmax(0,1fr)}
+  .sales-entry-footer .button-primary{grid-column:1;min-height:44px}
+  .sales-entry-footer .button-ghost{min-height:38px}
+}
+@media(max-width:560px){
+  .sales-selected-customer{display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start;gap:5px 9px}
+  .sales-customer-card-icon{display:grid;grid-column:1;grid-row:1/3;width:28px;height:28px}
+  .sales-customer-card-main{grid-column:2;grid-row:1;gap:4px}
+  .sales-customer-card-main>div{display:grid;gap:4px}
+  .sales-customer-card-main>div span{align-items:flex-start;line-height:1.4}
+  .sales-customer-discount{grid-column:2;grid-row:2;justify-self:start;max-width:100%;margin:0;padding:4px 7px;white-space:normal}
+  .sales-summary-details[open] .sales-summary-breakdown{position:fixed;z-index:20;right:12px;bottom:calc(env(safe-area-inset-bottom) + 105px);left:12px;max-height:min(45dvh,360px);border-radius:11px;border-color:#dfe6dc;box-shadow:0 12px 36px #1e2e2226}
+  .sales-summary-details[open] .sales-summary-breakdown>.sales-summary-customer,.sales-summary-details[open] .sales-summary-breakdown>.sales-summary-lines{display:grid}
+  .sales-summary-details[open] .sales-summary-breakdown>.sales-summary-note,.sales-summary-details[open] .sales-summary-breakdown>.sales-summary-footnote{display:flex}
+  .sales-line-actions{position:static;grid-column:1;grid-row:2;display:flex;align-items:center;justify-content:space-between;min-height:34px}
+  .sales-remove-line{position:static;width:36px;height:36px;margin:0;border:1px solid #e4e9e2;border-radius:8px;background:#fff;color:#71806f}
+  .sales-remove-line:hover:not(:disabled){border-color:#f0d9d4;background:#fff5f3;color:#a64235}
+}
