@@ -15,6 +15,7 @@ export type Contact = { id: string; name: string; roles: ContactRole[]; email?: 
 export type ContactFilters = { q: string; role: "all" | ContactRole; status: "all" | "active" | "archived"; limit: number; offset: number };
 
 const emptyInput = (): ContactInput => ({ name: "", roles: ["customer"], email: "", mobile: "", gstin: "", customerDiscountPercent: null, address: null });
+const validGstin = (value: string) => /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(value.trim().toUpperCase());
 
 function errorMessage(error: unknown) {
   if (error instanceof AuthError && error.fields.customerDiscountPercent) return error.fields.customerDiscountPercent;
@@ -37,6 +38,7 @@ export default function Contacts({ contacts, total, filters, loading, loadError,
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Contact | null>(null);
   const [form, setForm] = useState<ContactInput>(emptyInput);
+  const [gstinTouched, setGstinTouched] = useState(false);
   const [formError, setFormError] = useState("");
   const [pageError, setPageError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -52,7 +54,7 @@ export default function Contacts({ contacts, total, filters, loading, loadError,
   useEffect(() => setQueryDraft(filters.q), [filters.q]);
 
   function openNew() {
-    setEditing(null); setForm(emptyInput()); setFormError(""); setDialogOpen(true);
+    setEditing(null); setForm(emptyInput()); setGstinTouched(false); setFormError(""); setDialogOpen(true);
   }
 
   function openEdit(contact: Contact) {
@@ -62,7 +64,7 @@ export default function Contacts({ contacts, total, filters, loading, loadError,
       customerDiscountPercent: contact.customerDiscountPercent ?? null,
       address: contact.address ? { label: contact.address.label || "Primary", address: contact.address.address || "", city: contact.address.city || "", state: contact.address.state || "", stateCode: contact.address.stateCode || "", postalCode: contact.address.postalCode || "", countryCode: contact.address.countryCode || "IN" } : null,
     });
-    setFormError(""); setDialogOpen(true);
+    setGstinTouched(false); setFormError(""); setDialogOpen(true);
   }
 
   function changeAddress(key: keyof ContactAddress, value: string) {
@@ -73,6 +75,7 @@ export default function Contacts({ contacts, total, filters, loading, loadError,
     event.preventDefault();
     if (saving) return;
     if (!form.roles.length) { setFormError("Choose supplier, customer, or both."); return; }
+    if (form.gstin.trim() && !validGstin(form.gstin)) { setGstinTouched(true); document.getElementById("contact-gstin")?.focus(); return; }
     setSaving(true); setFormError("");
     try {
       const addressHasValue = Boolean(form.address && [form.address.address, form.address.city, form.address.state, form.address.postalCode].some((value) => value.trim()));
@@ -120,7 +123,7 @@ export default function Contacts({ contacts, total, filters, loading, loadError,
           <div className="product-field"><Label htmlFor="contact-name">Name <span aria-hidden="true">*</span></Label><Input id="contact-name" maxLength={150} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></div>
           <fieldset className="contact-role-field"><legend>Contact type <span aria-hidden="true">*</span></legend>{(["supplier", "customer"] as const).map((role) => <label key={role}><input type="checkbox" checked={form.roles.includes(role)} onChange={(event) => setForm((current) => ({ ...current, roles: event.target.checked ? [...current.roles, role] : current.roles.filter((item) => item !== role), ...(role === "customer" && !event.target.checked ? { customerDiscountPercent: null } : {}) }))} />{role}</label>)}</fieldset>
           {form.roles.includes("customer") && <div className="product-field"><Label htmlFor="contact-customer-discount">Sales discount (%)</Label><Input id="contact-customer-discount" type="number" min="0" max="100" step="0.01" value={form.customerDiscountPercent ?? ""} onChange={(event) => setForm((current) => ({ ...current, customerDiscountPercent: event.target.value === "" ? null : event.target.value }))} placeholder="Use workspace default" /><span className="field-hint">Leave blank to use the workspace default. Enter 0 to disable the discount for this customer.</span></div>}
-          <div className="contact-form-grid"><div className="product-field"><Label htmlFor="contact-email">Email</Label><Input id="contact-email" type="email" maxLength={254} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></div><div className="product-field"><Label htmlFor="contact-mobile">Mobile</Label><Input id="contact-mobile" type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} title="Enter a 10-digit mobile number using digits only." value={form.mobile} onChange={(event) => setForm({ ...form, mobile: event.target.value.replace(/\D/g, "").slice(0, 10) })} /></div><div className="product-field"><Label htmlFor="contact-gstin">GSTIN</Label><Input id="contact-gstin" maxLength={15} value={form.gstin} onChange={(event) => setForm({ ...form, gstin: event.target.value.toUpperCase() })} /></div></div>
+          <div className="contact-form-grid"><div className="product-field"><Label htmlFor="contact-email">Email</Label><Input id="contact-email" type="email" maxLength={254} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></div><div className="product-field"><Label htmlFor="contact-mobile">Mobile</Label><Input id="contact-mobile" type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} title="Enter a 10-digit mobile number using digits only." value={form.mobile} onChange={(event) => setForm({ ...form, mobile: event.target.value.replace(/\D/g, "").slice(0, 10) })} /></div><div className="product-field"><Label htmlFor="contact-gstin">GSTIN</Label><Input id="contact-gstin" maxLength={15} value={form.gstin} aria-invalid={gstinTouched && Boolean(form.gstin.trim()) && !validGstin(form.gstin)} aria-describedby={gstinTouched && form.gstin.trim() && !validGstin(form.gstin) ? "contact-gstin-error" : undefined} onBlur={() => setGstinTouched(true)} onChange={(event) => { setForm((current) => ({ ...current, gstin: event.target.value.toUpperCase() })); if (gstinTouched) setGstinTouched(true); }} />{gstinTouched && form.gstin.trim() && !validGstin(form.gstin) && <span id="contact-gstin-error" className="field-error">Enter a valid 15-character GSTIN starting with the 2-digit state code.</span>}</div></div>
           <fieldset className="contact-address-field"><legend>Primary address <span className="field-optional">Optional</span></legend><div className="product-field"><Label htmlFor="contact-address">Address</Label><Input id="contact-address" maxLength={300} value={form.address?.address || ""} onChange={(event) => changeAddress("address", event.target.value)} /></div><div className="contact-form-grid"><div className="product-field"><Label htmlFor="contact-city">City</Label><Input id="contact-city" maxLength={100} value={form.address?.city || ""} onChange={(event) => changeAddress("city", event.target.value)} /></div><div className="product-field"><Label htmlFor="contact-state">State</Label><select id="contact-state" value={form.address?.stateCode || ""} onChange={(event) => { const [stateCode, state] = indiaStates.find(([code]) => code === event.target.value) || ["", ""]; setForm((current) => ({ ...current, address: { label: "Primary", address: "", city: "", postalCode: "", countryCode: "IN", ...current.address, stateCode, state } })); }}><option value="">Choose state</option>{indiaStates.map(([code, state]) => <option key={code} value={code}>{state}</option>)}</select></div><div className="product-field"><Label htmlFor="contact-postal">Postal code</Label><Input id="contact-postal" maxLength={20} value={form.address?.postalCode || ""} onChange={(event) => changeAddress("postalCode", event.target.value)} /></div></div></fieldset>
           {formError && <p className="product-error" role="alert">{formError}</p>}
         </div>
