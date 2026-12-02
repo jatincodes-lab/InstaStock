@@ -360,11 +360,23 @@ function productTaxSettingsInput(body) {
 function productResponse(row) {
   return {
     id: row.id, sku: row.sku, name: row.name, unit: row.unit,
+    categoryId: row.category_id ?? null,
+    categoryName: row.category_name ?? row.category ?? null,
+    parentCategoryName: row.parent_category_name ?? null,
     ...(row.tax_treatment ? { taxTreatment: row.tax_treatment } : {}),
     ...(row.hsn_code ? { hsnCode: row.hsn_code } : {}),
     ...(row.gst_rate !== null && row.gst_rate !== undefined ? { gstRate: Number(row.gst_rate) } : {}),
     ...(row.cess_rate !== null && row.cess_rate !== undefined ? { cess: Number(row.cess_rate) } : {}),
     trackBatches: row.track_batches, stockByLocation: [],
+  };
+}
+
+function productCategoryResponse(row) {
+  return {
+    id: row.id, name: row.name, parentId: row.parent_id ?? null, status: row.status,
+    productCount: Number(row.product_count ?? 0),
+    subcategoryCount: Number(row.subcategory_count ?? 0),
+    activeSubcategoryCount: Number(row.active_subcategory_count ?? 0),
   };
 }
 
@@ -2287,6 +2299,123 @@ export async function createAuthApi(pool, options = {}) {
       json(res, 200, { metrics }); return true;
     }
 
+    const categoriesMatch = new RegExp(`^${API}/tenants/(${UUID})/categories$`, "i").exec(path);
+    if (categoriesMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const tenantId = categoriesMatch[1].toLowerCase();
+      if (method === "GET") {
+        for (const key of url.searchParams.keys()) throw new HttpError(400, "validation_failed", { [key]: "Unsupported category filter." });
+        const result = await transaction(async (client) => {
+          const actor = await tenantAccess(client, session, tenantId, "catalog.read");
+          const { rows } = await client.query(
+            `SELECT c.id,c.name,c.parent_id,c.status,
+                    CASE WHEN c.parent_id IS NULL THEN
+                      (SELECT count(*) FROM stockroom.products p
+                        LEFT JOIN stockroom.product_categories child ON child.tenant_id=p.tenant_id AND child.id=p.category_id
+                       WHERE p.tenant_id=c.tenant_id AND p.status='active' AND (p.category_id=c.id OR child.parent_id=c.id))
+                    ELSE (SELECT count(*) FROM stockroom.products p WHERE p.tenant_id=c.tenant_id AND p.category_id=c.id AND p.status='active') END::int AS product_count,
+                    (SELECT count(*) FROM stockroom.product_categories child WHERE child.tenant_id=c.tenant_id AND child.parent_id=c.id)::int AS subcategory_count,
+                    (SELECT count(*) FROM stockroom.product_categories child WHERE child.tenant_id=c.tenant_id AND child.parent_id=c.id AND child.status='active')::int AS active_subcategory_count
+               FROM stockroom.product_categories c
+              WHERE c.tenant_id=$1
+              ORDER BY (c.parent_id IS NOT NULL),lower(c.name),c.id`, [tenantId]
+          );
+          return { categories: rows.map(productCategoryResponse), canManage: actor.permissions.has("catalog.manage") };
+        });
+        json(res, 200, result); return true;
+      }
+      if (method === "POST") {
+        await requireCsrf(req, session);
+        const body = await readJson(req);
+        requireKeys(body, ["name"], ["parentId"]);
+        const name = typeof body.name === "string" ? body.name.trim() : "";
+        const parentId = body.parentId == null ? null : typeof body.parentId === "string" && new RegExp(`^${UUID}$`, "i").test(body.parentId) ? body.parentId.toLowerCase() : undefined;
+        const fields = {};
+        if (!name || [...name].length > 200 || /[\u0000-\u001f\u007f]/u.test(name)) fields.name = "Enter a category name between 1 and 200 characters.";
+        if (parentId === undefined) fields.parentId = "Choose a valid top-level category.";
+        if (Object.keys(fields).length) throw new HttpError(400, "validation_failed", fields);
+        try {
+          const category = await transaction(async (client) => {
+            await tenantAccess(client, session, tenantId, "catalog.manage");
+            if (parentId) {
+              const { rows: [parent] } = await client.query("SELECT id,parent_id,status FROM stockroom.product_categories WHERE tenant_id=$1 AND id=$2 FOR SHARE", [tenantId, parentId]);
+              if (!parent || parent.parent_id || parent.status !== "active") throw new HttpError(400, "validation_failed", { parentId: "Choose an active top-level category." });
+            }
+            const { rows: [row] } = await client.query(
+              `INSERT INTO stockroom.product_categories(tenant_id,parent_id,name) VALUES ($1,$2,$3)
+               RETURNING id,name,parent_id,status`, [tenantId, parentId, name]
+            );
+            await auditLocation(client, req, tenantId, session.user_id, "product_category.created", "product_category", row.id, { name: row.name, parentId: row.parent_id });
+            return productCategoryResponse(row);
+          });
+          json(res, 201, { category }); return true;
+        } catch (error) {
+          if (error.code === "23505" && error.constraint === "product_categories_sibling_name_uq") throw new HttpError(409, "category_conflict");
+          throw error;
+        }
+      }
+      throw new HttpError(405, "method_not_allowed");
+    }
+
+    const categoryMatch = new RegExp(`^${API}/tenants/(${UUID})/categories/(${UUID})$`, "i").exec(path);
+    if (method === "PATCH" && categoryMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const body = await readJson(req);
+      requireKeys(body, ["name", "parentId", "status"]);
+      const tenantId = categoryMatch[1].toLowerCase(); const categoryId = categoryMatch[2].toLowerCase();
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      const parentId = body.parentId === null ? null : typeof body.parentId === "string" && new RegExp(`^${UUID}$`, "i").test(body.parentId) ? body.parentId.toLowerCase() : undefined;
+      const fields = {};
+      if (!name || [...name].length > 200 || /[\u0000-\u001f\u007f]/u.test(name)) fields.name = "Enter a category name between 1 and 200 characters.";
+      if (parentId === undefined) fields.parentId = "Choose a valid top-level category or no parent.";
+      if (!["active", "archived"].includes(body.status)) fields.status = "Choose active or archived.";
+      if (Object.keys(fields).length) throw new HttpError(400, "validation_failed", fields);
+      try {
+        const category = await transaction(async (client) => {
+          await tenantAccess(client, session, tenantId, "catalog.manage");
+          const { rows: [current] } = await client.query("SELECT id,parent_id,status FROM stockroom.product_categories WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, categoryId]);
+          if (!current) throw new HttpError(404, "not_found");
+          if (parentId) {
+            if (parentId === categoryId) throw new HttpError(400, "validation_failed", { parentId: "A category cannot be its own parent." });
+            const { rows: [parent] } = await client.query("SELECT id,parent_id,status FROM stockroom.product_categories WHERE tenant_id=$1 AND id=$2 FOR SHARE", [tenantId, parentId]);
+            if (!parent || parent.parent_id || parent.status !== "active") throw new HttpError(400, "validation_failed", { parentId: "Choose an active top-level category." });
+          }
+          if (parentId && !current.parent_id) {
+            const { rows: [children] } = await client.query("SELECT count(*)::int AS count FROM stockroom.product_categories WHERE tenant_id=$1 AND parent_id=$2", [tenantId, categoryId]);
+            if (children.count) throw new HttpError(409, "category_has_subcategories");
+          }
+          if (body.status === "active" && parentId) {
+            const { rows: [parent] } = await client.query("SELECT status FROM stockroom.product_categories WHERE tenant_id=$1 AND id=$2", [tenantId, parentId]);
+            if (parent?.status !== "active") throw new HttpError(400, "validation_failed", { status: "Reactivate the parent category first." });
+          }
+          if (body.status === "archived") {
+            const { rows: [usage] } = await client.query(
+              `SELECT EXISTS(SELECT 1 FROM stockroom.products p WHERE p.tenant_id=$1 AND p.status='active' AND
+                       (p.category_id=$2 OR EXISTS(SELECT 1 FROM stockroom.product_categories child WHERE child.tenant_id=$1 AND child.parent_id=$2 AND child.id=p.category_id))) AS has_products,
+                      EXISTS(SELECT 1 FROM stockroom.product_categories child WHERE child.tenant_id=$1 AND child.parent_id=$2 AND child.status='active') AS has_active_children`,
+              [tenantId, categoryId]
+            );
+            if (usage.has_products) throw new HttpError(409, "category_in_use");
+            if (usage.has_active_children) throw new HttpError(409, "category_has_subcategories");
+          }
+          const { rows: [row] } = await client.query(
+            `UPDATE stockroom.product_categories SET name=$3,parent_id=$4,status=$5,updated_at=now()
+              WHERE tenant_id=$1 AND id=$2 RETURNING id,name,parent_id,status`,
+            [tenantId, categoryId, name, parentId, body.status]
+          );
+          await auditLocation(client, req, tenantId, session.user_id, "product_category.updated", "product_category", categoryId, { name: row.name, parentId: row.parent_id, status: row.status });
+          return productCategoryResponse(row);
+        });
+        json(res, 200, { category }); return true;
+      } catch (error) {
+        if (error.code === "23505" && error.constraint === "product_categories_sibling_name_uq") throw new HttpError(409, "category_conflict");
+        throw error;
+      }
+    }
+
     const productMatch = new RegExp(`^${API}/tenants/(${UUID})/products/(${UUID})$`, "i").exec(path);
     if ((method === "PUT" || method === "DELETE") && productMatch) {
       const session = await currentSession(req, false);
@@ -2318,7 +2447,7 @@ export async function createAuthApi(pool, options = {}) {
       }
 
       const body = await readJson(req);
-      requireKeys(body, ["sku", "name", "unit", "trackBatches"], ["taxTreatment", "hsnCode", "gstRate", "cess", "warehouseId", "reorderPoint"]);
+      requireKeys(body, ["sku", "name", "unit", "trackBatches"], ["taxTreatment", "hsnCode", "gstRate", "cess", "warehouseId", "reorderPoint", "categoryId"]);
       const sku = typeof body.sku === "string" ? body.sku.trim().toUpperCase() : "";
       const name = typeof body.name === "string" ? body.name.trim() : "";
       const unitCodes = { Piece: "piece", Box: "box", Kg: "kg", Gram: "g", Litre: "l", Meter: "m" };
@@ -2327,6 +2456,7 @@ export async function createAuthApi(pool, options = {}) {
       if (!name || [...name].length > 150 || /[\u0000-\u001f\u007f]/u.test(name)) fields.name = "Enter a product name between 1 and 150 characters.";
       if (typeof body.unit !== "string" || !unitCodes[body.unit]) fields.unit = "Choose a supported base unit.";
       if (typeof body.trackBatches !== "boolean") fields.trackBatches = "Choose whether this product tracks batches.";
+      if (body.categoryId !== undefined && body.categoryId !== null && (typeof body.categoryId !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.categoryId))) fields.categoryId = "Choose a valid category or leave it unassigned.";
       const treatment = body.taxTreatment == null ? null : body.taxTreatment;
       const treatments = new Set(["taxable", "exempt", "nil-rated", "non-gst"]);
       const validRate = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
@@ -2342,10 +2472,18 @@ export async function createAuthApi(pool, options = {}) {
       try {
         const product = await transaction(async (client) => {
           const actor = await tenantAccess(client, session, tenantId, "catalog.manage");
-          const { rows: [current] } = await client.query("SELECT id,unit_id,track_batches FROM stockroom.products WHERE tenant_id=$1 AND id=$2 AND status='active' FOR UPDATE", [tenantId, productId]);
+          const { rows: [current] } = await client.query("SELECT id,unit_id,track_batches,category_id FROM stockroom.products WHERE tenant_id=$1 AND id=$2 AND status='active' FOR UPDATE", [tenantId, productId]);
           if (!current) throw new HttpError(404, "not_found");
           const { rows: [unit] } = await client.query("SELECT id,name FROM stockroom.units WHERE code=$1", [unitCodes[body.unit]]);
           if (!unit) throw new HttpError(400, "validation_failed", { unit: "Choose a supported base unit." });
+          if (body.categoryId) {
+            const { rows: [category] } = await client.query("SELECT id,parent_id,status FROM stockroom.product_categories WHERE tenant_id=$1 AND id=$2 FOR SHARE", [tenantId, body.categoryId.toLowerCase()]);
+            if (!category || category.status !== "active") throw new HttpError(400, "validation_failed", { categoryId: "Choose an active category or subcategory." });
+            if (category.parent_id) {
+              const { rows: [parent] } = await client.query("SELECT status FROM stockroom.product_categories WHERE tenant_id=$1 AND id=$2 FOR SHARE", [tenantId, category.parent_id]);
+              if (parent?.status !== "active") throw new HttpError(400, "validation_failed", { categoryId: "Choose a subcategory whose parent is active." });
+            }
+          }
           if (hasReorderPointUpdate) await warehouseAccess(client, tenantId, actor, body.warehouseId);
           if ((current.unit_id !== unit.id || current.track_batches !== body.trackBatches)) {
             const { rows: [history] } = await client.query(
@@ -2359,10 +2497,17 @@ export async function createAuthApi(pool, options = {}) {
             if (history.has_history) throw new HttpError(409, "product_has_history");
           }
           const { rows: [row] } = await client.query(
-            `UPDATE stockroom.products SET sku=$3,name=$4,unit_id=$5,track_batches=$6,tax_treatment=$7,hsn_code=$8,gst_rate=$9,cess_rate=$10,updated_at=now()
+          `UPDATE stockroom.products SET sku=$3,name=$4,unit_id=$5,track_batches=$6,tax_treatment=$7,hsn_code=$8,gst_rate=$9,cess_rate=$10,
+                 category_id=CASE WHEN $12::boolean THEN $11::uuid ELSE category_id END,
+                 category=CASE WHEN $12::boolean THEN NULL ELSE category END,updated_at=now()
               WHERE tenant_id=$1 AND id=$2 AND status='active'
-              RETURNING id,sku,name,unit_id,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches`,
-            [tenantId, productId, sku, name, unit.id, body.trackBatches, treatment, body.hsnCode || null, body.gstRate ?? null, body.cess ?? null]
+              RETURNING id,sku,name,unit_id,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches,category_id`,
+            [tenantId, productId, sku, name, unit.id, body.trackBatches, treatment, body.hsnCode || null, body.gstRate ?? null, body.cess ?? null, body.categoryId === undefined ? current.category_id : body.categoryId, body.categoryId !== undefined]
+          );
+          const { rows: [category] } = await client.query(
+            `SELECT c.name AS category_name,parent.name AS parent_category_name
+               FROM stockroom.product_categories c LEFT JOIN stockroom.product_categories parent ON parent.tenant_id=c.tenant_id AND parent.id=c.parent_id
+              WHERE c.tenant_id=$1 AND c.id=$2`, [tenantId, row.category_id]
           );
           if (hasReorderPointUpdate) {
             if (body.reorderPoint === null) await client.query("DELETE FROM stockroom.product_warehouse_settings WHERE tenant_id=$1 AND product_id=$2 AND warehouse_id=$3", [tenantId, productId, body.warehouseId]);
@@ -2373,8 +2518,8 @@ export async function createAuthApi(pool, options = {}) {
               [tenantId, productId, body.warehouseId, body.reorderPoint]
             );
           }
-          await auditLocation(client, req, tenantId, session.user_id, "product.updated", "product", productId, { sku, name, unit: unit.name, ...(hasReorderPointUpdate ? { warehouseId: body.warehouseId, reorderPoint: body.reorderPoint } : {}) });
-          return productResponse({ ...row, unit: unit.name });
+          await auditLocation(client, req, tenantId, session.user_id, "product.updated", "product", productId, { sku, name, unit: unit.name, ...(body.categoryId !== undefined ? { categoryId: row.category_id } : {}), ...(hasReorderPointUpdate ? { warehouseId: body.warehouseId, reorderPoint: body.reorderPoint } : {}) });
+          return productResponse({ ...row, ...category, unit: unit.name });
         });
         json(res, 200, { product }); return true;
       } catch (error) {
@@ -2413,9 +2558,12 @@ export async function createAuthApi(pool, options = {}) {
           const actor = await tenantAccess(client, session, tenantId, "catalog.read");
           const { rows } = await client.query(
             `SELECT p.id,p.sku,p.name,u.name AS unit,p.tax_treatment,p.hsn_code,
-                    p.gst_rate,p.cess_rate,p.track_batches
+                    p.gst_rate,p.cess_rate,p.track_batches,p.category_id,
+                    c.name AS category_name,parent.name AS parent_category_name,p.category
                FROM stockroom.products p
                JOIN stockroom.units u ON u.id=p.unit_id
+               LEFT JOIN stockroom.product_categories c ON c.tenant_id=p.tenant_id AND c.id=p.category_id
+               LEFT JOIN stockroom.product_categories parent ON parent.tenant_id=c.tenant_id AND parent.id=c.parent_id
               WHERE p.tenant_id=$1 AND p.status='active'
               ORDER BY p.name,p.id`, [tenantId]
           );
@@ -2451,7 +2599,7 @@ export async function createAuthApi(pool, options = {}) {
 
       await requireCsrf(req, session);
       const body = await readJson(req);
-      requireKeys(body, ["sku", "name", "unit", "trackBatches"], ["taxTreatment", "hsnCode", "gstRate", "cess"]);
+      requireKeys(body, ["sku", "name", "unit", "trackBatches"], ["taxTreatment", "hsnCode", "gstRate", "cess", "categoryId"]);
       const name = typeof body.name === "string" ? body.name.trim() : "";
       const sku = typeof body.sku === "string" ? body.sku.trim().toUpperCase() : "";
       const fields = {};
@@ -2460,6 +2608,8 @@ export async function createAuthApi(pool, options = {}) {
       const unitCodes = { Piece: "piece", Box: "box", Kg: "kg", Gram: "g", Litre: "l", Meter: "m" };
       if (typeof body.unit !== "string" || !unitCodes[body.unit]) fields.unit = "Choose a supported base unit.";
       if (typeof body.trackBatches !== "boolean") fields.trackBatches = "Choose whether this product tracks batches.";
+      const categoryId = body.categoryId == null ? null : typeof body.categoryId === "string" && new RegExp(`^${UUID}$`, "i").test(body.categoryId) ? body.categoryId.toLowerCase() : undefined;
+      if (categoryId === undefined) fields.categoryId = "Choose a valid category or leave it unassigned.";
       const taxTreatments = new Set(["taxable", "exempt", "nil-rated", "non-gst"]);
       const treatment = body.taxTreatment === undefined ? null : body.taxTreatment;
       if (treatment !== null && !taxTreatments.has(treatment)) fields.taxTreatment = "Choose a supported tax treatment.";
@@ -2477,22 +2627,33 @@ export async function createAuthApi(pool, options = {}) {
           await tenantAccess(client, session, tenantId, "catalog.manage");
           const { rows: [unitRow] } = await client.query("SELECT id,name FROM stockroom.units WHERE code=$1", [unitCodes[body.unit]]);
           if (!unitRow) throw new HttpError(400, "validation_failed", { unit: "Choose a supported base unit." });
+          if (categoryId) {
+            const { rows: [category] } = await client.query("SELECT id,parent_id,status FROM stockroom.product_categories WHERE tenant_id=$1 AND id=$2 FOR SHARE", [tenantId, categoryId]);
+            if (!category || category.status !== "active") throw new HttpError(400, "validation_failed", { categoryId: "Choose an active category or subcategory." });
+            if (category.parent_id) {
+              const { rows: [parent] } = await client.query("SELECT status FROM stockroom.product_categories WHERE tenant_id=$1 AND id=$2 FOR SHARE", [tenantId, category.parent_id]);
+              if (parent?.status !== "active") throw new HttpError(400, "validation_failed", { categoryId: "Choose a subcategory whose parent is active." });
+            }
+          }
           const { rows: [product] } = await client.query(
-            `INSERT INTO stockroom.products(tenant_id,sku,name,unit_id,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+            `INSERT INTO stockroom.products(tenant_id,sku,name,unit_id,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches,category_id)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
              ON CONFLICT (tenant_id,lower(sku)) DO NOTHING
-             RETURNING id,sku,name,unit_id,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches`,
-            [tenantId, sku, name, unitRow.id, treatment, body.hsnCode || null, gstRate ?? null, cess ?? null, body.trackBatches]
+             RETURNING id,sku,name,unit_id,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches,category_id`,
+            [tenantId, sku, name, unitRow.id, treatment, body.hsnCode || null, gstRate ?? null, cess ?? null, body.trackBatches, categoryId]
           );
           if (!product) {
             const { rows: [existing] } = await client.query(
-              `SELECT p.id,p.sku,p.name,u.name AS unit,p.tax_treatment,p.hsn_code,p.gst_rate,p.cess_rate,p.track_batches
+              `SELECT p.id,p.sku,p.name,u.name AS unit,p.tax_treatment,p.hsn_code,p.gst_rate,p.cess_rate,p.track_batches,p.category_id,
+                      c.name AS category_name,parent.name AS parent_category_name,p.category
                  FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
+                 LEFT JOIN stockroom.product_categories c ON c.tenant_id=p.tenant_id AND c.id=p.category_id
+                 LEFT JOIN stockroom.product_categories parent ON parent.tenant_id=c.tenant_id AND parent.id=c.parent_id
                 WHERE p.tenant_id=$1 AND lower(p.sku)=lower($2) AND p.status='active'`, [tenantId, sku]
             );
             const existingRate = existing?.gst_rate == null ? null : Number(existing.gst_rate);
             const existingCess = existing?.cess_rate == null ? null : Number(existing.cess_rate);
-            if (existing && existing.name === name && existing.unit === body.unit && existing.track_batches === body.trackBatches &&
+            if (existing && existing.name === name && existing.unit === body.unit && existing.track_batches === body.trackBatches && existing.category_id === categoryId &&
               existing.tax_treatment === treatment && existing.hsn_code === (body.hsnCode || null) &&
               existingRate === (gstRate ?? null) && existingCess === (cess ?? null)) return productResponse(existing);
             throw new HttpError(409, "sku_conflict");
@@ -2502,7 +2663,12 @@ export async function createAuthApi(pool, options = {}) {
              VALUES ($1,$2,'product.created','product',$3,$4,$5::jsonb)`,
             [tenantId, session.user_id, product.id, req.requestId || null, JSON.stringify({ sku: product.sku, name: product.name })]
           );
-          return productResponse({ ...product, unit: unitRow.name });
+          const { rows: [category] } = await client.query(
+            `SELECT c.name AS category_name,parent.name AS parent_category_name
+               FROM stockroom.product_categories c LEFT JOIN stockroom.product_categories parent ON parent.tenant_id=c.tenant_id AND parent.id=c.parent_id
+              WHERE c.tenant_id=$1 AND c.id=$2`, [tenantId, product.category_id]
+          );
+          return productResponse({ ...product, ...category, unit: unitRow.name });
         });
       } catch (error) {
         if (error.code === "23505" && error.constraint === "products_sku_uq") throw new HttpError(409, "sku_conflict");

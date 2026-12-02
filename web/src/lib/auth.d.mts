@@ -3,6 +3,7 @@ import type { Product } from "../ProductCatalog";
 import type { OpeningStockRequest, OpeningStockSnapshot } from "../OpeningStock";
 import type { StockAdjustmentRequest, StockMovementPage, StockOnHandSnapshot } from "../StockOnHand";
 import type { Contact, ContactFilters, ContactInput } from "../Contacts";
+import type { ProductCategory } from "../Categories";
 import type { PurchaseFilters, PurchaseOrder, PurchaseOrderInput, PurchasePage, PurchaseReceiptInput } from "../Purchases";
 import type { DispatchInvoiceRow, SalesDispatchInput, SalesFilters, SalesInvoice, SalesLinePriceInput, SalesOrder, SalesOrderInput, SalesPage } from "../Sales";
 
@@ -68,6 +69,9 @@ export function createAuthClient(options?: {
   recordInvoicePayment(tenantId: string, invoiceId: string, input: { idempotencyKey: string; amount: string; method: string; paidOn: string; reference?: string }): Promise<SalesInvoice>;
   reverseInvoicePayment(tenantId: string, invoiceId: string, paymentId: string, reason: string): Promise<SalesInvoice>;
   products(tenantId: string): Promise<Product[]>;
+  productCategories(tenantId: string): Promise<{ categories: ProductCategory[]; canManage: boolean }>;
+  createProductCategory(tenantId: string, input: { name: string; parentId?: string | null }): Promise<ProductCategory>;
+  updateProductCategory(tenantId: string, categoryId: string, input: { name: string; parentId: string | null; status: "active" | "archived" }): Promise<ProductCategory>;
   createProduct(tenantId: string, product: {
     sku: string;
     name: string;
@@ -77,6 +81,7 @@ export function createAuthClient(options?: {
     hsnCode?: string;
     gstRate?: number;
     cess?: number;
+    categoryId?: string | null;
   }): Promise<Product>;
   updateProduct(tenantId: string, productId: string, input: {
     sku: string;
@@ -89,6 +94,7 @@ export function createAuthClient(options?: {
     hsnCode?: string;
     gstRate?: number;
     cess?: number;
+    categoryId?: string | null;
   }): Promise<Product>;
   deleteProduct(tenantId: string, productId: string): Promise<void>;
   overviewMetrics(tenantId: string, warehouseId: string): Promise<{

@@ -109,6 +109,9 @@ function isInvoiceProfileResult(value) {
 function isProduct(value) {
   return value && typeof value.id === "string" && typeof value.sku === "string" && typeof value.name === "string" &&
     ["Piece", "Box", "Kg", "Gram", "Litre", "Meter"].includes(value.unit) && typeof value.trackBatches === "boolean" &&
+    (value.categoryId === undefined || value.categoryId === null || UUID.test(value.categoryId)) &&
+    (value.categoryName === undefined || value.categoryName === null || typeof value.categoryName === "string") &&
+    (value.parentCategoryName === undefined || value.parentCategoryName === null || typeof value.parentCategoryName === "string") &&
     Array.isArray(value.stockByLocation) && value.stockByLocation.every((stock) => stock && typeof stock.id === "string" &&
       typeof stock.productId === "string" && typeof stock.warehouseId === "string" && typeof stock.quantity === "number" && Number.isFinite(stock.quantity)) &&
     (value.taxTreatment === undefined || ["taxable", "exempt", "nil-rated", "non-gst"].includes(value.taxTreatment)) &&
@@ -116,6 +119,14 @@ function isProduct(value) {
     (value.gstRate === undefined || (typeof value.gstRate === "number" && Number.isFinite(value.gstRate))) &&
     (value.cess === undefined || (typeof value.cess === "number" && Number.isFinite(value.cess))) &&
     (value.reorderPointsByLocation === undefined || Array.isArray(value.reorderPointsByLocation) && value.reorderPointsByLocation.every((setting) => setting && typeof setting.warehouseId === "string" && typeof setting.reorderPoint === "number" && Number.isFinite(setting.reorderPoint) && setting.reorderPoint >= 0));
+}
+
+function isProductCategory(value) {
+  return value && UUID.test(value.id) && typeof value.name === "string" && value.name.trim().length > 0 &&
+    (value.parentId === null || UUID.test(value.parentId)) && ["active", "archived"].includes(value.status) &&
+    Number.isSafeInteger(value.productCount) && value.productCount >= 0 &&
+    Number.isSafeInteger(value.subcategoryCount) && value.subcategoryCount >= 0 &&
+    Number.isSafeInteger(value.activeSubcategoryCount) && value.activeSubcategoryCount >= 0 && value.activeSubcategoryCount <= value.subcategoryCount;
 }
 
 function isStock(value) {
@@ -410,6 +421,28 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/products`, { root: "/api/v1" });
       if (!Array.isArray(result?.products) || !result.products.every(isProduct)) throw new AuthError(0, "invalid_response");
       return result.products;
+    },
+
+    async productCategories(tenantId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/categories`, { root: "/api/v1" });
+      const categories = Array.isArray(result?.categories) ? result.categories : [];
+      const categoryIds = new Set(categories.map((category) => category.id));
+      const rootIds = new Set(categories.filter((category) => category.parentId === null).map((category) => category.id));
+      if (typeof result?.canManage !== "boolean" || !Array.isArray(result.categories) || !result.categories.every(isProductCategory) || categoryIds.size !== result.categories.length ||
+        result.categories.some((category) => category.parentId && !rootIds.has(category.parentId))) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async createProductCategory(tenantId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/categories`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+      if (!isProductCategory(result?.category)) throw new AuthError(0, "invalid_response");
+      return result.category;
+    },
+
+    async updateProductCategory(tenantId, categoryId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/categories/${encodeURIComponent(categoryId)}`, { root: "/api/v1", method: "PATCH", body: input, csrfToken: await csrfToken() });
+      if (!isProductCategory(result?.category) || result.category.id !== categoryId) throw new AuthError(0, "invalid_response");
+      return result.category;
     },
 
     async createProduct(tenantId, product) {
