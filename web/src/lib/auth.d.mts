@@ -7,7 +7,8 @@ export type StockTransfer = {
   id: string; number: string; status: string; businessDate: string;
   sourceWarehouseId: string; sourceWarehouse: string; destinationWarehouseId: string; destinationWarehouse: string;
   createdAt: string;
-  lines: Array<{ id: string; productId: string; product: string; sku: string; unit: string; batchId: string | null; batch: string | null; quantity: number; shipped: number; received: number; cancelled: number; lost: number; inTransit: number }>;
+  lines: Array<{ id: string; productId: string; product: string; sku: string; unit: string; allowsFraction: boolean; batchId: string | null; batch: string | null; quantity: number; shipped: number; received: number; cancelled: number; lost: number; inTransit: number }>;
+  events?: Array<{ id: string; action: string; occurredAt: string; actor: string | null; summary: { reason?: string; lines?: Array<{ lineId: string; quantity: string }> } }>;
 };
 import type { Contact, ContactFilters, ContactInput } from "../Contacts";
 import type { ProductCategory } from "../Categories";

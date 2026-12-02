@@ -2934,11 +2934,19 @@ export async function createAuthApi(pool, options = {}) {
         const documents = transferId ? visible : visible.slice(0, 200);
         const mapped = [];
         for (const doc of documents) {
-          const { rows: lines } = await client.query(`SELECT l.id AS line_id,l.product_id,p.name AS product_name,p.sku,u.name AS unit,l.product_batch_id,pb.batch_number,l.quantity::text,tl.shipped_quantity::text,tl.received_quantity::text,tl.cancelled_quantity::text,tl.lost_quantity::text,COALESCE(t.quantity,0)::text AS in_transit
+           const { rows: lines } = await client.query(`SELECT l.id AS line_id,l.product_id,p.name AS product_name,p.sku,u.name AS unit,u.allows_fraction,l.product_batch_id,pb.batch_number,l.quantity::text,tl.shipped_quantity::text,tl.received_quantity::text,tl.cancelled_quantity::text,tl.lost_quantity::text,COALESCE(t.quantity,0)::text AS in_transit
              FROM stockroom.stock_document_lines l JOIN stockroom.products p ON p.tenant_id=l.tenant_id AND p.id=l.product_id JOIN stockroom.units u ON u.id=p.unit_id
              LEFT JOIN stockroom.product_batches pb ON pb.tenant_id=l.tenant_id AND pb.id=l.product_batch_id JOIN stockroom.stock_transfer_lines tl ON tl.tenant_id=l.tenant_id AND tl.stock_document_line_id=l.id LEFT JOIN stockroom.transfer_in_transit_balances t ON t.tenant_id=l.tenant_id AND t.stock_document_line_id=l.id
             WHERE l.tenant_id=$1 AND l.document_id=$2 ORDER BY l.line_number`, [tenantId, doc.id]);
-          mapped.push({ id: doc.id, number: doc.document_number, status: doc.status, businessDate: doc.business_date, sourceWarehouseId: doc.source_warehouse_id, sourceWarehouse: doc.source_name, destinationWarehouseId: doc.destination_warehouse_id, destinationWarehouse: doc.destination_name, createdAt: doc.created_at, lines: lines.map((line) => ({ id: line.line_id, productId: line.product_id, product: line.product_name, sku: line.sku, unit: line.unit, batchId: line.product_batch_id, batch: line.batch_number, quantity: Number(line.quantity), shipped: Number(line.shipped_quantity), received: Number(line.received_quantity), cancelled: Number(line.cancelled_quantity), lost: Number(line.lost_quantity), inTransit: Number(line.in_transit) })) });
+           const transfer = { id: doc.id, number: doc.document_number, status: doc.status, businessDate: doc.business_date, sourceWarehouseId: doc.source_warehouse_id, sourceWarehouse: doc.source_name, destinationWarehouseId: doc.destination_warehouse_id, destinationWarehouse: doc.destination_name, createdAt: doc.created_at, lines: lines.map((line) => ({ id: line.line_id, productId: line.product_id, product: line.product_name, sku: line.sku, unit: line.unit, allowsFraction: line.allows_fraction, batchId: line.product_batch_id, batch: line.batch_number, quantity: Number(line.quantity), shipped: Number(line.shipped_quantity), received: Number(line.received_quantity), cancelled: Number(line.cancelled_quantity), lost: Number(line.lost_quantity), inTransit: Number(line.in_transit) })) };
+           if (transferId) {
+             const { rows: events } = await client.query(`SELECT e.id,e.action,e.occurred_at,u.email AS actor,e.summary
+               FROM stockroom.audit_events e LEFT JOIN stockroom.users u ON u.id=e.actor_id
+              WHERE e.tenant_id=$1 AND e.entity_type='stock_document' AND e.entity_id=$2 AND e.action LIKE 'transfer.%'
+              ORDER BY e.occurred_at DESC,e.id DESC`, [tenantId, doc.id]);
+             transfer.events = events.map((event) => ({ id: event.id, action: event.action, occurredAt: event.occurred_at, actor: event.actor || null, summary: event.summary || {} }));
+           }
+           mapped.push(transfer);
         }
         return transferId ? mapped[0] : { transfers: mapped, hasMore: visible.length > 200 };
       });
@@ -3019,8 +3027,8 @@ export async function createAuthApi(pool, options = {}) {
         if (!doc) throw new HttpError(404, "not_found");
         await warehouseAccess(client, tenantId, actor, doc.source_warehouse_id, true);
         await warehouseAccess(client, tenantId, actor, doc.destination_warehouse_id, true);
-        const { rows: lines } = await client.query(`SELECT l.id,l.product_id,l.product_batch_id,l.quantity::text,p.name,p.track_batches,tl.shipped_quantity::text,tl.received_quantity::text,tl.cancelled_quantity::text,tl.lost_quantity::text,t.quantity::text AS transit_quantity,t.inventory_value::text AS transit_value
-          FROM stockroom.stock_document_lines l JOIN stockroom.products p ON p.tenant_id=l.tenant_id AND p.id=l.product_id JOIN stockroom.stock_transfer_lines tl ON tl.tenant_id=l.tenant_id AND tl.stock_document_line_id=l.id LEFT JOIN stockroom.transfer_in_transit_balances t ON t.tenant_id=l.tenant_id AND t.stock_document_line_id=l.id WHERE l.tenant_id=$1 AND l.document_id=$2 ORDER BY l.id FOR UPDATE OF tl`, [tenantId, transferId]);
+        const { rows: lines } = await client.query(`SELECT l.id,l.product_id,l.product_batch_id,l.quantity::text,p.name,p.track_batches,u.allows_fraction,tl.shipped_quantity::text,tl.received_quantity::text,tl.cancelled_quantity::text,tl.lost_quantity::text,t.quantity::text AS transit_quantity,t.inventory_value::text AS transit_value
+          FROM stockroom.stock_document_lines l JOIN stockroom.products p ON p.tenant_id=l.tenant_id AND p.id=l.product_id JOIN stockroom.units u ON u.id=p.unit_id JOIN stockroom.stock_transfer_lines tl ON tl.tenant_id=l.tenant_id AND tl.stock_document_line_id=l.id LEFT JOIN stockroom.transfer_in_transit_balances t ON t.tenant_id=l.tenant_id AND t.stock_document_line_id=l.id WHERE l.tenant_id=$1 AND l.document_id=$2 ORDER BY l.id FOR UPDATE OF tl`, [tenantId, transferId]);
         if (action === "cancel") {
           if (["cancelled", "received"].includes(doc.status)) throw new HttpError(409, "transfer_not_cancellable");
           for (const line of lines) await client.query("UPDATE stockroom.stock_transfer_lines SET cancelled_quantity=cancelled_quantity+GREATEST(0,$3::numeric-shipped_quantity-cancelled_quantity) WHERE tenant_id=$1 AND stock_document_line_id=$2", [tenantId, line.id, line.quantity]);
@@ -3032,6 +3040,7 @@ export async function createAuthApi(pool, options = {}) {
           if (inputLines.some((item) => !lines.some((line) => line.id === item.lineId))) throw new HttpError(400, "invalid_transfer_line");
           for (const input of inputLines) {
             const line = lines.find((item) => item.id === input.lineId); const q = input.quantity;
+            if (!line.allows_fraction && scaledDecimal(q, 3) % 1000n !== 0n) throw new HttpError(400, "whole_quantity_required");
             if (action === "ship") {
               if (scaledDecimal(line.shipped_quantity, 3) + scaledDecimal(line.cancelled_quantity, 3) + scaledDecimal(q, 3) > scaledDecimal(line.quantity, 3)) throw new HttpError(400, "ship_quantity_exceeds_remaining");
               const { rows: [balance] } = await client.query("SELECT quantity_on_hand::text FROM stockroom.stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3 AND product_batch_id IS NOT DISTINCT FROM $4::uuid FOR UPDATE", [tenantId, doc.source_warehouse_id, line.product_id, line.product_batch_id]);
@@ -3093,7 +3102,7 @@ export async function createAuthApi(pool, options = {}) {
         await warehouseAccess(client, tenantId, actor, warehouseId);
         const canReadCosts = actor.permissions.has("reports.cost.read");
         const { rows } = await client.query(
-          `SELECT p.id AS product_id,p.sku,p.name,p.status AS product_status,u.name AS unit,p.track_batches,
+          `SELECT p.id AS product_id,p.sku,p.name,p.status AS product_status,u.name AS unit,u.allows_fraction,p.track_batches,
                   COALESCE(b.quantity_on_hand,0)::text AS quantity,pb.id AS batch_id,pb.batch_number,pb.status AS batch_status,
                   COALESCE((SELECT sum(sr.quantity) FROM stockroom.stock_reservations sr WHERE sr.tenant_id=b.tenant_id AND sr.warehouse_id=b.warehouse_id AND sr.product_id=b.product_id AND sr.product_batch_id IS NOT DISTINCT FROM b.product_batch_id AND sr.status='active'),0)::text AS reserved_quantity,
                   pb.manufactured_on::text AS manufactured_on,pb.expires_on::text AS expires_on,pb.mrp::text,
@@ -3109,7 +3118,7 @@ export async function createAuthApi(pool, options = {}) {
             ORDER BY p.name,p.id,pb.batch_number NULLS FIRST,pb.id`, [tenantId, warehouseId]
         );
         return { rows: rows.map((row) => ({
-          productId: row.product_id, sku: row.sku, name: row.name, unit: row.unit, trackBatches: row.track_batches, productActive: row.product_status === "active",
+          productId: row.product_id, sku: row.sku, name: row.name, unit: row.unit, allowsFraction: row.allows_fraction, trackBatches: row.track_batches, productActive: row.product_status === "active",
           quantity: Number(row.quantity), reservedQuantity: Number(row.reserved_quantity), availableQuantity: Math.max(0, Number(row.quantity) - Number(row.reserved_quantity)), ...(row.batch_id ? { batchId: row.batch_id, batchNumber: row.batch_number, batchActive: row.batch_status === "active" } : {}),
           ...(row.manufactured_on ? { manufacturedAt: row.manufactured_on } : {}), ...(row.expires_on ? { expiresAt: row.expires_on } : {}),
           ...(row.mrp !== null ? { mrp: Number(row.mrp) } : {}),

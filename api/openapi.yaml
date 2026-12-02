@@ -1399,12 +1399,13 @@ components:
         canAdjust: { type: boolean }
     StockOnHandRow:
       type: object
-      required: [productId, sku, name, unit, trackBatches, productActive, quantity]
+      required: [productId, sku, name, unit, allowsFraction, trackBatches, productActive, quantity]
       properties:
         productId: { type: string, format: uuid }
         sku: { type: string }
         name: { type: string }
         unit: { type: string }
+        allowsFraction: { type: boolean }
         trackBatches: { type: boolean }
         productActive: { type: boolean }
         quantity: { type: number, minimum: 0 }

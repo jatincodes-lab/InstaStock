@@ -5,7 +5,7 @@ import { Input } from "./components/ui/input";
 import "./stock-loading.css";
 
 export type StockOnHandRow = {
-  productId: string; sku: string; name: string; unit: string; trackBatches: boolean; productActive: boolean; quantity: number;
+  productId: string; sku: string; name: string; unit: string; allowsFraction: boolean; trackBatches: boolean; productActive: boolean; quantity: number;
   batchId?: string; batchNumber?: string; batchActive?: boolean; manufacturedAt?: string; expiresAt?: string; mrp?: number; unitCost?: number; reservedQuantity?: number; availableQuantity?: number;
 };
 export type StockOnHandSnapshot = { rows: StockOnHandRow[]; canReadCosts: boolean; canAdjust: boolean };
