@@ -397,7 +397,7 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
               {orderInput.customerId && selectedCustomer && <div className="sales-selected-customer">
                 <div className="sales-customer-card-icon"><UserRound size={17} /></div>
                 <div className="sales-customer-card-main"><strong>{selectedCustomer.name}</strong>{selectedCustomer.mobile && <span className="sales-customer-phone"><Phone size={13} />{selectedCustomer.mobile}</span>}
-                  {selectedCustomer.address && <details className="sales-customer-address"><summary>Show address</summary><div><MapPin size={13} />{[selectedCustomer.address.address, selectedCustomer.address.city, selectedCustomer.address.state, selectedCustomer.address.postalCode].filter(Boolean).join(", ")}{selectedCustomer.email && <span>{selectedCustomer.email}</span>}</div></details>}
+                  {selectedCustomer.address && <details className="sales-customer-address"><summary><span className="address-show">Show address</span><span className="address-hide">Hide address</span></summary><div><MapPin size={13} /><span>{[selectedCustomer.address.address, selectedCustomer.address.city, selectedCustomer.address.state, selectedCustomer.address.postalCode].filter(Boolean).join(", ")}</span></div>{selectedCustomer.email && <p>{selectedCustomer.email}</p>}</details>}
                   {!selectedCustomer.address && selectedCustomer.email && <span>{selectedCustomer.email}</span>}
                 </div>
                 <span className="sales-customer-discount">{discountPreview?.source === "customer" ? `${discountPreview.percent}% customer discount` : discountPreview?.source === "workspace" ? `${discountPreview.percent}% workspace discount` : "No discount"}</span>
@@ -408,7 +408,7 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
               <div className="sales-line-heading"><Button type="button" variant="ghost" className="sales-add-line" disabled={orderInput.lines.length >= 100} onClick={addLine}><Plus size={14} />Add item</Button></div>
               {salesStockLoading && <p className="sales-stock-message" role="status"><LoaderCircle size={14} />Loading warehouse batches and stock…</p>}
               {salesStockError && <p className="sales-stock-message is-error" role="alert"><AlertCircle size={14} />{salesStockError}<button type="button" onClick={() => setSalesStockRetry((attempt) => attempt + 1)}>Retry</button></p>}
-              {!orderInput.lines.length && <p className="sales-empty-lines">Add an item to begin this order.</p>}
+              {!orderInput.lines.length && <div className="sales-empty-lines"><span className="sales-empty-icon"><Package size={18} /></span><strong>No items yet</strong><p>Add products to this order. Stock availability appears as you add each item.</p><Button type="button" onClick={addLine}><Plus size={14} />Add first item</Button></div>}
               <div className="sales-order-lines">{orderInput.lines.map((line, index) => {
                 const product = products.find((item) => item.id === line.productId);
                 const productStock = stockSnapshot?.rows.filter((row) => row.productId === line.productId) ?? [];
