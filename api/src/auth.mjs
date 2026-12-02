@@ -2952,14 +2952,11 @@ export async function createAuthApi(pool, options = {}) {
       requireKeys(body, ["sourceWarehouseId", "destinationWarehouseId", "businessDate", "lines", "idempotencyKey"]);
       const idOk = (value) => typeof value === "string" && new RegExp(`^${UUID}$`, "i").test(value);
       if (!idOk(body.sourceWarehouseId) || !idOk(body.destinationWarehouseId) || body.sourceWarehouseId === body.destinationWarehouseId || !validDate(body.businessDate) || !idOk(body.idempotencyKey) || !Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 100) throw new HttpError(400, "validation_failed");
-      const seen = new Set();
       const lines = body.lines.map((line) => {
         if (!line || Object.keys(line).some((key) => !["productId", "batchId", "quantity"].includes(key)) || !idOk(line.productId) || line.batchId != null && !idOk(line.batchId)) throw new HttpError(400, "validation_failed");
         const quantity = decimalText(line.quantity, 3, 12);
         if (!quantity || scaledDecimal(quantity, 3) <= 0n) throw new HttpError(400, "validation_failed");
-        const key = `${line.productId}:${line.batchId || ""}`;
-        if (seen.has(key)) throw new HttpError(400, "duplicate_transfer_line");
-        seen.add(key); return { productId: line.productId.toLowerCase(), batchId: line.batchId?.toLowerCase() || null, quantity };
+        return { productId: line.productId.toLowerCase(), batchId: line.batchId?.toLowerCase() || null, quantity };
       });
       const result = await transaction(async (client) => {
         const tenantId = transfersMatch[1].toLowerCase(); const actor = await tenantAccess(client, session, tenantId, "transfers.create");
