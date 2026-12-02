@@ -143,10 +143,18 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
   const [selectedInvoice, setSelectedInvoice] = useState<SalesInvoice>(); const [paymentAmount, setPaymentAmount] = useState(""); const [paymentMethod, setPaymentMethod] = useState("upi"); const [paymentDate, setPaymentDate] = useState(today()); const [paymentReference, setPaymentReference] = useState("");
   const [priceDispatchId, setPriceDispatchId] = useState(""); const [invoicePriceInputs, setInvoicePriceInputs] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState(""); const [busy, setBusy] = useState(false); const dialogRef = useRef<HTMLDialogElement>(null);
+  const summaryDetailsRef = useRef<HTMLDetailsElement>(null);
   const [removedLine, setRemovedLine] = useState<{ line: SalesLineInput; index: number } | null>(null); const undoTimer = useRef<number | undefined>(undefined); const initialOrderRef = useRef("");
   const [statusConfirmation, setStatusConfirmation] = useState<"cancelled" | "closed">(); const [statusConfirmationError, setStatusConfirmationError] = useState(""); const statusConfirmationRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => { const dialog = dialogRef.current; if (dialogMode && dialog && !dialog.open) { dialog.showModal(); if (dialogMode === "edit") dialog.querySelector<HTMLElement>("[data-dialog-initial-focus]")?.focus({ preventScroll: true }); } if (!dialogMode && dialog?.open) dialog.close(); }, [dialogMode]);
+  useEffect(() => {
+    if (dialogMode !== "edit") return;
+    const media = window.matchMedia("(min-width: 561px)");
+    const sync = () => { if (summaryDetailsRef.current) summaryDetailsRef.current.open = media.matches; };
+    sync(); media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, [dialogMode]);
   useEffect(() => { const dialog = statusConfirmationRef.current; if (statusConfirmation && dialog && !dialog.open) dialog.showModal(); if (!statusConfirmation && dialog?.open) dialog.close(); }, [statusConfirmation]);
   useEffect(() => () => window.clearTimeout(undoTimer.current), []);
   useEffect(() => {
@@ -435,7 +443,7 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
               <div className="sales-summary-mobile-meta"><span>{orderInput.lines.filter((line) => line.productId).length} {orderInput.lines.filter((line) => line.productId).length === 1 ? "item" : "items"}</span>
                 {canReadPrices && <div className="sales-summary-total" aria-live="polite" aria-atomic="true"><span>{orderTotals.total === null && orderTotals.taxSetupMissing ? "Total before tax" : "Estimated total incl. tax"}</span><strong>{orderTotals.total === null && orderTotals.taxSetupMissing && !orderTotals.missingInputs ? moneyMinor(orderTotals.taxable) : orderTotals.total === null ? "—" : moneyMinor(orderTotals.total)}</strong></div>}
               </div>
-              <details className="sales-summary-details"><summary><span>Order details</span><ChevronRight size={14} /></summary><div className="sales-summary-breakdown">
+              <details ref={summaryDetailsRef} className="sales-summary-details"><summary><span>Order details</span><ChevronRight size={14} /></summary><div className="sales-summary-breakdown">
                 <div className="sales-summary-customer"><small>CUSTOMER</small><strong>{selectedCustomer?.name || customerSearch || "Choose a customer"}</strong>{selectedCustomer?.mobile && <span>{selectedCustomer.mobile}</span>}{orderInput.warehouseId && <span><Warehouse size={13} />{warehouses.find((warehouse) => warehouse.id === orderInput.warehouseId)?.name}</span>}</div>
                 {canReadPrices ? <><div className="sales-summary-lines" aria-live="polite" aria-atomic="true"><span>Subtotal <strong>{moneyMinor(orderTotals.subtotal)}</strong></span>{orderTotals.discount > 0n && <span>Discount {discountPreview?.percent ? `(${discountPreview.percent}%)` : ""}<strong className="sales-summary-discount">−{moneyMinor(orderTotals.discount)}</strong></span>}<span>Taxable value <strong>{moneyMinor(orderTotals.taxable)}</strong></span>{orderTotals.cgst + orderTotals.sgst > 0n && <span>CGST · SGST <strong>{moneyMinor(orderTotals.cgst + orderTotals.sgst)}</strong></span>}{orderTotals.igst > 0n && <span>IGST <strong>{moneyMinor(orderTotals.igst)}</strong></span>}{orderTotals.cess > 0n && <span>Cess <strong>{moneyMinor(orderTotals.cess)}</strong></span>}</div>
                   {orderTotals.missingInputs && <p className="sales-summary-note">Enter a quantity and unit price for every item to calculate the total.</p>}
