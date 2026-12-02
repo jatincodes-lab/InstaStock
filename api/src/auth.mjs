@@ -230,18 +230,33 @@ function salesOrderInput(body, create = false) {
   const products = new Set(); const lines = [];
   for (const row of body.lines) {
     if (!row || typeof row !== "object" || Array.isArray(row)) throw new HttpError(400, "validation_failed", { lines: "Each order line must be an object." });
-    requireKeys(row, ["productId", "quantity"], ["unitPrice"]);
+    requireKeys(row, ["productId", "quantity"], ["unitPrice", "batchId"]);
     if (typeof row.productId !== "string" || !new RegExp(`^${UUID}$`, "i").test(row.productId)) throw new HttpError(400, "validation_failed", { lines: "Each order line needs a valid product." });
     const productId = row.productId.toLowerCase();
     if (products.has(productId)) throw new HttpError(400, "validation_failed", { lines: "A product can appear only once per sales order." });
     products.add(productId);
     const quantity = decimalText(row.quantity, 3, 12);
     const unitPrice = row.unitPrice === undefined || row.unitPrice === null || row.unitPrice === "" ? null : decimalText(row.unitPrice, 4, 10);
+    const batchId = row.batchId === undefined || row.batchId === null || row.batchId === "" ? null : typeof row.batchId === "string" && new RegExp(`^${UUID}$`, "i").test(row.batchId) ? row.batchId.toLowerCase() : undefined;
     if (!quantity || scaledDecimal(quantity, 3) <= 0n) throw new HttpError(400, "validation_failed", { lines: "Quantity must be positive with at most 12 integer and 3 fractional digits." });
     if (row.unitPrice !== undefined && row.unitPrice !== null && row.unitPrice !== "" && !unitPrice) throw new HttpError(400, "validation_failed", { lines: "Unit price must be zero or more with at most 10 integer and 4 fractional digits." });
-    lines.push({ productId, quantity, unitPrice });
+    if (batchId === undefined) throw new HttpError(400, "validation_failed", { lines: "Choose a valid product batch." });
+    lines.push({ productId, quantity, unitPrice, batchId });
   }
   return { idempotencyKey: body.idempotencyKey?.toLowerCase(), customerId: body.customerId.toLowerCase(), warehouseId: body.warehouseId.toLowerCase(), orderedOn: body.orderedOn, lines };
+}
+
+async function validateSalesLineBatches(client, tenantId, lines) {
+  const selected = lines.filter((line) => line.batchId);
+  if (!selected.length) return;
+  const { rows } = await client.query(`SELECT pb.id,pb.product_id,pb.status,p.track_batches
+    FROM stockroom.product_batches pb JOIN stockroom.products p ON p.tenant_id=pb.tenant_id AND p.id=pb.product_id
+    WHERE pb.tenant_id=$1 AND pb.id=ANY($2::uuid[]) AND (pb.expires_on IS NULL OR pb.expires_on>=current_date) ORDER BY pb.id FOR UPDATE OF pb,p`, [tenantId, selected.map((line) => line.batchId)]);
+  const batches = new Map(rows.map((row) => [row.id, row]));
+  if (selected.some((line) => {
+    const batch = batches.get(line.batchId);
+    return !batch || batch.product_id !== line.productId || !batch.track_batches || batch.status !== "active";
+  })) throw new HttpError(400, "validation_failed", { lines: "Choose an active, unexpired batch for the selected product." });
 }
 
 function salesDispatchInput(body) {
@@ -435,7 +450,7 @@ async function salesOrderPayload(client, tenantId, salesOrderId, canReadPrices) 
   );
   if (!order) throw new HttpError(404, "not_found");
   const { rows } = await client.query(
-    `SELECT sol.id,sol.product_id,p.sku,p.name AS product_name,p.track_batches,u.name AS unit,
+    `SELECT sol.id,sol.product_id,p.sku,p.name AS product_name,p.track_batches,u.name AS unit,sol.selected_batch_id,pb.batch_number AS selected_batch_number,
             sol.ordered_quantity::text,sol.unit_price::text,sol.discount_amount::text,
             CASE WHEN sol.unit_price IS NULL THEN NULL ELSE round(sol.ordered_quantity*sol.unit_price,4)-COALESCE(sol.discount_amount,0) END::text AS line_net_amount,
             COALESCE((SELECT sum(sdl.quantity) FROM stockroom.dispatch_lines dl
@@ -446,6 +461,7 @@ async function salesOrderPayload(client, tenantId, salesOrderId, canReadPrices) 
              WHERE sr.tenant_id=sol.tenant_id AND sr.sales_order_line_id=sol.id AND sr.status='active'),0)::text AS reserved_quantity
        FROM stockroom.sales_order_lines sol
        JOIN stockroom.products p ON p.tenant_id=sol.tenant_id AND p.id=sol.product_id
+       LEFT JOIN stockroom.product_batches pb ON pb.tenant_id=sol.tenant_id AND pb.id=sol.selected_batch_id
        JOIN stockroom.units u ON u.id=p.unit_id
       WHERE sol.tenant_id=$1 AND sol.sales_order_id=$2 ORDER BY sol.line_number`, [tenantId, salesOrderId]
   );
@@ -469,6 +485,7 @@ async function salesOrderPayload(client, tenantId, salesOrderId, canReadPrices) 
       const remaining = scaledDecimal(row.ordered_quantity, 3) - scaledDecimal(row.dispatched_quantity, 3);
       return {
         id: row.id, productId: row.product_id, sku: row.sku, name: row.product_name, unit: row.unit, trackBatches: row.track_batches,
+        ...(row.selected_batch_id ? { batchId: row.selected_batch_id, batchNumber: row.selected_batch_number || undefined } : {}),
         orderedQuantity: row.ordered_quantity, dispatchedQuantity: row.dispatched_quantity,
         remainingQuantity: formatScaledDecimal(remaining, 3),
         reservedQuantity: row.reserved_quantity,
@@ -1681,8 +1698,8 @@ export async function createAuthApi(pool, options = {}) {
           await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`sales-order:${tenantId}:${input.idempotencyKey}`]);
           const { rows: [prior] } = await client.query("SELECT id,customer_id,warehouse_id,ordered_on::text FROM stockroom.sales_orders WHERE tenant_id=$1 AND idempotency_key=$2 FOR UPDATE", [tenantId, input.idempotencyKey]);
           if (prior) {
-            const { rows: saved } = await client.query("SELECT product_id,ordered_quantity::text,unit_price::text FROM stockroom.sales_order_lines WHERE tenant_id=$1 AND sales_order_id=$2 ORDER BY line_number", [tenantId, prior.id]);
-            const matches = prior.customer_id === input.customerId && prior.warehouse_id === input.warehouseId && prior.ordered_on === input.orderedOn && saved.length === input.lines.length && saved.every((line, index) => line.product_id === input.lines[index].productId && decimalText(line.ordered_quantity, 3, 12) === input.lines[index].quantity && (line.unit_price == null ? null : decimalText(line.unit_price, 4, 10)) === input.lines[index].unitPrice);
+            const { rows: saved } = await client.query("SELECT product_id,ordered_quantity::text,unit_price::text,selected_batch_id FROM stockroom.sales_order_lines WHERE tenant_id=$1 AND sales_order_id=$2 ORDER BY line_number", [tenantId, prior.id]);
+            const matches = prior.customer_id === input.customerId && prior.warehouse_id === input.warehouseId && prior.ordered_on === input.orderedOn && saved.length === input.lines.length && saved.every((line, index) => line.product_id === input.lines[index].productId && decimalText(line.ordered_quantity, 3, 12) === input.lines[index].quantity && (line.unit_price == null ? null : decimalText(line.unit_price, 4, 10)) === input.lines[index].unitPrice && (line.selected_batch_id || null) === input.lines[index].batchId);
             if (!matches) throw new HttpError(409, "idempotency_conflict");
             await purchaseWarehouseAccess(client, tenantId, actor, prior.warehouse_id);
             return { order: await salesOrderPayload(client, tenantId, prior.id, true), replay: true };
@@ -1699,6 +1716,7 @@ export async function createAuthApi(pool, options = {}) {
           const { rows: products } = await client.query(`SELECT p.id,u.allows_fraction FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
             WHERE p.tenant_id=$1 AND p.status='active' AND p.id=ANY($2::uuid[]) ORDER BY p.id FOR UPDATE OF p`, [tenantId, input.lines.map((line) => line.productId)]);
           if (products.length !== input.lines.length) throw new HttpError(404, "not_found");
+          await validateSalesLineBatches(client, tenantId, input.lines);
           const productMap = new Map(products.map((row) => [row.id, row]));
           for (const line of input.lines) if (!productMap.get(line.productId).allows_fraction && scaledDecimal(line.quantity, 3) % 1000n !== 0n) throw new HttpError(400, "validation_failed", { lines: "Whole-unit products require whole quantities." });
           const { rows: [sequence] } = await client.query(`INSERT INTO stockroom.document_number_sequences(tenant_id,document_type,series,next_value,prefix)
@@ -1707,8 +1725,8 @@ export async function createAuthApi(pool, options = {}) {
           const orderNumber = `${sequence.prefix}${String(sequence.allocated).padStart(6, "0")}`;
           const { rows: [order] } = await client.query(`INSERT INTO stockroom.sales_orders(tenant_id,order_number,customer_id,warehouse_id,status,ordered_on,created_by,idempotency_key,discount_percent,discount_source)
             VALUES ($1,$2,$3,$4,'draft',$5,$6,$7,$8,$9) RETURNING id`, [tenantId, orderNumber, input.customerId, input.warehouseId, input.orderedOn, session.user_id, input.idempotencyKey, discountPercent, discountSource]);
-          for (const [index, line] of input.lines.entries()) await client.query(`INSERT INTO stockroom.sales_order_lines(tenant_id,sales_order_id,line_number,product_id,ordered_quantity,unit_price,discount_amount)
-            VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $6::numeric IS NULL THEN NULL ELSE round(round($5::numeric*$6::numeric,4)*$7::numeric/100,4) END)`, [tenantId, order.id, index + 1, line.productId, line.quantity, line.unitPrice, discountPercent]);
+          for (const [index, line] of input.lines.entries()) await client.query(`INSERT INTO stockroom.sales_order_lines(tenant_id,sales_order_id,line_number,product_id,ordered_quantity,unit_price,discount_amount,selected_batch_id)
+            VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $6::numeric IS NULL THEN NULL ELSE round(round($5::numeric*$6::numeric,4)*$7::numeric/100,4) END,$8)`, [tenantId, order.id, index + 1, line.productId, line.quantity, line.unitPrice, discountPercent, line.batchId]);
           await auditLocation(client, req, tenantId, session.user_id, "sales.created", "sales_order", order.id, { orderNumber, customerId: input.customerId, lines: input.lines.length, discountPercent, discountSource });
           return { order: await salesOrderPayload(client, tenantId, order.id, true), replay: false };
         });
@@ -1749,12 +1767,13 @@ export async function createAuthApi(pool, options = {}) {
         const { rows: products } = await client.query(`SELECT p.id,u.allows_fraction FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
           WHERE p.tenant_id=$1 AND p.status='active' AND p.id=ANY($2::uuid[]) ORDER BY p.id FOR UPDATE OF p`, [tenantId, input.lines.map((line) => line.productId)]);
         if (products.length !== input.lines.length) throw new HttpError(404, "not_found");
+        await validateSalesLineBatches(client, tenantId, input.lines);
         const productMap = new Map(products.map((row) => [row.id, row]));
         for (const line of input.lines) if (!productMap.get(line.productId).allows_fraction && scaledDecimal(line.quantity, 3) % 1000n !== 0n) throw new HttpError(400, "validation_failed", { lines: "Whole-unit products require whole quantities." });
         await client.query("UPDATE stockroom.sales_orders SET customer_id=$3,warehouse_id=$4,ordered_on=$5,discount_percent=$6,discount_source=$7,updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, orderId, input.customerId, input.warehouseId, input.orderedOn, discountPercent, discountSource]);
         await client.query("DELETE FROM stockroom.sales_order_lines WHERE tenant_id=$1 AND sales_order_id=$2", [tenantId, orderId]);
-        for (const [index, line] of input.lines.entries()) await client.query(`INSERT INTO stockroom.sales_order_lines(tenant_id,sales_order_id,line_number,product_id,ordered_quantity,unit_price,discount_amount)
-          VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $6::numeric IS NULL THEN NULL ELSE round(round($5::numeric*$6::numeric,4)*$7::numeric/100,4) END)`, [tenantId, orderId, index + 1, line.productId, line.quantity, line.unitPrice, discountPercent]);
+        for (const [index, line] of input.lines.entries()) await client.query(`INSERT INTO stockroom.sales_order_lines(tenant_id,sales_order_id,line_number,product_id,ordered_quantity,unit_price,discount_amount,selected_batch_id)
+          VALUES ($1,$2,$3,$4,$5,$6,CASE WHEN $6::numeric IS NULL THEN NULL ELSE round(round($5::numeric*$6::numeric,4)*$7::numeric/100,4) END,$8)`, [tenantId, orderId, index + 1, line.productId, line.quantity, line.unitPrice, discountPercent, line.batchId]);
         await auditLocation(client, req, tenantId, session.user_id, "sales.updated", "sales_order", orderId, { lines: input.lines.length, discountPercent, discountSource });
         return salesOrderPayload(client, tenantId, orderId, true);
       }); } catch (error) {
@@ -1783,7 +1802,7 @@ export async function createAuthApi(pool, options = {}) {
           const { rows: [customer] } = await client.query(`SELECT c.id FROM stockroom.contacts c JOIN stockroom.contact_roles cr ON cr.tenant_id=c.tenant_id AND cr.contact_id=c.id
             WHERE c.tenant_id=$1 AND c.id=$2 AND c.status='active' AND cr.role='customer' FOR UPDATE OF c`, [tenantId, current.customer_id]);
           if (!customer) throw new HttpError(409, "sales_customer_inactive");
-          const { rows: lines } = await client.query(`SELECT sol.id,sol.product_id,sol.ordered_quantity::text,p.track_batches,u.allows_fraction,p.status
+          const { rows: lines } = await client.query(`SELECT sol.id,sol.product_id,sol.ordered_quantity::text,p.track_batches,u.allows_fraction,p.status,sol.selected_batch_id
             FROM stockroom.sales_order_lines sol JOIN stockroom.products p ON p.tenant_id=sol.tenant_id AND p.id=sol.product_id
             JOIN stockroom.units u ON u.id=p.unit_id WHERE sol.tenant_id=$1 AND sol.sales_order_id=$2 ORDER BY p.id FOR UPDATE OF p`, [tenantId, orderId]);
           if (!lines.length || lines.some((line) => line.status !== "active" || !line.allows_fraction && scaledDecimal(line.ordered_quantity, 3) % 1000n !== 0n)) throw new HttpError(409, "sales_products_unavailable");
@@ -1794,7 +1813,8 @@ export async function createAuthApi(pool, options = {}) {
                   COALESCE((SELECT sum(sr.quantity) FROM stockroom.stock_reservations sr WHERE sr.tenant_id=b.tenant_id AND sr.warehouse_id=b.warehouse_id AND sr.product_id=b.product_id AND sr.product_batch_id=b.product_batch_id AND sr.status='active'),0)::text AS reserved_quantity
                 FROM stockroom.stock_balances b JOIN stockroom.product_batches pb ON pb.tenant_id=b.tenant_id AND pb.id=b.product_batch_id
                 WHERE b.tenant_id=$1 AND b.warehouse_id=$2 AND b.product_id=$3 AND pb.status='active' AND (pb.expires_on IS NULL OR pb.expires_on>=current_date)
-                ORDER BY pb.expires_on ASC NULLS LAST,pb.batch_number,pb.id FOR UPDATE OF b,pb`, [tenantId, current.warehouse_id, line.product_id]);
+                  AND ($4::uuid IS NULL OR pb.id=$4)
+                ORDER BY pb.expires_on ASC NULLS LAST,pb.batch_number,pb.id FOR UPDATE OF b,pb`, [tenantId, current.warehouse_id, line.product_id, line.selected_batch_id]);
               buckets = rows;
             } else {
               const { rows } = await client.query(`SELECT b.product_batch_id,b.quantity_on_hand::text,
@@ -2505,6 +2525,7 @@ export async function createAuthApi(pool, options = {}) {
         const { rows } = await client.query(
           `SELECT p.id AS product_id,p.sku,p.name,p.status AS product_status,u.name AS unit,p.track_batches,
                   COALESCE(b.quantity_on_hand,0)::text AS quantity,pb.id AS batch_id,pb.batch_number,pb.status AS batch_status,
+                  COALESCE((SELECT sum(sr.quantity) FROM stockroom.stock_reservations sr WHERE sr.tenant_id=b.tenant_id AND sr.warehouse_id=b.warehouse_id AND sr.product_id=b.product_id AND sr.product_batch_id IS NOT DISTINCT FROM b.product_batch_id AND sr.status='active'),0)::text AS reserved_quantity,
                   pb.manufactured_on::text AS manufactured_on,pb.expires_on::text AS expires_on,pb.mrp::text,
                   ${canReadCosts ? "v.average_unit_cost::text" : "NULL::text"} AS unit_cost
              FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
@@ -2519,7 +2540,7 @@ export async function createAuthApi(pool, options = {}) {
         );
         return { rows: rows.map((row) => ({
           productId: row.product_id, sku: row.sku, name: row.name, unit: row.unit, trackBatches: row.track_batches, productActive: row.product_status === "active",
-          quantity: Number(row.quantity), ...(row.batch_id ? { batchId: row.batch_id, batchNumber: row.batch_number, batchActive: row.batch_status === "active" } : {}),
+          quantity: Number(row.quantity), reservedQuantity: Number(row.reserved_quantity), availableQuantity: Math.max(0, Number(row.quantity) - Number(row.reserved_quantity)), ...(row.batch_id ? { batchId: row.batch_id, batchNumber: row.batch_number, batchActive: row.batch_status === "active" } : {}),
           ...(row.manufactured_on ? { manufacturedAt: row.manufactured_on } : {}), ...(row.expires_on ? { expiresAt: row.expires_on } : {}),
           ...(row.mrp !== null ? { mrp: Number(row.mrp) } : {}),
           ...(canReadCosts && row.unit_cost !== null ? { unitCost: Number(row.unit_cost) } : {}),

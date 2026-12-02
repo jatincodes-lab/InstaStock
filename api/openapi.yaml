@@ -1247,6 +1247,7 @@ components:
         productId: { type: string, format: uuid }
         quantity: { type: string, pattern: '^\d{1,12}(\.\d{1,3})?$' }
         unitPrice: { type: [string, 'null'], pattern: '^\d{1,10}(\.\d{1,4})?$' }
+        batchId: { type: [string, 'null'], format: uuid }
     SalesOrderCreateInput:
       type: object
       additionalProperties: false

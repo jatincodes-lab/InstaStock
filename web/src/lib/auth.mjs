@@ -80,6 +80,7 @@ function isSalesOrder(value) {
   return isSalesSummary(value && { ...value, lineCount: Array.isArray(value.lines) ? value.lines.length : -1 }) &&
     typeof value.canReadPrices === "boolean" && Array.isArray(value.lines) && value.lines.every((line) => line && UUID.test(line.id) && UUID.test(line.productId) &&
       typeof line.sku === "string" && typeof line.name === "string" && typeof line.unit === "string" && typeof line.trackBatches === "boolean" &&
+      (line.batchId === undefined || UUID.test(line.batchId)) && (line.batchNumber === undefined || typeof line.batchNumber === "string") &&
       [line.orderedQuantity, line.dispatchedQuantity, line.remainingQuantity, line.reservedQuantity].every((quantity) => typeof quantity === "string" && /^\d+(?:\.\d+)?$/.test(quantity)) &&
       (line.unitPrice === undefined || typeof line.unitPrice === "string" && /^\d+(?:\.\d+)?$/.test(line.unitPrice)) &&
       (line.discountAmount === undefined || typeof line.discountAmount === "string" && /^\d+(?:\.\d+)?$/.test(line.discountAmount)) &&
@@ -129,6 +130,8 @@ function isOnHandRow(value) {
   return value && UUID.test(value.productId) && typeof value.sku === "string" && typeof value.name === "string" &&
     typeof value.unit === "string" && typeof value.trackBatches === "boolean" && typeof value.productActive === "boolean" && typeof value.quantity === "number" &&
     Number.isFinite(value.quantity) && value.quantity >= 0 && (value.batchId === undefined || UUID.test(value.batchId)) &&
+    (value.reservedQuantity === undefined || typeof value.reservedQuantity === "number" && Number.isFinite(value.reservedQuantity) && value.reservedQuantity >= 0) &&
+    (value.availableQuantity === undefined || typeof value.availableQuantity === "number" && Number.isFinite(value.availableQuantity) && value.availableQuantity >= 0) &&
     (value.batchNumber === undefined || typeof value.batchNumber === "string") && (value.batchActive === undefined || typeof value.batchActive === "boolean") &&
     (value.mrp === undefined || (typeof value.mrp === "number" && Number.isFinite(value.mrp))) &&
     (value.expiresAt === undefined || typeof value.expiresAt === "string") &&
