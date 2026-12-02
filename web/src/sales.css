@@ -180,6 +180,27 @@
 @media(max-width:1050px){.sales-line-fields:not(.has-batch){grid-template-columns:minmax(160px,1.2fr) minmax(90px,.65fr) minmax(105px,.75fr)}}
 @media(max-width:800px){.sales-entry-summary{position:static}.sales-line-actions{grid-column:3;grid-row:1}.sales-line-fields:not(.has-batch){grid-template-columns:minmax(0,1.3fr) minmax(140px,1fr) minmax(100px,.75fr)}.sales-line-fields:not(.has-batch)>.sales-quantity-field{grid-column:2;grid-row:1}.sales-line-fields:not(.has-batch)>.sales-price-field{grid-column:3;grid-row:1}.sales-line-fields.has-batch>.sales-quantity-field{grid-column:2;grid-row:1}.sales-line-fields.has-batch>.sales-price-field{grid-column:3;grid-row:1}.sales-line-fields.has-batch>.sales-batch-choice{grid-column:1/-1;grid-row:2}}
 @media(max-width:560px){.sales-line-actions{gap:4px}.sales-remove-line{width:38px;height:38px}.sales-line-fields:not(.has-batch){grid-template-columns:repeat(2,minmax(0,1fr))}.sales-line-fields.has-batch{grid-template-columns:repeat(2,minmax(0,1fr))}.sales-line-fields>.sales-product-choice{grid-column:1/-1}.sales-line-fields.has-batch>.sales-batch-choice{grid-column:1/-1;grid-row:auto}.sales-line-fields:not(.has-batch)>.sales-quantity-field,.sales-line-fields.has-batch>.sales-quantity-field{grid-column:1;grid-row:auto}.sales-line-fields:not(.has-batch)>.sales-price-field,.sales-line-fields.has-batch>.sales-price-field{grid-column:2;grid-row:auto}}
+
+@media(max-width:560px){
+  .sales-entry-dialog{inset:0;max-width:none;overflow:hidden}
+  .sales-entry-form{display:flex;flex-direction:column;width:100%;height:100%;min-height:0}
+  .sales-entry-titlebar{position:relative;z-index:2;align-items:flex-start;gap:8px;padding-top:max(13px,env(safe-area-inset-top))}
+  .sales-entry-titlebar>div:first-child{min-width:0}
+  .sales-entry-titlebar p:last-child{max-width:calc(100vw - 34px);line-height:1.4}
+  .sales-entry-window-state{flex:none;max-width:112px;text-align:right;overflow-wrap:anywhere}
+  .sales-entry-layout{flex:1;min-height:0;overflow-x:hidden;overscroll-behavior:contain}
+  .sales-entry-main,.sales-entry-summary{width:100%;min-width:0}
+  .sales-entry-fields{grid-template-columns:minmax(0,1fr)}
+  .sales-entry-fields>.sales-customer-field,.sales-entry-fields>.product-field:nth-child(2){grid-column:auto}
+  .sales-order-line{grid-template-columns:23px minmax(0,1fr);align-items:start}
+  .sales-line-fields,.sales-line-actions{grid-column:2;min-width:0}
+  .sales-line-actions{grid-row:2;display:flex;align-items:center;justify-content:space-between;flex-direction:row}
+  .sales-entry-summary{flex:none}
+  .sales-entry-footer{position:relative;z-index:2;flex-wrap:wrap;gap:8px;min-height:0;padding:9px 12px max(9px,env(safe-area-inset-bottom));box-shadow:0 -5px 16px #23331c0b}
+  .sales-entry-footer>span{max-width:none;flex:1;min-width:75px}
+  .sales-entry-footer>div{flex-wrap:wrap;justify-content:flex-end}
+  .sales-entry-footer .button{min-width:0;white-space:nowrap}
+}
 .sales-order-line{grid-template-columns:29px minmax(0,1fr) max-content;align-items:center;min-width:0}
 .sales-line-fields{min-width:0}
 .sales-line-actions{grid-column:3;grid-row:1;display:flex;align-items:center;justify-content:flex-end;gap:7px;min-width:0}

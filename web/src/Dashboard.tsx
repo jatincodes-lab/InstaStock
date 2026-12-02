@@ -32,6 +32,14 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
   const [navOpen, setNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [inventoryOpen, setInventoryOpen] = useState(true);
+  useEffect(() => {
+    if (!navOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setNavOpen(false); };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("keydown", closeOnEscape); };
+  }, [navOpen]);
   const [products, setProducts] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
   const [productsLoadError, setProductsLoadError] = useState("");
@@ -344,8 +352,9 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
   return <main className="dashboard-frame">
     <a className="dash-skip" href="#dashboard-content">Skip to content</a>
     <div className={`dashboard-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
+      {navOpen && <button className="dash-mobile-backdrop" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
       <aside className={`dash-sidebar ${navOpen ? "is-open" : ""}`} id="workspace-navigation">
-        <div className="dash-sidebar-head"><div className="dash-brand"><span className="dash-mark"><Package size={19} /></span><span className="dash-brand-name">stockroom<span className="dash-brand-dot">.</span></span></div><button className="dash-sidebar-toggle" type="button" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-controls="workspace-navigation" aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed(!sidebarCollapsed)}>{sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}</button></div>
+        <div className="dash-sidebar-head"><div className="dash-brand"><span className="dash-mark"><Package size={19} /></span><span className="dash-brand-name">stockroom<span className="dash-brand-dot">.</span></span></div><button className="dash-sidebar-toggle" type="button" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-controls="workspace-navigation" aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed(!sidebarCollapsed)}>{sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}</button><button className="dash-mobile-drawer-close" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)}><X size={19} /></button></div>
         <p className="nav-caption">WORKSPACE</p>
         <nav aria-label="Main navigation">{navigation.slice(0, 1).map(({ name, icon: Icon }) => <button key={name} title={sidebarCollapsed ? name : undefined} aria-label={sidebarCollapsed ? name : undefined} type="button" onClick={() => navigate(name)} aria-current={page === name ? "page" : undefined}><Icon size={18} strokeWidth={1.7} /><span>{name}</span>{page === name && <span className="nav-active-dot" />}</button>)}
           <div className="inventory-nav-group"><button className={`inventory-trigger ${["Products", "Categories", "Opening stock", "Stock on hand", "Transfers"].includes(page) ? "is-active" : ""}`} type="button" title={sidebarCollapsed ? "Inventory" : undefined} aria-label={sidebarCollapsed ? "Inventory" : undefined} aria-expanded={inventoryOpen} aria-controls="inventory-submenu" onClick={() => { if (sidebarCollapsed) { setSidebarCollapsed(false); setInventoryOpen(true); } else setInventoryOpen((open) => !open); }}><Package size={18} strokeWidth={1.7} /><span>Inventory</span>{["Products", "Categories", "Opening stock", "Stock on hand", "Transfers"].includes(page) && <span className="nav-active-dot" />}<ChevronDown className={`inventory-chevron ${inventoryOpen ? "is-open" : ""}`} size={14} /></button>{inventoryOpen && <div className="inventory-submenu" id="inventory-submenu"><button type="button" onClick={() => navigate("Products")} aria-current={page === "Products" ? "page" : undefined}>Products{page === "Products" && <span className="nav-active-dot" />}</button><button type="button" onClick={() => navigate("Categories")} aria-current={page === "Categories" ? "page" : undefined}>Categories{page === "Categories" && <span className="nav-active-dot" />}</button><button type="button" onClick={() => navigate("Opening stock")} aria-current={page === "Opening stock" ? "page" : undefined}>Fill opening stock{page === "Opening stock" && <span className="nav-active-dot" />}</button><button type="button" onClick={() => navigate("Stock on hand")} aria-current={page === "Stock on hand" ? "page" : undefined}>Stock on hand{page === "Stock on hand" && <span className="nav-active-dot" />}</button><button type="button" onClick={() => navigate("Transfers")} aria-current={page === "Transfers" ? "page" : undefined}>Transfers{page === "Transfers" && <span className="nav-active-dot" />}</button></div>}</div>
