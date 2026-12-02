@@ -142,16 +142,19 @@
 .sales-entry-section-heading p,.sales-product-unit,.sales-stock-availability>span,.sales-stock-message,.sales-summary-note,.sales-summary-footnote,.sales-entry-footer>span{color:#5f6f60;font-size:12px}
 .sales-line-fields .sales-product-unit,.sales-list-price-hint{font-size:12px;color:#5e6d5d}
 .sales-stock-availability>strong{font-size:12px;color:#3e5d3c}
-.sales-line-stock-context{grid-column:1/-1;margin:0;color:#52634f;font-size:12px;line-height:1.45}
 .sales-line-fields>.sales-product-choice{grid-column:1}
-.sales-line-fields>.sales-batch-choice,.sales-line-fields>.sales-stock-availability{grid-column:2}
-.sales-line-fields>.sales-quantity-field{grid-column:3}
-.sales-line-fields>.sales-price-field{grid-column:4}
-.sales-line-fields>.sales-line-stock-context{grid-column:1/-1;grid-row:2}
-.sales-line-stock-context.is-warning,.sales-field-error{color:#a34432}
+.sales-line-fields.has-batch>.sales-batch-choice{grid-column:2}
+.sales-line-fields>.sales-quantity-field{grid-column:2}
+.sales-line-fields>.sales-price-field{grid-column:3}
+.sales-line-fields.has-batch>.sales-quantity-field{grid-column:3}
+.sales-line-fields.has-batch>.sales-price-field{grid-column:4}
+.sales-line-fields:not(.has-batch){grid-template-columns:minmax(190px,1.35fr) minmax(100px,.65fr) minmax(116px,.75fr)}
+.sales-field-error{color:#a34432}
 .sales-list-price-hint{display:block;margin-top:1px}
 .sales-line-actions{grid-column:3;grid-row:1;display:grid;justify-items:center;align-content:start;gap:8px;min-width:38px}
 .sales-line-total{color:#344d34;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sales-quantity-stock{display:block;min-height:16px;margin-top:1px;color:#49684a;font-size:11px;line-height:1.4}
+.sales-quantity-stock.is-warning{color:#a34432}
 .sales-remove-line{width:36px;height:36px;color:#647263}
 .sales-field-error{font-size:11px;line-height:1.4}
 .sales-undo-toast{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 12px;border:1px solid #d9e5d4;border-radius:8px;background:#f4f8f1;color:#435641;font-size:12px}
@@ -165,5 +168,6 @@
 .sales-summary-customer>small{font-size:10px}
 .sales-summary-customer>span,.sales-summary-lines>span,.sales-summary-lines>span strong,.sales-summary-note,.sales-summary-footnote{font-size:11px}
 .sales-field-error{font-size:12px}
-@media(max-width:800px){.sales-entry-summary{position:static}.sales-line-actions{grid-column:3;grid-row:1}.sales-line-fields>.sales-quantity-field{grid-column:2;grid-row:1}.sales-line-fields>.sales-price-field{grid-column:3;grid-row:1}.sales-line-fields>.sales-batch-choice,.sales-line-fields>.sales-stock-availability{grid-column:1/-1;grid-row:2}.sales-line-fields>.sales-line-stock-context{grid-row:3}}
-@media(max-width:560px){.sales-line-actions{gap:4px}.sales-remove-line{width:38px;height:38px}.sales-line-fields>.sales-product-choice,.sales-line-fields>.sales-batch-choice,.sales-line-fields>.sales-stock-availability,.sales-line-fields>.sales-line-stock-context{grid-column:1/-1;grid-row:auto}.sales-line-fields>.sales-quantity-field,.sales-line-fields>.sales-price-field{grid-column:auto;grid-row:auto}.sales-line-stock-context{font-size:12px}}
+@media(max-width:1050px){.sales-line-fields:not(.has-batch){grid-template-columns:minmax(160px,1.2fr) minmax(90px,.65fr) minmax(105px,.75fr)}}
+@media(max-width:800px){.sales-entry-summary{position:static}.sales-line-actions{grid-column:3;grid-row:1}.sales-line-fields:not(.has-batch){grid-template-columns:minmax(0,1.3fr) minmax(140px,1fr) minmax(100px,.75fr)}.sales-line-fields:not(.has-batch)>.sales-quantity-field{grid-column:2;grid-row:1}.sales-line-fields:not(.has-batch)>.sales-price-field{grid-column:3;grid-row:1}.sales-line-fields.has-batch>.sales-quantity-field{grid-column:2;grid-row:1}.sales-line-fields.has-batch>.sales-price-field{grid-column:3;grid-row:1}.sales-line-fields.has-batch>.sales-batch-choice{grid-column:1/-1;grid-row:2}}
+@media(max-width:560px){.sales-line-actions{gap:4px}.sales-remove-line{width:38px;height:38px}.sales-line-fields:not(.has-batch){grid-template-columns:repeat(2,minmax(0,1fr))}.sales-line-fields.has-batch{grid-template-columns:repeat(2,minmax(0,1fr))}.sales-line-fields>.sales-product-choice{grid-column:1/-1}.sales-line-fields.has-batch>.sales-batch-choice{grid-column:1/-1;grid-row:auto}.sales-line-fields:not(.has-batch)>.sales-quantity-field,.sales-line-fields.has-batch>.sales-quantity-field{grid-column:1;grid-row:auto}.sales-line-fields:not(.has-batch)>.sales-price-field,.sales-line-fields.has-batch>.sales-price-field{grid-column:2;grid-row:auto}}
