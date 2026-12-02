@@ -283,8 +283,8 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
     setProductsReload((version) => version + 1); setStockReload((version) => version + 1);
   }
   async function saveSalesOrder(input: SalesOrderInput, orderId?: string) {
-    if (orderId) await auth.updateSalesOrder(workspace.tenantId, orderId, input);
-    else if (input.idempotencyKey) await auth.createSalesOrder(workspace.tenantId, input as SalesOrderInput & { idempotencyKey: string });
+    if (orderId) return auth.updateSalesOrder(workspace.tenantId, orderId, input);
+    else if (input.idempotencyKey) return auth.createSalesOrder(workspace.tenantId, input as SalesOrderInput & { idempotencyKey: string });
     else throw new Error("Sales request key is missing.");
   }
   const loadSalesStock = useCallback((warehouseId: string) => auth.stockOnHand(workspace.tenantId, warehouseId), [workspace.tenantId]);
