@@ -291,3 +291,8 @@
   .sales-remove-line{position:static;width:36px;height:36px;margin:0;border:1px solid #e4e9e2;border-radius:8px;background:#fff;color:#71806f}
   .sales-remove-line:hover:not(:disabled){border-color:#f0d9d4;background:#fff5f3;color:#a64235}
 }
+@media(max-width:560px){
+  .sales-entry-footer>div{grid-template-columns:repeat(2,minmax(0,1fr));align-items:center}
+  .sales-entry-footer .sales-mobile-cancel{display:inline-flex!important}
+  .sales-entry-footer .button-primary{grid-column:1/-1}
+}
