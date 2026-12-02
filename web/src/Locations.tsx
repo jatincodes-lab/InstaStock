@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Building2, MapPin, Plus, Warehouse as WarehouseIcon } from "lucide-react";
 import { Button } from "./components/ui/button";
+import { useConfirmDialog } from "./components/ConfirmDialog";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import type { BranchLocation, WarehouseLocation } from "./Workspace";
@@ -24,6 +25,7 @@ function locationError(error: unknown) {
 }
 
 export default function Locations({ branches, products, currentWarehouseId, onAddBranch, onAddWarehouse, onSetBranchActive, onSetWarehouseActive, onSelectLocation, onBack }: { branches: BranchLocation[]; products: Product[]; currentWarehouseId: string; onAddBranch: (input: LocationInput) => Promise<void>; onAddWarehouse: (branchId: string, input: LocationInput) => Promise<void>; onSetBranchActive: (branchId: string, active: boolean) => Promise<void>; onSetWarehouseActive: (branchId: string, warehouseId: string, active: boolean) => Promise<void>; onSelectLocation: (branchId: string, warehouseId: string) => void; onBack: () => void }) {
+  const { confirm } = useConfirmDialog();
   const [branchDialogOpen, setBranchDialogOpen] = useState(false);
   const [warehouseBranchId, setWarehouseBranchId] = useState<string | null>(null);
   const [branchName, setBranchName] = useState("");
@@ -87,7 +89,7 @@ export default function Locations({ branches, products, currentWarehouseId, onAd
 
   async function archiveWarehouse(branchId: string, warehouse: WarehouseLocation) {
     if (saving) return;
-    if (!window.confirm(`Archive ${warehouse.name}? It will no longer appear as a stock location.`)) return;
+    if (!await confirm({ title: `Archive ${warehouse.name}?`, message: "It will no longer appear as a stock location.", confirmLabel: "Archive warehouse", danger: true })) return;
     setSaving(true); setPageError("");
     try { await onSetWarehouseActive(branchId, warehouse.id, false); }
     catch (saveError) { setPageError(locationError(saveError)); }
@@ -96,7 +98,7 @@ export default function Locations({ branches, products, currentWarehouseId, onAd
 
   async function archiveBranch(branch: BranchLocation) {
     if (saving) return;
-    if (!window.confirm(`Archive ${branch.name}? Its historical records will remain available.`)) return;
+    if (!await confirm({ title: `Archive ${branch.name}?`, message: "Its historical records will remain available.", confirmLabel: "Archive branch", danger: true })) return;
     setSaving(true); setPageError("");
     try { await onSetBranchActive(branch.id, false); }
     catch (saveError) { setPageError(locationError(saveError)); }

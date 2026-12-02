@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, CircleAlert, Home, KeyRound, LogOut, Package, Sh
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
+import { ConfirmDialogProvider } from "./components/ConfirmDialog";
 import { AuthError, createAuthClient, type Session } from "./lib/auth.mjs";
 import Dashboard from "./Dashboard";
 import type { Workspace } from "./Workspace";
@@ -317,7 +318,7 @@ export default function App() {
   if (checkingSession) return <SessionCheckingScreen step={checkingStep} />;
   if (screen === "notfound") return <RecoveryScreen kind="notfound" onHome={returnHome} />;
   if (screen === "restricted") return <RecoveryScreen kind="restricted" onHome={returnHome} />;
-  if (workspace && session) return <Dashboard workspace={workspace} onSignOut={signOut} />;
+  if (workspace && session) return <ConfirmDialogProvider><Dashboard workspace={workspace} onSignOut={signOut} /></ConfirmDialogProvider>;
 
   return <main className="page-frame">
     <section className="app-shell" aria-label="Stockroom account">

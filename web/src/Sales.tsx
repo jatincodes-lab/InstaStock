@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Eye, FileText, LoaderCircle, MapPin, Package, Pencil, Phone, Plus, Printer, Receipt, Search, Trash2, Truck, Undo2, UserRound, Warehouse, X } from "lucide-react";
 import { Button } from "./components/ui/button";
+import { useConfirmDialog } from "./components/ConfirmDialog";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import type { Contact, ContactFilters } from "./Contacts";
@@ -129,6 +130,7 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
   onSetStatus: (orderId: string, status: "confirmed" | "cancelled" | "closed") => Promise<SalesOrder>;
   onDispatch: (orderId: string, input: SalesDispatchInput) => Promise<void>;
 }) {
+  const { confirm, prompt } = useConfirmDialog();
   const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "dispatch" | "invoice-prices" | "invoice" | null>(null);
   const [editingId, setEditingId] = useState<string>(); const [selectedId, setSelectedId] = useState<string>(); const [selectedOrder, setSelectedOrder] = useState<SalesOrder>();
   const [detailLoading, setDetailLoading] = useState(false); const [customerSearch, setCustomerSearch] = useState(""); const [customers, setCustomers] = useState<Contact[]>([]); const [customerError, setCustomerError] = useState("");
@@ -194,9 +196,9 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
     initialOrderRef.current = JSON.stringify({ ...input, customerSearch: order.customer.name });
     setOrderInput(input); setRemovedLine(null); setDialogMode("edit");
   }
-  function closeEditor() {
+  async function closeEditor() {
     if (busy) return;
-    if (JSON.stringify({ ...orderInput, customerSearch }) !== initialOrderRef.current && !window.confirm("Discard the unsaved sales order changes?")) return;
+    if (JSON.stringify({ ...orderInput, customerSearch }) !== initialOrderRef.current && !await confirm({ title: "Discard this sales order?", message: "Your unsaved changes will be lost.", confirmLabel: "Discard changes", danger: true })) return;
     setDialogMode(null);
   }
   function chooseCustomer(customer: Contact) {
@@ -293,8 +295,8 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
   }
   async function reversePayment(payment: InvoicePayment) {
     if (!selectedInvoice || busy || payment.status !== "posted") return;
-    const reason = window.prompt("Why is this payment being reversed?");
-    if (!reason?.trim()) return;
+    const reason = await prompt({ title: "Reverse this payment?", message: "The reversal will be recorded in the invoice payment history.", inputLabel: "Reason", placeholder: "Enter the reason for reversal", confirmLabel: "Reverse payment", danger: true });
+    if (!reason) return;
     setBusy(true); setFormError("");
     try { setSelectedInvoice(await onReversePayment(selectedInvoice.id, payment.id, reason.trim())); }
     catch (error) { setFormError(invoiceErrorMessage(error)); }
@@ -365,7 +367,7 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
       <div className="sales-pagination"><span>{start}–{end} of {total}</span><Button variant="ghost" disabled={filters.offset === 0} onClick={() => onFilter({ ...filters, offset: Math.max(0, filters.offset - filters.limit) })}><ChevronLeft size={14} />Previous</Button><Button variant="ghost" disabled={filters.offset + filters.limit >= total} onClick={() => onFilter({ ...filters, offset: filters.offset + filters.limit })}>Next<ChevronRight size={14} /></Button></div>
     </>}
 
-    <dialog ref={dialogRef} className={`product-dialog sales-dialog${dialogMode === "edit" ? " sales-entry-dialog" : ""}`} aria-labelledby="sales-dialog-title" onCancel={(event) => { event.preventDefault(); if (dialogMode === "edit") closeEditor(); else setDialogMode(null); }} onClose={() => setDialogMode(null)}>
+    <dialog ref={dialogRef} className={`product-dialog sales-dialog${dialogMode === "edit" ? " sales-entry-dialog" : ""}`} aria-labelledby="sales-dialog-title" onCancel={(event) => { event.preventDefault(); if (dialogMode === "edit") void closeEditor(); else setDialogMode(null); }} onClose={() => setDialogMode(null)}>
       {dialogMode === "edit" && <form className="product-dialog-form sales-entry-form" onSubmit={saveOrder}>
         <header className="product-dialog-header sales-entry-titlebar"><div><h2 id="sales-dialog-title" tabIndex={-1} data-dialog-initial-focus>{editingId ? "Edit draft order" : "New sales order"}</h2><p>Choose a customer and items. Stock is checked when you confirm.</p></div><div className="sales-entry-window-state"><span>{editingId && JSON.stringify({ ...orderInput, customerSearch }) === initialOrderRef.current ? "Saved draft" : "Unsaved changes"}</span><small>{orderInput.orderedOn}</small></div></header>
         <div className="sales-entry-layout">
@@ -428,7 +430,7 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
             <div className="sales-summary-footnote"><Check size={14} /><span>Stock is checked again when the order is confirmed. This draft does not reserve stock.</span></div>
           </aside>
         </div>
-        <footer className="product-dialog-actions sales-entry-footer"><span><FileText size={15} />{editingId && JSON.stringify({ ...orderInput, customerSearch }) === initialOrderRef.current ? "Saved draft" : "Changes not saved yet"}</span><div><Button type="button" variant="ghost" disabled={busy} onClick={closeEditor}>Cancel</Button><Button type="submit" name="sales-action" value="draft" variant="ghost" disabled={busy}>{busy ? "Saving…" : "Save draft"}</Button>{canConfirm && <Button type="submit" name="sales-action" value="confirm" disabled={busy}>{busy ? <><LoaderCircle size={15} />Saving…</> : <><Check size={15} />Save &amp; confirm</>}</Button>}</div></footer>
+        <footer className="product-dialog-actions sales-entry-footer"><span><FileText size={15} />{editingId && JSON.stringify({ ...orderInput, customerSearch }) === initialOrderRef.current ? "Saved draft" : "Changes not saved yet"}</span><div><Button type="button" variant="ghost" disabled={busy} onClick={() => void closeEditor()}>Cancel</Button><Button type="submit" name="sales-action" value="draft" variant="ghost" disabled={busy}>{busy ? "Saving…" : "Save draft"}</Button>{canConfirm && <Button type="submit" name="sales-action" value="confirm" disabled={busy}>{busy ? <><LoaderCircle size={15} />Saving…</> : <><Check size={15} />Save &amp; confirm</>}</Button>}</div></footer>
       </form>}
 
       {dialogMode === "detail" && <div className="product-dialog-form"><header className="product-dialog-header"><div><p className="dash-eyebrow">SALES ORDER</p><h2 id="sales-dialog-title">{selectedOrder?.orderNumber || "Sales order"}</h2>{selectedOrder && <p>{selectedOrder.customer.name} · {selectedOrder.warehouse.name}</p>}</div></header>

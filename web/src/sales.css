@@ -171,3 +171,18 @@
 @media(max-width:1050px){.sales-line-fields:not(.has-batch){grid-template-columns:minmax(160px,1.2fr) minmax(90px,.65fr) minmax(105px,.75fr)}}
 @media(max-width:800px){.sales-entry-summary{position:static}.sales-line-actions{grid-column:3;grid-row:1}.sales-line-fields:not(.has-batch){grid-template-columns:minmax(0,1.3fr) minmax(140px,1fr) minmax(100px,.75fr)}.sales-line-fields:not(.has-batch)>.sales-quantity-field{grid-column:2;grid-row:1}.sales-line-fields:not(.has-batch)>.sales-price-field{grid-column:3;grid-row:1}.sales-line-fields.has-batch>.sales-quantity-field{grid-column:2;grid-row:1}.sales-line-fields.has-batch>.sales-price-field{grid-column:3;grid-row:1}.sales-line-fields.has-batch>.sales-batch-choice{grid-column:1/-1;grid-row:2}}
 @media(max-width:560px){.sales-line-actions{gap:4px}.sales-remove-line{width:38px;height:38px}.sales-line-fields:not(.has-batch){grid-template-columns:repeat(2,minmax(0,1fr))}.sales-line-fields.has-batch{grid-template-columns:repeat(2,minmax(0,1fr))}.sales-line-fields>.sales-product-choice{grid-column:1/-1}.sales-line-fields.has-batch>.sales-batch-choice{grid-column:1/-1;grid-row:auto}.sales-line-fields:not(.has-batch)>.sales-quantity-field,.sales-line-fields.has-batch>.sales-quantity-field{grid-column:1;grid-row:auto}.sales-line-fields:not(.has-batch)>.sales-price-field,.sales-line-fields.has-batch>.sales-price-field{grid-column:2;grid-row:auto}}
+.sales-order-line{grid-template-columns:29px minmax(0,1fr) max-content;align-items:center;min-width:0}
+.sales-line-fields{min-width:0}
+.sales-line-actions{grid-column:3;grid-row:1;display:flex;align-items:center;justify-content:flex-end;gap:7px;min-width:0}
+.sales-line-total{flex:none}
+.sales-remove-line{flex:none;width:34px;height:34px;margin:0}
+.app-prompt-dialog{width:min(480px,calc(100vw - 32px));max-height:calc(100dvh - 32px)}
+.app-prompt-dialog .product-dialog-form{max-height:calc(100dvh - 32px)}
+.app-prompt-message{margin:0;color:#526153;font-size:13px;line-height:1.6}
+.app-prompt-dialog .button-primary{background:#55784d;color:#fff}
+.app-prompt-dialog .button-primary:hover:not(:disabled){background:#43663f}
+.app-prompt-danger{background:#a4473b!important;color:#fff!important}
+.app-prompt-danger:hover:not(:disabled){background:#8d362d!important}
+.app-prompt-dialog :focus-visible{outline:2px solid #648a53;outline-offset:2px}
+@media(max-width:800px){.sales-order-line{grid-template-columns:25px minmax(0,1fr) max-content}.sales-line-actions{grid-column:3;grid-row:1;flex-direction:column}}
+@media(max-width:560px){.sales-order-line{grid-template-columns:23px minmax(0,1fr)}.sales-line-fields{grid-column:2;grid-row:1}.sales-line-actions{grid-column:2;grid-row:2;flex-direction:row}}

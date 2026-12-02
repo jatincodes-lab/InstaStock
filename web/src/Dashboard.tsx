@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3, Building2, Check, ChevronDown, CircleHelp, LayoutDashboard, Menu, Package, PanelLeftClose, PanelLeftOpen, Settings, ShoppingBag, ShoppingCart, Users, Warehouse, X } from "lucide-react";
 import { Button } from "./components/ui/button";
+import { useConfirmDialog } from "./components/ConfirmDialog";
 import ProductCatalog, { type Product } from "./ProductCatalog";
 import OpeningStock, { type OpeningStockRequest, type OpeningStockSnapshot } from "./OpeningStock";
 import StockOnHand, { type StockAdjustmentRequest, type StockMovementPage, type StockOnHandSnapshot } from "./StockOnHand";
@@ -23,6 +24,7 @@ const navigation = [
 const auth = createAuthClient();
 
 export default function Dashboard({ workspace, onSignOut }: { workspace: Workspace; onSignOut: () => void }) {
+  const { confirm } = useConfirmDialog();
   const [page, setPage] = useState("Overview");
   const [navOpen, setNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -175,14 +177,14 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
   const recordSalesInvoicePayment = useCallback((invoiceId: string, input: { idempotencyKey: string; amount: string; method: string; paidOn: string; reference?: string }) => auth.recordInvoicePayment(workspace.tenantId, invoiceId, input), [workspace.tenantId]);
   const reverseSalesInvoicePayment = useCallback((invoiceId: string, paymentId: string, reason: string) => auth.reverseInvoicePayment(workspace.tenantId, invoiceId, paymentId, reason), [workspace.tenantId]);
   const searchSalesCustomers = useCallback(async (filters: Partial<ContactFilters>) => (await auth.contacts(workspace.tenantId, filters)).contacts, [workspace.tenantId]);
-  function navigate(next: string) {
-    if (page === "Opening stock" && next !== page && openingStockDirty && !window.confirm("Leave opening stock? Unsaved changes will be lost.")) return;
+  async function navigate(next: string) {
+    if (page === "Opening stock" && next !== page && openingStockDirty && !await confirm({ title: "Leave opening stock?", message: "Your unsaved opening stock changes will be lost.", confirmLabel: "Leave page", danger: true })) return;
     if (next !== page) setOpeningStockDirty(false);
     setPage(next); setNavOpen(false); if (next === "Products" || next === "Opening stock" || next === "Stock on hand") setInventoryOpen(true);
   }
-  function selectLocation(branchId: string, warehouseId: string) {
+  async function selectLocation(branchId: string, warehouseId: string) {
     if (warehouseId === currentWarehouse.id) return;
-    if (page === "Opening stock" && openingStockDirty && !window.confirm("Switch warehouse? Unsaved opening stock changes will be lost.")) return;
+    if (page === "Opening stock" && openingStockDirty && !await confirm({ title: "Switch warehouse?", message: "Your unsaved opening stock changes will be lost.", confirmLabel: "Switch warehouse", danger: true })) return;
     setOpeningStockDirty(false);
     setActiveBranchId(branchId); setActiveWarehouseId(warehouseId);
   }

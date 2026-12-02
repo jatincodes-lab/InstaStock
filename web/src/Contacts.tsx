@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Building2, ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Search, UserRound, Users } from "lucide-react";
 import { Button } from "./components/ui/button";
+import { useConfirmDialog } from "./components/ConfirmDialog";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import { AuthError } from "./lib/auth.mjs";
@@ -32,6 +33,7 @@ export default function Contacts({ contacts, total, filters, loading, loadError,
   onSave: (input: ContactInput, contactId?: string) => Promise<void>;
   onSetActive: (contactId: string, active: boolean) => Promise<void>;
 }) {
+  const { confirm } = useConfirmDialog();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Contact | null>(null);
   const [form, setForm] = useState<ContactInput>(emptyInput);
@@ -83,7 +85,7 @@ export default function Contacts({ contacts, total, filters, loading, loadError,
   async function changeStatus(contact: Contact) {
     if (saving) return;
     const active = !contact.active;
-    if (!active && !window.confirm(`Archive ${contact.name}? Existing purchase and sales records will keep this contact.`)) return;
+    if (!active && !await confirm({ title: `Archive ${contact.name}?`, message: "Existing purchase and sales records will keep this contact.", confirmLabel: "Archive contact", danger: true })) return;
     setSaving(true); setPageError("");
     try { await onSetActive(contact.id, active); }
     catch (error) { setPageError(errorMessage(error)); }

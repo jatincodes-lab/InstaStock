@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Eye, Package, Pencil, Plus, Truck } from "lucide-react";
 import { Button } from "./components/ui/button";
+import { useConfirmDialog } from "./components/ConfirmDialog";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import type { Contact, ContactFilters } from "./Contacts";
@@ -44,6 +45,7 @@ export default function Purchases({ orders, total, filters, loading, loadError, 
   onSetStatus: (orderId: string, status: "confirmed" | "cancelled" | "closed") => Promise<PurchaseOrder>;
   onReceive: (orderId: string, input: PurchaseReceiptInput) => Promise<void>;
 }) {
+  const { confirm } = useConfirmDialog();
   const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "receive" | null>(null);
   const [editingId, setEditingId] = useState<string>();
   const [selectedId, setSelectedId] = useState<string>();
@@ -145,8 +147,11 @@ export default function Purchases({ orders, total, filters, loading, loadError, 
   }
   async function runStatus(status: "confirmed" | "cancelled" | "closed") {
     if (!selectedOrder || busy) return;
-    const confirmText = status === "cancelled" ? `Cancel ${selectedOrder.orderNumber}? Any quantities already received will remain in stock.` : status === "closed" ? `Close ${selectedOrder.orderNumber}? The remaining undelivered quantity will be cancelled.` : "Confirm this purchase order?";
-    if (status !== "confirmed" && !window.confirm(confirmText)) return;
+    if (status !== "confirmed") {
+      const cancelled = status === "cancelled";
+      const confirmed = await confirm({ title: `${cancelled ? "Cancel" : "Close"} ${selectedOrder.orderNumber}?`, message: cancelled ? "Any quantities already received will remain in stock." : "The remaining undelivered quantity will be cancelled.", confirmLabel: cancelled ? "Cancel order" : "Close order", danger: true });
+      if (!confirmed) return;
+    }
     setBusy(true); setFormError("");
     try { const updated = await onSetStatus(selectedOrder.id, status); setSelectedOrder(updated); onReload(); }
     catch (error) { setFormError(errorMessage(error)); }
