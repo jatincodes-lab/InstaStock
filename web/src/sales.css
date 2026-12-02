@@ -47,6 +47,12 @@
   .sales-dialog[open] .invoice-lines th,.sales-dialog[open] .invoice-lines td{padding:7pt 5pt!important;font-size:8pt!important}
   .sales-dialog[open] .invoice-lines td strong{font-size:8.5pt!important}
   .sales-dialog[open] .invoice-lines td small{font-size:7pt!important}
+  .sales-dialog[open] .invoice-monogram{background:#36533b!important}
+  .sales-dialog[open] .invoice-blue-rule{background:#648a53!important}
+  .sales-dialog[open] .invoice-lines th{background:#edf2e9!important;color:#36533b!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .sales-dialog[open] .invoice-totals .invoice-grand-total{border-color:#648a53!important}
+  .sales-dialog[open] .invoice-totals .invoice-grand-total strong{color:#36533b!important}
+  .sales-dialog[open] .invoice-paper-footer{border-color:#dce5d8!important;color:#687668!important}
   .sales-dialog[open] .product-dialog-header,.sales-dialog[open] .product-dialog-actions,.sales-dialog[open] .invoice-payment-form,.sales-dialog[open] .invoice-payment-history,.sales-dialog[open] .product-error{display:none!important}
   .sales-dialog::backdrop{background:#fff!important}
 }
