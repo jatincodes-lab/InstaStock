@@ -66,3 +66,8 @@ table{font-family:'Inter Variable',Inter,Arial,sans-serif;font-size:13px;font-va
   .sidebar-bottom{padding-top:24px}
 }
 @media(prefers-reduced-motion:reduce){.dash-sidebar{transition:none}}
+@media(max-width:850px){
+  .dashboard-shell .dash-sidebar{position:fixed!important;inset:0 auto 0 0!important;z-index:42!important;width:min(300px,calc(100vw - 52px))!important;height:100dvh!important;max-height:100dvh!important;display:flex!important;flex-direction:column!important;transform:translate3d(-105%,0,0)!important;visibility:hidden!important;transition:transform .22s ease,visibility .22s ease!important}
+  .dashboard-shell .dash-sidebar.is-open{transform:translate3d(0,0,0)!important;visibility:visible!important}
+  .dashboard-shell .dash-mobile-backdrop{position:fixed!important;inset:0!important;z-index:41!important;display:block!important}
+}
