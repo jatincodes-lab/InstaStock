@@ -1,19 +1,20 @@
-import { useState } from "react";
-import { Building2, FileText, MapPin, Percent, ShieldCheck, ArrowRight } from "lucide-react";
-import { Button } from "./components/ui/button";
+import { useState, type ComponentProps } from "react";
+import { FileText, Percent, MapPin, ShieldCheck } from "lucide-react";
 import AccountSecuritySettings from "./AccountSecuritySettings";
 import InvoiceSettings from "./InvoiceSettings";
+import Locations from "./Locations";
 import SalesDiscountSettings from "./SalesDiscountSettings";
 import "./settings-page.css";
 
+type LocationsProps = Omit<ComponentProps<typeof Locations>, "onBack" | "showBackButton">;
 type SettingsPageProps = {
   tenantId: string;
   businessName: string;
   permissions: string[] | null;
-  onOpenLocations: () => void;
+  locationProps: LocationsProps;
 };
 
-export default function SettingsPage({ tenantId, businessName, permissions, onOpenLocations }: SettingsPageProps) {
+export default function SettingsPage({ tenantId, businessName, permissions, locationProps }: SettingsPageProps) {
   const canReadLocations = permissions?.includes("locations.read") ?? false;
   const canManageSettings = permissions?.includes("settings.manage") ?? false;
   const sections = [
@@ -34,7 +35,7 @@ export default function SettingsPage({ tenantId, businessName, permissions, onOp
       <div className="settings-content">
         {canManageSettings && permissions?.includes("invoices.read") && <section className="settings-section" aria-label="Invoice details" hidden={currentSection !== "invoice-settings"}><InvoiceSettings tenantId={tenantId} businessName={businessName} /></section>}
         {canManageSettings && permissions?.includes("sales.read") && <section className="settings-section" aria-label="Sales defaults" hidden={currentSection !== "sales-settings"}><SalesDiscountSettings tenantId={tenantId} /></section>}
-        {canReadLocations && <section className="settings-section" aria-label="Locations" hidden={currentSection !== "location-settings"}><article className="dash-card location-settings-card"><div><span className="location-icon"><Building2 size={18} /></span><div><h2>Branches and warehouses</h2><p>Add branches and the warehouses where you keep stock.</p></div></div><Button onClick={onOpenLocations}>{permissions?.includes("locations.manage") ? "Manage locations" : "View locations"}<ArrowRight size={15} /></Button></article></section>}
+        {canReadLocations && <section className="settings-section settings-locations" aria-label="Locations" hidden={currentSection !== "location-settings"}><Locations {...locationProps} showBackButton={false} /></section>}
         <section className="settings-section" aria-label="Account security" hidden={currentSection !== "security-settings"}><AccountSecuritySettings /></section>
       </div>
     </div>

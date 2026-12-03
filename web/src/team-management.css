@@ -37,6 +37,7 @@
 .team-row-actions{display:flex;justify-content:flex-end;gap:3px}
 .team-row-actions .button{display:grid;width:32px;height:32px;place-items:center;padding:0;border:1px solid #e2e8e1;border-radius:7px;background:#fff;color:#536b55}
 .team-row-actions .button svg{display:block;width:17px;height:17px;flex:none;stroke-width:2.2}
+.team-row-actions .team-edit-button.is-open{background:#f3f5f2;color:#68746b}
 .team-row-actions .team-remove-button{border-color:#f0dada;color:#bf3f43}.team-row-actions .team-remove-button:hover{background:#fff0f0;color:#aa2929}
 .team-table-row.is-suspended,.team-table-row.is-removed{opacity:.62}
 .team-table-caption{margin:0;color:#839084;font-size:9px}
