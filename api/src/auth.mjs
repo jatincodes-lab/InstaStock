@@ -4152,6 +4152,36 @@ export async function createAuthApi(pool, options = {}) {
       return true;
     }
 
+    if (method === "DELETE" && memberAction) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      if (!await rateLimit(req, keyedHash(config.rateSecret, `team-remove:${session.user_id}`), 10, 60 * 60)) throw new HttpError(429, "rate_limited");
+      const [, tenantId, membershipId] = memberAction.map((value) => value.toLowerCase());
+      await transaction(async (client) => {
+        await lockLocationTenant(client, tenantId);
+        const actor = await getUserPermissions(client, session, tenantId);
+        if (!['tenant_owner', 'administrator'].includes(actor.role)) throw new HttpError(403, "forbidden");
+        const { rows: [member] } = await client.query(
+          `SELECT m.id,m.user_id,m.status,r.key AS role
+             FROM stockroom.memberships m JOIN stockroom.roles r ON r.id=m.role_id
+            WHERE m.tenant_id=$1 AND m.id=$2 FOR UPDATE OF m`, [tenantId, membershipId]
+        );
+        if (!member) throw new HttpError(404, "not_found");
+        if (member.user_id === session.user_id || !TEAM_ASSIGNABLE_ROLES.has(member.role)) throw new HttpError(409, "protected_member");
+        if (member.status === "removed") return;
+        await client.query("UPDATE stockroom.memberships SET status='removed',updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, membershipId]);
+        await auditLocation(client, req, tenantId, session.user_id, "team.member_removed", "membership", membershipId, { role: member.role });
+        const { rowCount: activeMemberships } = await client.query(
+          `SELECT 1 FROM stockroom.memberships m JOIN stockroom.tenants t ON t.id=m.tenant_id
+            WHERE m.user_id=$1 AND m.status='active' AND t.status='active' LIMIT 1`, [member.user_id]
+        );
+        if (!activeMemberships) await client.query("UPDATE stockroom.sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL", [member.user_id]);
+      });
+      json(res, 204, null);
+      return true;
+    }
+
     const rolePermissionsMatch = new RegExp(`^${API}/tenants/(${UUID})/roles/([a-z_]{1,50})/permissions$`, "i").exec(path);
     if (method === "PUT" && rolePermissionsMatch) {
       const session = await currentSession(req, false);

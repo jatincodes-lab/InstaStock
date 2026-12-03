@@ -279,6 +279,24 @@ paths:
         '403': { description: Caller cannot manage members. }
         '404': { description: Membership is unavailable. }
         '409': { description: Protected membership cannot be changed. }
+    delete:
+      summary: Remove a staff member from this workspace
+      description: Marks the membership removed and keeps activity history. The account remains available to other workspaces. Sessions are revoked when this was the user's last active membership.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: membershipId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204': { description: Workspace access removed; repeated requests are safe. }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { description: Caller cannot manage members. }
+        '404': { description: Membership is unavailable. }
+        '409': { description: Self-removal or protected role removal is not allowed. }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api/v1/tenants/{tenantId}/roles/{roleKey}/permissions:
     put:
       summary: Replace a staff role's tenant-specific permission set

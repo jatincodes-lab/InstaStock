@@ -20,7 +20,7 @@ Users normally create an account and initial workspace through `POST /api/v1/aut
 
 ## Team access
 
-Apply migration `017_team_accounts_and_permissions.sql` before deploying the Team Management UI/API. Tenant owners and administrators can create staff accounts with an initial password, assign a non-privileged role and branch/warehouse scope, suspend staff, or restore a removed membership. New staff must replace the initial password at first sign-in. The initial password is never emailed or returned by the API; share it through a secure channel. Existing accounts are not overwritten and must join through an invitation.
+Apply migration `017_team_accounts_and_permissions.sql` before deploying the Team Management UI/API. Tenant owners and administrators can create staff accounts with an initial password, assign a non-privileged role and branch/warehouse scope, suspend staff, remove them from a workspace, or restore a removed membership. Removal preserves the account and activity history for other workspaces; sessions are revoked if the removed membership was the user's last active membership. New staff must replace the initial password at first sign-in. The initial password is never emailed or returned by the API; share it through a secure channel. Existing accounts are not overwritten and must join through an invitation.
 
 Role permissions are stored per tenant and enforced by `tenantAccess` on API requests. The dashboard hides pages without permission, while each API endpoint remains the access-control boundary. Changing a role's permission set affects every member with that role in that tenant. Owners and administrators stay protected and cannot be assigned by the Team Management flow.
 

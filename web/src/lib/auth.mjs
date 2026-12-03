@@ -244,6 +244,10 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       return result.member;
     },
 
+    async removeTeamMember(tenantId, membershipId) {
+      await request(`/tenants/${encodeURIComponent(tenantId)}/members/${encodeURIComponent(membershipId)}`, { root: "/api/v1", method: "DELETE", csrfToken: await csrfToken() });
+    },
+
     async updateRolePermissions(tenantId, role, permissions) {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/roles/${encodeURIComponent(role)}/permissions`, { root: "/api/v1", method: "PUT", body: { permissions }, csrfToken: await csrfToken() });
       if (!result?.role || result.role.key !== role || !Array.isArray(result.role.permissions)) throw new AuthError(0, "invalid_response");
