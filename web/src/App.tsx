@@ -151,6 +151,18 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+    const googleError = new URLSearchParams(window.location.search).get("google_error");
+    if (googleError) {
+      const messages: Record<string, string> = {
+        google_cancelled: "Google sign-in was cancelled.",
+        google_account_not_found: "No Stockroom account is linked to this Google account. Create your Stockroom account first.",
+        google_link_required: "Google sign-in cannot safely match this email automatically. Use your Stockroom email and password.",
+        google_account_inactive: "This Stockroom account is not active. Contact your administrator.",
+        google_unavailable: "Google sign-in is not configured yet. Use your email and password.",
+      };
+      setMessage(messages[googleError] || "Google sign-in could not be completed. Please try again.");
+      window.history.replaceState(null, "", window.location.pathname);
+    }
     const startedAt = performance.now();
     auth.session().then(async (current) => {
       if (active && current) {
@@ -388,7 +400,7 @@ export default function App() {
                 <h1 id="account-title">Sign in to your workspace</h1>
                 <p className="form-subtitle">Use the email and password from your invitation.</p>
               </div>
-              <button type="button" className="google-button" onClick={() => setMessage("Google sign-in is not connected yet. Sign in with your email and password.")}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.35 12.2c0-.7-.06-1.37-.18-2.02H12v3.82h5.24a4.48 4.48 0 0 1-1.95 2.94v2.4h3.16c1.85-1.7 2.9-4.2 2.9-7.14Z"/><path fill="#34A853" d="M12 21.75c2.64 0 4.86-.88 6.48-2.4l-3.16-2.41c-.88.59-2 .94-3.32.94-2.55 0-4.71-1.72-5.48-4.04H3.25v2.48A9.78 9.78 0 0 0 12 21.75Z"/><path fill="#FBBC05" d="M6.52 13.84a5.88 5.88 0 0 1 0-3.68V7.68H3.25a9.8 9.8 0 0 0 0 8.64l3.27-2.48Z"/><path fill="#EA4335" d="M12 6.12c1.44 0 2.73.5 3.75 1.5l2.82-2.83C16.85 3.2 14.64 2.25 12 2.25a9.78 9.78 0 0 0-8.75 5.43l3.27 2.48C7.29 7.84 9.45 6.12 12 6.12Z"/></svg>Continue with Google</button>
+              <button type="button" className="google-button" onClick={() => window.location.assign("/api/v1/auth/google/start")}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.35 12.2c0-.7-.06-1.37-.18-2.02H12v3.82h5.24a4.48 4.48 0 0 1-1.95 2.94v2.4h3.16c1.85-1.7 2.9-4.2 2.9-7.14Z"/><path fill="#34A853" d="M12 21.75c2.64 0 4.86-.88 6.48-2.4l-3.16-2.41c-.88.59-2 .94-3.32.94-2.55 0-4.71-1.72-5.48-4.04H3.25v2.48A9.78 9.78 0 0 0 12 21.75Z"/><path fill="#FBBC05" d="M6.52 13.84a5.88 5.88 0 0 1 0-3.68V7.68H3.25a9.8 9.8 0 0 0 0 8.64l3.27-2.48Z"/><path fill="#EA4335" d="M12 6.12c1.44 0 2.73.5 3.75 1.5l2.82-2.83C16.85 3.2 14.64 2.25 12 2.25a9.78 9.78 0 0 0-8.75 5.43l3.27 2.48C7.29 7.84 9.45 6.12 12 6.12Z"/></svg>Continue with Google</button>
               <div className="login-divider"><span>or use your email</span></div>
               <form onSubmit={submitLogin} className="signin-form login-form" noValidate>
                 <div className="login-field">

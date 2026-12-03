@@ -1,6 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import { createHashGate, cookie, hashPassword, hashToken, keyedHash, normalizeEmail, readCookie, safeEqual, validatePassword, verifyPassword, BusyError, createToken } from "./security.mjs";
+import { transactionalEmail } from "./mailer.mjs";
+import { exchangeGoogleCode, googleAuthorizationUrl, googleEmailIsAuthoritative, verifyGoogleIdToken } from "./google-oauth.mjs";
 
 const API = "/api/v1";
 const SESSION_ABSOLUTE_SECONDS = 12 * 60 * 60;
@@ -28,9 +30,12 @@ function parseConfig(env) {
   if (outboxKey && outboxKey.length !== 32) throw new Error("OUTBOX_ENCRYPTION_KEY must be a base64-encoded 32-byte key");
   const emailEnabled = Boolean(env.RESEND_API_KEY && env.EMAIL_FROM && outboxKey);
   if (production && !emailEnabled) throw new Error("RESEND_API_KEY, EMAIL_FROM, and OUTBOX_ENCRYPTION_KEY are required in production");
+  if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET)) throw new Error("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together");
   return {
     production, origin, rateSecret: secret, outboxKey, emailEnabled, hashConcurrency,
     resendKey: env.RESEND_API_KEY, emailFrom: env.EMAIL_FROM,
+    googleClientId: env.GOOGLE_CLIENT_ID || "", googleClientSecret: env.GOOGLE_CLIENT_SECRET || "",
+    googleCallbackUrl: `${origin}${API}/auth/google/callback`,
     trustedProxies: new Set((env.TRUSTED_PROXY_IPS || "").split(",").map((ip) => ip.trim()).filter((ip) => isIP(ip))),
   };
 }
@@ -42,6 +47,11 @@ function json(res, status, value, headers = {}) {
 
 function setCookies(res, values) {
   res.setHeader("Set-Cookie", values);
+}
+
+function redirectGoogleError(res, config, code) {
+  res.writeHead(303, { Location: `${config.origin}/?google_error=${encodeURIComponent(code)}`, "Cache-Control": "no-store" });
+  res.end();
 }
 
 function clearCookies(config, secure) {
@@ -813,6 +823,62 @@ export async function createAuthApi(pool, options = {}) {
   async function handle(req, res, url) {
     const path = url.pathname;
     const method = req.method;
+    if (method === "GET" && path === `${API}/auth/google/start`) {
+      if (!config.googleClientId || !config.googleClientSecret) { redirectGoogleError(res, config, "google_unavailable"); return true; }
+      if (!await rateLimit(req, null, 20, 15 * 60)) { redirectGoogleError(res, config, "google_signin_failed"); return true; }
+      const state = createToken(); const nonce = createToken(); const verifier = createToken();
+      await pool.query("INSERT INTO stockroom.google_oauth_attempts(state_hash,nonce,code_verifier,expires_at) VALUES ($1,$2,$3,now()+interval '10 minutes')", [hashToken(state), nonce, verifier]);
+      const location = googleAuthorizationUrl({ clientId: config.googleClientId, redirectUri: config.googleCallbackUrl, state, nonce, verifier });
+      res.writeHead(302, { Location: location.toString(), "Cache-Control": "no-store" });
+      res.end();
+      return true;
+    }
+    if (method === "GET" && path === `${API}/auth/google/callback`) {
+      const state = url.searchParams.get("state") || "";
+      if (!/^[A-Za-z0-9_-]{43}$/.test(state)) { redirectGoogleError(res, config, "google_signin_failed"); return true; }
+      const { rows: [attempt] } = await pool.query(
+        "UPDATE stockroom.google_oauth_attempts SET consumed_at=now() WHERE state_hash=$1 AND consumed_at IS NULL AND expires_at>now() RETURNING nonce,code_verifier",
+        [hashToken(state)]
+      );
+      if (!attempt) { redirectGoogleError(res, config, "google_signin_failed"); return true; }
+      if (url.searchParams.has("error")) { redirectGoogleError(res, config, url.searchParams.get("error") === "access_denied" ? "google_cancelled" : "google_signin_failed"); return true; }
+      const code = url.searchParams.get("code") || "";
+      if (!config.googleClientId || !config.googleClientSecret || !code || code.length > 2048) { redirectGoogleError(res, config, "google_signin_failed"); return true; }
+      try {
+        const idToken = await exchangeGoogleCode({ code, clientId: config.googleClientId, clientSecret: config.googleClientSecret, redirectUri: config.googleCallbackUrl, verifier: attempt.code_verifier });
+        const googleUser = await verifyGoogleIdToken(idToken, { clientId: config.googleClientId, nonce: attempt.nonce });
+        const email = normalizeEmail(googleUser.email);
+        if (!email) throw new Error("google_token_invalid");
+        const sessionToken = createToken(); const csrfToken = createToken();
+        await transaction(async (client) => {
+          let { rows: [user] } = await client.query(
+            `SELECT u.id,u.email,u.status FROM stockroom.oauth_identities i JOIN stockroom.users u ON u.id=i.user_id
+              WHERE i.provider='google' AND i.provider_subject=$1 FOR UPDATE OF u`, [googleUser.subject]
+          );
+          if (!user) {
+            ({ rows: [user] } = await client.query("SELECT id,email,status FROM stockroom.users WHERE email_normalized=$1 FOR UPDATE", [email]));
+            if (!user) throw new Error("google_account_not_found");
+            if (!googleEmailIsAuthoritative(email, googleUser.hostedDomain)) throw new Error("google_link_required");
+            await client.query(
+              "INSERT INTO stockroom.oauth_identities(user_id,provider,provider_subject,email_at_link) VALUES ($1,'google',$2,$3)",
+              [user.id, googleUser.subject, email]
+            );
+          }
+          if (user.status !== "active") throw new Error("google_account_inactive");
+          const memberships = await membershipsFor(client, user.id);
+          if (!memberships.length) throw new Error("google_account_inactive");
+          await createSession(client, user.id, sessionToken, csrfToken);
+          await client.query("INSERT INTO stockroom.security_events(user_id,action,ip_hash,request_id) VALUES ($1,'google_login_succeeded',$2,$3)", [user.id, keyedHash(config.rateSecret, `ip:${clientIp(req, config)}`), req.requestId || null]);
+        });
+        setCookies(res, authCookies(sessionToken, csrfToken));
+        res.writeHead(303, { Location: config.origin, "Cache-Control": "no-store" });
+        res.end();
+      } catch (error) {
+        const code = ["google_account_not_found", "google_link_required", "google_account_inactive"].includes(error.message) ? error.message : "google_signin_failed";
+        redirectGoogleError(res, config, code);
+      }
+      return true;
+    }
     if (method === "GET" && path === `${API}/auth/csrf`) {
       const session = await currentSession(req, false);
       const existingToken = readCookie(req.headers.cookie, csrfCookie);
@@ -3635,7 +3701,7 @@ export async function createAuthApi(pool, options = {}) {
         await transaction(async (client) => {
           await client.query("UPDATE stockroom.password_reset_tokens SET revoked_at=now() WHERE user_id=$1 AND used_at IS NULL AND revoked_at IS NULL", [user.id]);
           await client.query("INSERT INTO stockroom.password_reset_tokens(user_id,token_hash,expires_at) VALUES ($1,$2,now()+($3*interval '1 second'))", [user.id, hashToken(token), RESET_SECONDS]);
-          await queueEmail(client, { to: user.email, subject: "Reset your Stockroom password", text: `Use this one-time link within 30 minutes: ${resetUrl}` });
+          await queueEmail(client, transactionalEmail({ to: user.email, subject: "Reset your Stockroom password", preheader: "ACCOUNT SECURITY", title: "Reset your password", message: "We received a request to reset the password for your Stockroom account.", actionLabel: "Choose a new password", actionUrl: resetUrl, expiry: "This one-time link expires in 30 minutes.", safety: "If you didn’t request a password reset, you can ignore this email. Your password will stay the same." }));
         });
       }
       json(res, 202, { message: "If the account is eligible, password reset instructions will be sent." });
@@ -3751,7 +3817,7 @@ export async function createAuthApi(pool, options = {}) {
         for (const branchId of body.branches) await client.query("INSERT INTO stockroom.invitation_branch_scopes(tenant_id,invitation_id,branch_id) VALUES ($1,$2,$3)", [tenantId,inviteId,branchId]);
         for (const warehouseId of body.warehouses) await client.query("INSERT INTO stockroom.invitation_warehouse_scopes(tenant_id,invitation_id,warehouse_id) VALUES ($1,$2,$3)", [tenantId,inviteId,warehouseId]);
         await client.query("INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary) VALUES ($1,$2,'invitation.created','invitation',$3,$4,$5)", [tenantId,session.user_id,inviteId,req.requestId || null,JSON.stringify({ role: role.key })]);
-        await queueEmail(client, { to: email, subject: "You are invited to Stockroom", text: `Accept this invitation within 7 days: ${inviteUrl}` });
+        await queueEmail(client, transactionalEmail({ to: email, subject: "You are invited to Stockroom", preheader: "WORKSPACE INVITATION", title: "You’re invited to Stockroom", message: "You’ve been invited to join a Stockroom workspace. Accept the invitation to get started.", actionLabel: "Accept invitation", actionUrl: inviteUrl, expiry: "This invitation link expires in 7 days." }));
       });
       json(res, 202, { status: "invitation_queued" });
       return true;
@@ -3853,7 +3919,7 @@ export async function createAuthApi(pool, options = {}) {
         if (invite.accepted_at || invite.revoked_at) throw new HttpError(409, "invitation_not_pending");
         const token = createToken();
         await client.query("UPDATE stockroom.invitations SET token_hash=$2,expires_at=now()+($3*interval '1 second'),invited_by=$4,created_at=now() WHERE id=$1", [invite.id,hashToken(token),INVITATION_SECONDS,session.user_id]);
-        await queueEmail(client, { to: invite.email, subject: "You are invited to Stockroom", text: `Accept this invitation within 7 days: ${config.origin}/accept-invitation#${token}` });
+        await queueEmail(client, transactionalEmail({ to: invite.email, subject: "You are invited to Stockroom", preheader: "WORKSPACE INVITATION", title: "Your invitation is ready", message: "Your Stockroom workspace invitation has been renewed. Accept it to get started.", actionLabel: "Accept invitation", actionUrl: `${config.origin}/accept-invitation#${token}`, expiry: "This invitation link expires in 7 days." }));
         await client.query("INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id) VALUES ($1,$2,'invitation.resent','invitation',$3,$4)", [tenantId,session.user_id,invite.id,req.requestId || null]);
       });
       json(res, 204, null);
@@ -3913,7 +3979,7 @@ export async function deliverOutboxBatch(pool, env = process.env) {
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST", signal: AbortSignal.timeout(10000),
         headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from: env.EMAIL_FROM, to: [payload.to], subject: payload.subject, text: payload.text }),
+        body: JSON.stringify({ from: env.EMAIL_FROM, to: [payload.to], subject: payload.subject, html: payload.html, text: payload.text }),
       });
       if (!response.ok) throw new Error(`mail_provider_${response.status}`);
       await pool.query("UPDATE stockroom.email_outbox SET delivered_at=now(),locked_until=NULL,last_error_code=NULL WHERE id=$1", [row.id]);
@@ -3928,6 +3994,7 @@ export async function deliverOutboxBatch(pool, env = process.env) {
 
 export async function pruneAuthData(pool) {
   await pool.query("DELETE FROM stockroom.auth_rate_limits WHERE expires_at < now() - interval '1 day'");
+  await pool.query("DELETE FROM stockroom.google_oauth_attempts WHERE expires_at < now() - interval '1 day'");
   await pool.query("DELETE FROM stockroom.password_reset_tokens WHERE expires_at < now() - interval '30 days' OR (revoked_at < now() - interval '30 days')");
   await pool.query("DELETE FROM stockroom.sessions WHERE (expires_at < now() - interval '30 days') OR (revoked_at < now() - interval '30 days')");
   await pool.query("DELETE FROM stockroom.email_outbox WHERE (delivered_at < now() - interval '30 days') OR (failed_at < now() - interval '90 days')");

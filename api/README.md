@@ -8,7 +8,8 @@ Node.js 20 or later is required. The API owns the PostgreSQL connection; never s
 2. Set `APP_ORIGIN` to the exact frontend origin. In production, use HTTPS and set `NODE_ENV=production`.
 3. Generate `AUTH_RATE_LIMIT_SECRET` and `OUTBOX_ENCRYPTION_KEY` as independent random secrets. The outbox key must be 32 bytes, base64 encoded. Store them in the deployment secret manager and back them up securely; losing the outbox key makes queued invitation/reset emails unreadable.
 4. Set `RESEND_API_KEY` and a verified `EMAIL_FROM` address. Run `npm run email-worker --prefix api` as a separate supervised process to deliver encrypted outbox mail and clean expired auth rows.
-5. Apply migrations with `npm run migrate --prefix api`, then start with `npm run dev --prefix api` locally or `npm start --prefix api` in production.
+5. For Google sign-in, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the root `.env` or deployment secrets. Register `${APP_ORIGIN}/api/v1/auth/google/callback` as the OAuth client's exact redirect URI and `${APP_ORIGIN}` as its JavaScript origin.
+6. Apply migrations with `npm run migrate --prefix api`, then start with `npm run dev --prefix api` locally or `npm start --prefix api` in production.
 
 The API binds to `127.0.0.1` by default. Set `API_HOST=0.0.0.0` when the API runs in a container behind a private reverse proxy. If using a proxy, configure only its exact IPs in `TRUSTED_PROXY_IPS`; it must overwrite `X-Forwarded-For`.
 
