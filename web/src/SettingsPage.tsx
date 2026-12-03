@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from "react";
+import { useState } from "react";
 import { Building2, FileText, MapPin, Percent, ShieldCheck, ArrowRight } from "lucide-react";
 import { Button } from "./components/ui/button";
 import AccountSecuritySettings from "./AccountSecuritySettings";
@@ -23,24 +23,19 @@ export default function SettingsPage({ tenantId, businessName, permissions, onOp
     { id: "security-settings", label: "Account security", icon: ShieldCheck },
   ];
   const [activeSection, setActiveSection] = useState(sections[0]?.id || "security-settings");
-
-  function openSection(event: MouseEvent<HTMLAnchorElement>, id: string) {
-    event.preventDefault();
-    setActiveSection(id);
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
+  const currentSection = sections.some((section) => section.id === activeSection) ? activeSection : sections[0]?.id || "security-settings";
 
   return <div className="settings-page">
     <header className="dash-page-heading settings-page-heading"><div><p className="dash-eyebrow">WORKSPACE</p><h1>Settings</h1><p>Manage your business details, sales defaults, locations and sign-in.</p></div></header>
     <div className="settings-layout">
       <nav className="settings-nav" aria-label="Settings sections">
-        {sections.map(({ id, label, icon: Icon }) => <a key={id} href={`#${id}`} aria-current={activeSection === id ? "location" : undefined} onClick={(event) => openSection(event, id)}><Icon size={17} /><span>{label}</span></a>)}
+        {sections.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-current={currentSection === id ? "page" : undefined} onClick={() => setActiveSection(id)}><Icon size={17} /><span>{label}</span></button>)}
       </nav>
       <div className="settings-content">
-        {canManageSettings && permissions?.includes("invoices.read") && <section id="invoice-settings" className="settings-section" aria-label="Invoice details"><InvoiceSettings tenantId={tenantId} businessName={businessName} /></section>}
-        {canManageSettings && permissions?.includes("sales.read") && <section id="sales-settings" className="settings-section" aria-label="Sales defaults"><SalesDiscountSettings tenantId={tenantId} /></section>}
-        {canReadLocations && <section id="location-settings" className="settings-section settings-location-section" aria-label="Locations"><article className="dash-card location-settings-card"><div><span className="location-icon"><Building2 size={18} /></span><div><h2>Branches and warehouses</h2><p>Add branches and the warehouses where you keep stock.</p></div></div><Button onClick={onOpenLocations}>{permissions?.includes("locations.manage") ? "Manage locations" : "View locations"}<ArrowRight size={15} /></Button></article></section>}
-        <section id="security-settings" className="settings-section" aria-label="Account security"><AccountSecuritySettings /></section>
+        {canManageSettings && permissions?.includes("invoices.read") && <section className="settings-section" aria-label="Invoice details" hidden={currentSection !== "invoice-settings"}><InvoiceSettings tenantId={tenantId} businessName={businessName} /></section>}
+        {canManageSettings && permissions?.includes("sales.read") && <section className="settings-section" aria-label="Sales defaults" hidden={currentSection !== "sales-settings"}><SalesDiscountSettings tenantId={tenantId} /></section>}
+        {canReadLocations && <section className="settings-section" aria-label="Locations" hidden={currentSection !== "location-settings"}><article className="dash-card location-settings-card"><div><span className="location-icon"><Building2 size={18} /></span><div><h2>Branches and warehouses</h2><p>Add branches and the warehouses where you keep stock.</p></div></div><Button onClick={onOpenLocations}>{permissions?.includes("locations.manage") ? "Manage locations" : "View locations"}<ArrowRight size={15} /></Button></article></section>}
+        <section className="settings-section" aria-label="Account security" hidden={currentSection !== "security-settings"}><AccountSecuritySettings /></section>
       </div>
     </div>
   </div>;

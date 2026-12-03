@@ -19,7 +19,8 @@
 .team-search:focus-within{border-color:#9eafd8;box-shadow:0 0 0 3px #315dfb12}
 .team-search input{width:100%;height:100%;padding:0;border:0;outline:0;background:transparent;color:#344238;font:400 11px 'DM Sans Variable',sans-serif;box-shadow:none}
 .team-search input::placeholder{color:#99a398}
-.team-list-toolbar>.button{width:35px;height:35px;color:#778479}
+.team-list-toolbar>.button{display:grid;width:36px;height:36px;place-items:center;padding:0;border:1px solid #e1e7df;border-radius:8px;background:#fff;color:#69796a}
+.team-list-toolbar>.button svg{display:block;width:17px;height:17px;flex:none;stroke-width:2.2}
 .team-table-wrap{overflow-x:auto;border:1px solid #e4e9e3;border-radius:11px;background:#fff}
 .team-table{width:100%;border-collapse:collapse;text-align:left}
 .team-table th{height:36px;padding:0 12px;background:#f6f8f5;color:#768276;font-size:9px;font-weight:600;white-space:nowrap}
@@ -34,8 +35,9 @@
 .team-member-status.is-active{background:#edf5ed;color:#517451}.team-member-status.is-suspended,.team-member-status.is-removed{background:#f8efeb;color:#9a6854}
 .team-scope-cell{max-width:200px;overflow:hidden;text-overflow:ellipsis;color:#69776a!important}
 .team-row-actions{display:flex;justify-content:flex-end;gap:3px}
-.team-row-actions .button{width:30px;height:30px;color:#778478}
-.team-row-actions .team-remove-button{color:#c44949}.team-row-actions .team-remove-button:hover{background:#fff0f0;color:#aa2929}
+.team-row-actions .button{display:grid;width:32px;height:32px;place-items:center;padding:0;border:1px solid #e2e8e1;border-radius:7px;background:#fff;color:#536b55}
+.team-row-actions .button svg{display:block;width:17px;height:17px;flex:none;stroke-width:2.2}
+.team-row-actions .team-remove-button{border-color:#f0dada;color:#bf3f43}.team-row-actions .team-remove-button:hover{background:#fff0f0;color:#aa2929}
 .team-table-row.is-suspended,.team-table-row.is-removed{opacity:.62}
 .team-table-caption{margin:0;color:#839084;font-size:9px}
 .team-empty{display:grid;justify-items:center;gap:8px;padding:38px 15px;color:#869286;text-align:center}
