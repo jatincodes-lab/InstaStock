@@ -16,6 +16,22 @@
       "destination": { "service": "api" }
     },
     {
+      "source": "/signup",
+      "destination": { "service": "web", "path": "/index.html" }
+    },
+    {
+      "source": "/forgot-password",
+      "destination": { "service": "web", "path": "/index.html" }
+    },
+    {
+      "source": "/reset-password",
+      "destination": { "service": "web", "path": "/index.html" }
+    },
+    {
+      "source": "/access-denied",
+      "destination": { "service": "web", "path": "/index.html" }
+    },
+    {
       "source": "/(.*)",
       "destination": { "service": "web" }
     }
