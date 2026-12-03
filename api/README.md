@@ -18,6 +18,12 @@ The API binds to `127.0.0.1` by default. Set `API_HOST=0.0.0.0` when the API run
 
 Users normally create an account and initial workspace through `POST /api/v1/auth/signup`; no verification email is sent. The bootstrap command is reserved for controlled recovery and only works against a completely empty database with one-time `BOOTSTRAP_*` values set. It refuses to run once any user or tenant exists. Remove bootstrap values immediately afterward.
 
+## Team access
+
+Apply migration `017_team_accounts_and_permissions.sql` before deploying the Team Management UI/API. Tenant owners and administrators can create staff accounts with an initial password, assign a non-privileged role and branch/warehouse scope, suspend staff, or restore a removed membership. New staff must replace the initial password at first sign-in. The initial password is never emailed or returned by the API; share it through a secure channel. Existing accounts are not overwritten and must join through an invitation.
+
+Role permissions are stored per tenant and enforced by `tenantAccess` on API requests. The dashboard hides pages without permission, while each API endpoint remains the access-control boundary. Changing a role's permission set affects every member with that role in that tenant. Owners and administrators stay protected and cannot be assigned by the Team Management flow.
+
 ## Authentication routes
 
 - `GET /api/v1/auth/csrf`

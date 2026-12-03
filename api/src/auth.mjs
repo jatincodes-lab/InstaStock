@@ -12,6 +12,15 @@ const GOOGLE_SIGNUP_SECONDS = 10 * 60;
 const RESET_SECONDS = 30 * 60;
 const BODY_LIMIT = 16 * 1024;
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const TEAM_ASSIGNABLE_ROLES = new Set(["branch_manager", "warehouse_operator", "sales_staff", "purchasing_staff", "viewer"]);
+const TEAM_RESERVED_PERMISSIONS = new Set(["members.manage", "ownership.transfer"]);
+const TEAM_PERMISSION_REQUIREMENTS = {
+  "catalog.manage": "catalog.read", "contacts.manage": "contacts.read",
+  "purchases.create": "purchases.read", "purchases.confirm": "purchases.read", "purchases.cost.manage": "purchases.read", "receipts.post": "purchases.read",
+  "sales.create": "sales.read", "sales.confirm": "sales.read", "dispatches.post": "sales.read", "invoices.read": "sales.read", "invoices.issue": "sales.read", "payments.record": "sales.read",
+  "transfers.create": "stock.read", "transfers.ship": "stock.read", "transfers.receive": "stock.read", "counts.create": "stock.read", "counts.enter": "stock.read", "counts.approve": "stock.read", "adjustments.post": "stock.read",
+  "reports.cost.read": "reports.read", "exports.create": "reports.read", "locations.manage": "locations.read",
+};
 
 class HttpError extends Error {
   constructor(status, code, fields) { super(code); this.status = status; this.code = code; this.fields = fields; }
@@ -171,6 +180,20 @@ function contactInput(body, update = false) {
     if ([values.address, values.city, values.state, values.postalCode].some(Boolean)) address = values;
   }
   return { name, roles: [...roles].sort(), email, mobile, gstin, address, customerDiscountPercent: roles.includes("customer") ? customerDiscountPercent : null };
+}
+
+function teamMemberInput(body) {
+  requireKeys(body, ["name", "email", "mobile", "password", "role", "branches", "warehouses"]);
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name || [...name].length > 150 || /[\u0000-\u001f\u007f]/u.test(name)) throw new HttpError(400, "validation_failed", { name: "Enter a name up to 150 characters." });
+  const email = normalizeEmail(body.email);
+  if (!email || email.length > 254) throw new HttpError(400, "validation_failed", { email: "Enter a valid email address." });
+  const mobile = typeof body.mobile === "string" ? body.mobile.trim() : "";
+  if (!/^\+?[0-9][0-9 ().-]{5,24}$/.test(mobile) || mobile.replace(/\D/g, "").length < 7 || mobile.replace(/\D/g, "").length > 15) throw new HttpError(400, "validation_failed", { mobile: "Enter a valid mobile number." });
+  if (typeof body.role !== "string" || body.role.length > 50) throw new HttpError(400, "validation_failed", { role: "Choose a valid role." });
+  const passwordError = validatePassword(body.password);
+  if (passwordError) throw new HttpError(400, "validation_failed", { password: passwordError });
+  return { name, email, mobile, password: body.password, role: body.role, branches: body.branches, warehouses: body.warehouses };
 }
 
 function contactPayload(row) {
@@ -664,17 +687,18 @@ export async function createAuthApi(pool, options = {}) {
     return token;
   }
 
-  async function currentSession(req, refresh = true) {
+  async function currentSession(req, refresh = true, allowPasswordChange = false) {
     const token = readCookie(req.headers.cookie, sessionCookie);
     if (!publicToken(token)) return null;
     const { rows: [session] } = await pool.query(
       `SELECT s.id AS session_id, s.user_id, s.csrf_token_hash, s.expires_at, s.idle_expires_at, s.last_seen_at,
-              u.email, u.email_normalized, u.status AS user_status
+              u.email, u.email_normalized, u.status AS user_status, u.must_change_password
          FROM stockroom.sessions s JOIN stockroom.users u ON u.id = s.user_id
         WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()
           AND s.idle_expires_at > now() AND u.status = 'active'`, [hashToken(token)]
     );
     if (!session) return null;
+    if (session.must_change_password && !allowPasswordChange) return null;
     if (refresh && (!session.last_seen_at || Date.now() - new Date(session.last_seen_at).getTime() > 5 * 60 * 1000)) {
       await pool.query("UPDATE stockroom.sessions SET last_seen_at = now(), idle_expires_at = least(expires_at, now() + ($2 * interval '1 second')) WHERE id = $1", [session.session_id, SESSION_IDLE_SECONDS]);
     }
@@ -737,7 +761,7 @@ export async function createAuthApi(pool, options = {}) {
 
   async function tenantAccess(client, session, tenantId, permissionKey) {
     const { rows: [row] } = await client.query(
-      `SELECT m.id AS membership_id, r.key AS role
+      `SELECT m.id AS membership_id, m.role_id, r.key AS role
          FROM stockroom.memberships m
          JOIN stockroom.roles r ON r.id = m.role_id
          JOIN stockroom.tenants t ON t.id = m.tenant_id
@@ -745,10 +769,20 @@ export async function createAuthApi(pool, options = {}) {
       [tenantId, session.user_id]
     );
     if (!row) throw new HttpError(404, "not_found");
-    const { rows: permissions } = await client.query(
-      `SELECT p.key FROM stockroom.role_permissions rp JOIN stockroom.permissions p ON p.id=rp.permission_id
-        JOIN stockroom.memberships m ON m.role_id=rp.role_id WHERE m.id=$1`, [row.membership_id]
-    );
+    const { rowCount: customized } = row.role_id ? await client.query(
+      "SELECT 1 FROM stockroom.tenant_role_permission_sets WHERE tenant_id=$1 AND role_id=$2",
+      [tenantId, row.role_id]
+    ) : { rowCount: 0 };
+    const { rows: permissions } = customized
+      ? await client.query(
+        `SELECT p.key FROM stockroom.tenant_role_permissions trp
+          JOIN stockroom.permissions p ON p.id=trp.permission_id
+         WHERE trp.tenant_id=$1 AND trp.role_id=$2 ORDER BY p.key`, [tenantId, row.role_id]
+      )
+      : await client.query(
+        `SELECT p.key FROM stockroom.role_permissions rp JOIN stockroom.permissions p ON p.id=rp.permission_id
+          JOIN stockroom.memberships m ON m.role_id=rp.role_id WHERE m.id=$1`, [row.membership_id]
+      );
     if (permissionKey && !permissions.some((item) => item.key === permissionKey)) throw new HttpError(404, "not_found");
     return { ...row, permissions: new Set(permissions.map((item) => item.key)) };
   }
@@ -1047,7 +1081,7 @@ export async function createAuthApi(pool, options = {}) {
       return true;
     }
     if (method === "GET" && path === `${API}/auth/csrf`) {
-      const session = await currentSession(req, false);
+      const session = await currentSession(req, false, true);
       const existingToken = readCookie(req.headers.cookie, csrfCookie);
       const token = session && existingToken && safeEqual(session.csrf_token_hash, hashToken(existingToken))
         ? existingToken
@@ -1109,7 +1143,7 @@ export async function createAuthApi(pool, options = {}) {
       if (!await rateLimit(req, null, 60, 15 * 60)) throw new HttpError(429, "rate_limited");
       const allowed = await rateLimit(req, keyedHash(config.rateSecret, `email:${email}`), 10, 15 * 60, { includeIp: false });
       if (!allowed) throw new HttpError(429, "rate_limited");
-      const { rows: [user] } = await pool.query("SELECT id,email,email_normalized,password_hash,status FROM stockroom.users WHERE email_normalized=$1", [email]);
+      const { rows: [user] } = await pool.query("SELECT id,email,email_normalized,password_hash,status,must_change_password FROM stockroom.users WHERE email_normalized=$1", [email]);
       let valid = false;
       try { valid = await doVerify(body.password, user?.password_hash || dummyHash); }
       catch (error) { if (error instanceof BusyError) throw new HttpError(503, "authentication_busy"); throw error; }
@@ -1124,24 +1158,24 @@ export async function createAuthApi(pool, options = {}) {
       }
       const sessionToken = createToken();
       const newCsrf = createToken();
-      const memberships = await transaction(async (client) => {
-        const { rows: [current] } = await client.query("SELECT status FROM stockroom.users WHERE id=$1 FOR UPDATE", [user.id]);
+      const loginResult = await transaction(async (client) => {
+        const { rows: [current] } = await client.query("SELECT status,must_change_password FROM stockroom.users WHERE id=$1 FOR UPDATE", [user.id]);
         if (current?.status !== "active") throw new HttpError(401, "invalid_credentials");
         const result = await membershipsFor(client, user.id);
         if (!result.length) throw new HttpError(401, "invalid_credentials");
         await createSession(client, user.id, sessionToken, newCsrf);
         await client.query("INSERT INTO stockroom.security_events(user_id,action,ip_hash,request_id) VALUES ($1,'login_succeeded',$2,$3)", [user.id, keyedHash(config.rateSecret, `ip:${clientIp(req, config)}`), req.requestId || null]);
-        return result;
+        return { memberships: result, mustChangePassword: current.must_change_password };
       });
       setCookies(res, authCookies(sessionToken, newCsrf, body.rememberMe !== false));
-      json(res, 200, { user: { id: user.id, email: user.email }, memberships });
+      json(res, 200, { user: { id: user.id, email: user.email, mustChangePassword: loginResult.mustChangePassword }, memberships: loginResult.memberships });
       return true;
     }
 
     if (method === "GET" && path === `${API}/auth/session`) {
-      const session = await currentSession(req);
+      const session = await currentSession(req, true, true);
       if (!session) { setCookies(res, clearCookies(config, secure)); json(res, 401, { error: "unauthenticated" }); return true; }
-      json(res, 200, { user: { id: session.user_id, email: session.email }, memberships: await membershipsFor(pool, session.user_id) });
+      json(res, 200, { user: { id: session.user_id, email: session.email, mustChangePassword: session.must_change_password }, memberships: await membershipsFor(pool, session.user_id) });
       return true;
     }
 
@@ -1174,13 +1208,25 @@ export async function createAuthApi(pool, options = {}) {
       return true;
     }
 
+    const permissionsMatch = new RegExp(`^${API}/tenants/(${UUID})/permissions$`, "i").exec(path);
+    if (method === "GET" && permissionsMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const result = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, permissionsMatch[1].toLowerCase());
+        return [...actor.permissions].sort();
+      });
+      json(res, 200, { permissions: result });
+      return true;
+    }
+
     const workspaceMatch = new RegExp(`^${API}/tenants/(${UUID})/workspace$`, "i").exec(path);
     if (method === "GET" && workspaceMatch) {
       const session = await currentSession(req, false);
       if (!session) throw new HttpError(401, "unauthenticated");
       const tenantId = workspaceMatch[1];
       const workspace = await transaction(async (client) => {
-        const actor = await tenantAccess(client, session, tenantId, "locations.read");
+        const actor = await tenantAccess(client, session, tenantId);
         const tenantWide = ["tenant_owner", "administrator"].includes(actor.role);
         const { rows: [tenant] } = await client.query("SELECT name FROM stockroom.tenants WHERE id=$1 AND status='active'", [tenantId]);
         if (!tenant) throw new HttpError(404, "not_found");
@@ -3852,7 +3898,7 @@ export async function createAuthApi(pool, options = {}) {
     }
 
     if (method === "POST" && path === `${API}/auth/logout`) {
-      const session = await currentSession(req, false);
+      const session = await currentSession(req, false, true);
       await requireCsrf(req, session);
       if (session) await pool.query("UPDATE stockroom.sessions SET revoked_at=now() WHERE id=$1 AND revoked_at IS NULL", [session.session_id]);
       setCookies(res, clearCookies(config, secure));
@@ -3861,7 +3907,7 @@ export async function createAuthApi(pool, options = {}) {
     }
 
     if (method === "POST" && path === `${API}/auth/logout-all`) {
-      const session = await currentSession(req, false);
+      const session = await currentSession(req, false, true);
       if (!session) throw new HttpError(401, "unauthenticated");
       await requireCsrf(req, session);
       if (!await rateLimit(req, keyedHash(config.rateSecret, `logout-all:${session.user_id}`), 5, 15 * 60)) throw new HttpError(429, "rate_limited");
@@ -3871,6 +3917,38 @@ export async function createAuthApi(pool, options = {}) {
       if (!await doVerify(body.password, (await pool.query("SELECT password_hash FROM stockroom.users WHERE id=$1", [session.user_id])).rows[0]?.password_hash)) throw new HttpError(401, "invalid_credentials");
       await pool.query("UPDATE stockroom.sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL", [session.user_id]);
       setCookies(res, clearCookies(config, secure));
+      json(res, 204, null);
+      return true;
+    }
+
+    if (method === "POST" && path === `${API}/auth/password/change`) {
+      const session = await currentSession(req, false, true);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      if (!await rateLimit(req, keyedHash(config.rateSecret, `password-change:${session.user_id}`), 10, 60 * 60)) throw new HttpError(429, "rate_limited");
+      const body = await readJson(req);
+      requireKeys(body, ["currentPassword", "newPassword"]);
+      if (typeof body.currentPassword !== "string" || Buffer.byteLength(body.currentPassword) > 1024) throw new HttpError(400, "validation_failed");
+      const passwordError = validatePassword(body.newPassword);
+      if (passwordError) throw new HttpError(400, "validation_failed", { password: passwordError });
+      let passwordHash;
+      try { passwordHash = await doHash(body.newPassword); }
+      catch (error) { if (error instanceof BusyError) throw new HttpError(503, "authentication_busy"); throw error; }
+      await transaction(async (client) => {
+        const { rows: [user] } = await client.query("SELECT password_hash,status FROM stockroom.users WHERE id=$1 FOR UPDATE", [session.user_id]);
+        if (!user || user.status !== "active") throw new HttpError(401, "unauthenticated");
+        let currentValid; let newIsSame;
+        try {
+          currentValid = await doVerify(body.currentPassword, user.password_hash);
+          newIsSame = await doVerify(body.newPassword, user.password_hash);
+        } catch (error) { if (error instanceof BusyError) throw new HttpError(503, "authentication_busy"); throw error; }
+        if (!currentValid) throw new HttpError(401, "invalid_credentials");
+        if (newIsSame) throw new HttpError(400, "password_unchanged");
+        await client.query("UPDATE stockroom.users SET password_hash=$2,password_login_enabled=true,must_change_password=false,updated_at=now() WHERE id=$1", [session.user_id, passwordHash]);
+        await client.query("UPDATE stockroom.sessions SET revoked_at=now() WHERE user_id=$1 AND id<>$2 AND revoked_at IS NULL", [session.user_id, session.session_id]);
+        await client.query("UPDATE stockroom.password_reset_tokens SET revoked_at=now() WHERE user_id=$1 AND used_at IS NULL AND revoked_at IS NULL", [session.user_id]);
+        await client.query("INSERT INTO stockroom.security_events(user_id,action,ip_hash,request_id) VALUES ($1,'password_changed',$2,$3)", [session.user_id, keyedHash(config.rateSecret, `ip:${clientIp(req, config)}`), req.requestId || null]);
+      });
       json(res, 204, null);
       return true;
     }
@@ -3921,7 +3999,7 @@ export async function createAuthApi(pool, options = {}) {
             WHERE token_hash=$1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, [hashToken(body.token)]
         );
         if (!reset) throw new HttpError(400, "invalid_or_expired_token");
-        await client.query("UPDATE stockroom.users SET password_hash=$2,password_login_enabled=true,updated_at=now() WHERE id=$1", [reset.user_id, passwordHash]);
+        await client.query("UPDATE stockroom.users SET password_hash=$2,password_login_enabled=true,must_change_password=false,updated_at=now() WHERE id=$1", [reset.user_id, passwordHash]);
         await client.query("UPDATE stockroom.password_reset_tokens SET used_at=now() WHERE id=$1", [reset.id]);
         await client.query("UPDATE stockroom.password_reset_tokens SET revoked_at=now() WHERE user_id=$1 AND id<>$2 AND used_at IS NULL AND revoked_at IS NULL", [reset.user_id, reset.id]);
         await client.query("UPDATE stockroom.sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL", [reset.user_id]);
@@ -3931,6 +4009,182 @@ export async function createAuthApi(pool, options = {}) {
       setCookies(res, clearCookies(config, secure));
       json(res, 204, null);
       await saveSecurityEvent(req, "password_reset_completed", result);
+      return true;
+    }
+
+    const teamMatch = new RegExp(`^${API}/tenants/(${UUID})/team$`, "i").exec(path);
+    if (method === "GET" && teamMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const tenantId = teamMatch[1].toLowerCase();
+      const team = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "members.read");
+        const scopeFilter = ["tenant_owner", "administrator"].includes(actor.role) ? "" : `
+          AND (EXISTS (SELECT 1 FROM stockroom.membership_branch_scopes ts JOIN stockroom.membership_branch_scopes xs ON xs.tenant_id=ts.tenant_id AND xs.branch_id=ts.branch_id WHERE ts.tenant_id=m.tenant_id AND ts.membership_id=m.id AND xs.membership_id=$2)
+            OR EXISTS (SELECT 1 FROM stockroom.membership_warehouse_scopes ts JOIN stockroom.membership_warehouse_scopes xs ON xs.tenant_id=ts.tenant_id AND xs.warehouse_id=ts.warehouse_id WHERE ts.tenant_id=m.tenant_id AND ts.membership_id=m.id AND xs.membership_id=$2)
+            OR EXISTS (SELECT 1 FROM stockroom.membership_warehouse_scopes ts JOIN stockroom.warehouses w ON w.tenant_id=ts.tenant_id AND w.id=ts.warehouse_id JOIN stockroom.membership_branch_scopes xs ON xs.tenant_id=ts.tenant_id AND xs.branch_id=w.branch_id WHERE ts.tenant_id=m.tenant_id AND ts.membership_id=m.id AND xs.membership_id=$2))
+          AND NOT EXISTS (SELECT 1 FROM stockroom.membership_branch_scopes ts WHERE ts.membership_id=m.id AND NOT EXISTS (SELECT 1 FROM stockroom.membership_branch_scopes xs WHERE xs.membership_id=$2 AND xs.branch_id=ts.branch_id))
+          AND NOT EXISTS (SELECT 1 FROM stockroom.membership_warehouse_scopes ts JOIN stockroom.warehouses w ON w.tenant_id=ts.tenant_id AND w.id=ts.warehouse_id WHERE ts.tenant_id=m.tenant_id AND ts.membership_id=m.id AND NOT (EXISTS (SELECT 1 FROM stockroom.membership_warehouse_scopes xs WHERE xs.membership_id=$2 AND xs.warehouse_id=ts.warehouse_id) OR EXISTS (SELECT 1 FROM stockroom.membership_branch_scopes xs WHERE xs.membership_id=$2 AND xs.branch_id=w.branch_id)))`;
+        const params = scopeFilter ? [tenantId, actor.membership_id] : [tenantId];
+        const { rows } = await client.query(
+          `SELECT m.id,m.user_id,u.email,u.display_name,u.mobile,m.status,m.created_at,r.id AS role_id,r.key AS role,r.name AS role_name
+             FROM stockroom.memberships m
+             JOIN stockroom.users u ON u.id=m.user_id
+             JOIN stockroom.roles r ON r.id=m.role_id
+             WHERE m.tenant_id=$1 AND m.status IN ('active','suspended','removed') ${scopeFilter}
+            ORDER BY CASE m.status WHEN 'active' THEN 0 ELSE 1 END,u.display_name NULLS LAST,u.email,m.id`, params
+        );
+        const ids = rows.map((member) => member.id);
+        const [{ rows: branchRows }, { rows: warehouseRows }] = await Promise.all([
+          ids.length ? client.query("SELECT membership_id,branch_id FROM stockroom.membership_branch_scopes WHERE tenant_id=$1 AND membership_id=ANY($2::uuid[])", [tenantId, ids]) : { rows: [] },
+          ids.length ? client.query("SELECT membership_id,warehouse_id FROM stockroom.membership_warehouse_scopes WHERE tenant_id=$1 AND membership_id=ANY($2::uuid[])", [tenantId, ids]) : { rows: [] },
+        ]);
+        const members = rows.map((member) => ({
+           id: member.id, userId: member.user_id, canEdit: member.user_id !== session.user_id && TEAM_ASSIGNABLE_ROLES.has(member.role), name: member.display_name || member.email, email: member.email,
+          mobile: member.mobile || null, role: member.role, roleName: member.role_name, status: member.status, createdAt: member.created_at,
+          branches: branchRows.filter((scope) => scope.membership_id === member.id).map((scope) => scope.branch_id),
+          warehouses: warehouseRows.filter((scope) => scope.membership_id === member.id).map((scope) => scope.warehouse_id),
+        }));
+        const canManage = actor.permissions.has("members.manage") && ["tenant_owner", "administrator"].includes(actor.role);
+        const roles = [];
+        if (canManage) {
+          const { rows: roleRows } = await client.query("SELECT id,key,name FROM stockroom.roles WHERE key <> ALL($1::text[]) ORDER BY name,key", [["tenant_owner", "administrator"]]);
+          for (const role of roleRows.filter((item) => TEAM_ASSIGNABLE_ROLES.has(item.key))) {
+            const { rowCount: configured } = await client.query("SELECT 1 FROM stockroom.tenant_role_permission_sets WHERE tenant_id=$1 AND role_id=$2", [tenantId, role.id]);
+            const { rows: permissions } = configured
+              ? await client.query("SELECT p.key FROM stockroom.tenant_role_permissions trp JOIN stockroom.permissions p ON p.id=trp.permission_id WHERE trp.tenant_id=$1 AND trp.role_id=$2 ORDER BY p.key", [tenantId, role.id])
+              : await client.query("SELECT p.key FROM stockroom.role_permissions rp JOIN stockroom.permissions p ON p.id=rp.permission_id WHERE rp.role_id=$1 ORDER BY p.key", [role.id]);
+            roles.push({ key: role.key, name: role.name, permissions: permissions.map((item) => item.key) });
+          }
+        }
+        const { rows: permissionRows } = canManage
+          ? await client.query("SELECT key,description FROM stockroom.permissions WHERE key <> ALL($1::text[]) ORDER BY key", [[...TEAM_RESERVED_PERMISSIONS]])
+          : { rows: [] };
+        return { members, roles, permissions: permissionRows, canManage };
+      });
+      json(res, 200, team);
+      return true;
+    }
+
+    const memberCollection = new RegExp(`^${API}/tenants/(${UUID})/members$`, "i").exec(path);
+    if (method === "POST" && memberCollection) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      if (!await rateLimit(req, keyedHash(config.rateSecret, `team-create:${session.user_id}`), 10, 60 * 60)) throw new HttpError(429, "rate_limited");
+      const input = teamMemberInput(await readJson(req));
+      if (!TEAM_ASSIGNABLE_ROLES.has(input.role)) throw new HttpError(403, "forbidden");
+      let passwordHash;
+      try { passwordHash = await doHash(input.password); }
+      catch (error) { if (error instanceof BusyError) throw new HttpError(503, "authentication_busy"); throw error; }
+      const tenantId = memberCollection[1].toLowerCase();
+      let member;
+      try {
+        member = await transaction(async (client) => {
+          await lockLocationTenant(client, tenantId);
+          const actor = await getUserPermissions(client, session, tenantId);
+          if (!["tenant_owner", "administrator"].includes(actor.role)) throw new HttpError(403, "forbidden");
+          const { rows: [role] } = await client.query("SELECT id,key,name FROM stockroom.roles WHERE key=$1", [input.role]);
+          if (!role || !TEAM_ASSIGNABLE_ROLES.has(role.key)) throw new HttpError(400, "invalid_role");
+          await validateInviteScopes(client, tenantId, actor, role, input.branches, input.warehouses);
+          await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`${tenantId}:${input.email}`]);
+          await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [keyedHash(config.rateSecret, `signup-lock:${input.email}`)]);
+          const { rows: [existingUser] } = await client.query("SELECT id FROM stockroom.users WHERE email_normalized=$1 FOR UPDATE", [input.email]);
+          if (existingUser) {
+            const { rows: [membership] } = await client.query("SELECT status FROM stockroom.memberships WHERE tenant_id=$1 AND user_id=$2", [tenantId, existingUser.id]);
+            if (membership) throw new HttpError(409, membership.status === "removed" ? "membership_removed" : "membership_exists");
+            throw new HttpError(409, "account_exists");
+          }
+          const { rowCount: existingInvite } = await client.query("SELECT 1 FROM stockroom.invitations WHERE tenant_id=$1 AND email_normalized=$2 AND accepted_at IS NULL AND revoked_at IS NULL", [tenantId, input.email]);
+          if (existingInvite) throw new HttpError(409, "invitation_exists");
+          const { rows: [user] } = await client.query(
+            `INSERT INTO stockroom.users(email,email_normalized,password_hash,display_name,mobile,password_login_enabled,must_change_password)
+             VALUES ($1,$2,$3,$4,$5,true,true) RETURNING id,email,display_name,mobile`,
+            [input.email, input.email, passwordHash, input.name, input.mobile]
+          );
+          const { rows: [membership] } = await client.query("INSERT INTO stockroom.memberships(tenant_id,user_id,role_id,status) VALUES ($1,$2,$3,'active') RETURNING id,status,created_at", [tenantId, user.id, role.id]);
+          for (const branchId of input.branches) await client.query("INSERT INTO stockroom.membership_branch_scopes(tenant_id,membership_id,branch_id) VALUES ($1,$2,$3)", [tenantId, membership.id, branchId]);
+          for (const warehouseId of input.warehouses) await client.query("INSERT INTO stockroom.membership_warehouse_scopes(tenant_id,membership_id,warehouse_id) VALUES ($1,$2,$3)", [tenantId, membership.id, warehouseId]);
+          await auditLocation(client, req, tenantId, session.user_id, "team.member_created", "membership", membership.id, { role: role.key, branches: input.branches, warehouses: input.warehouses });
+          return { id: membership.id, userId: user.id, name: user.display_name, email: user.email, mobile: user.mobile, role: role.key, roleName: role.name, status: membership.status, createdAt: membership.created_at, branches: input.branches, warehouses: input.warehouses, mustChangePassword: true };
+        });
+      } catch (error) {
+        if (error.code === "23505") throw new HttpError(409, "account_exists");
+        throw error;
+      }
+      json(res, 201, { member });
+      return true;
+    }
+
+    const memberAction = new RegExp(`^${API}/tenants/(${UUID})/members/(${UUID})$`, "i").exec(path);
+    if (method === "PATCH" && memberAction) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      if (!await rateLimit(req, keyedHash(config.rateSecret, `team-update:${session.user_id}`), 30, 60 * 60)) throw new HttpError(429, "rate_limited");
+      const body = await readJson(req);
+      requireKeys(body, ["role", "branches", "warehouses", "status"]);
+      if (!TEAM_ASSIGNABLE_ROLES.has(body.role) || !["active", "suspended"].includes(body.status)) throw new HttpError(400, "validation_failed");
+      const [, tenantId, membershipId] = memberAction.map((value) => value.toLowerCase());
+      const result = await transaction(async (client) => {
+        await lockLocationTenant(client, tenantId);
+        const actor = await getUserPermissions(client, session, tenantId);
+        if (!["tenant_owner", "administrator"].includes(actor.role)) throw new HttpError(403, "forbidden");
+        const { rows: [current] } = await client.query(
+          `SELECT m.id,m.user_id,m.status,r.key AS current_role FROM stockroom.memberships m
+            JOIN stockroom.roles r ON r.id=m.role_id WHERE m.tenant_id=$1 AND m.id=$2 FOR UPDATE OF m`,
+          [tenantId, membershipId]
+        );
+        if (!current) throw new HttpError(404, "not_found");
+        if (current.user_id === session.user_id || !TEAM_ASSIGNABLE_ROLES.has(current.current_role)) throw new HttpError(409, "protected_member");
+        const { rows: [role] } = await client.query("SELECT id,key,name FROM stockroom.roles WHERE key=$1", [body.role]);
+        if (!role || !TEAM_ASSIGNABLE_ROLES.has(role.key)) throw new HttpError(400, "invalid_role");
+        await validateInviteScopes(client, tenantId, actor, role, body.branches, body.warehouses);
+        await client.query("UPDATE stockroom.memberships SET role_id=$3,status=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, membershipId, role.id, body.status]);
+        await client.query("DELETE FROM stockroom.membership_branch_scopes WHERE tenant_id=$1 AND membership_id=$2", [tenantId, membershipId]);
+        await client.query("DELETE FROM stockroom.membership_warehouse_scopes WHERE tenant_id=$1 AND membership_id=$2", [tenantId, membershipId]);
+        for (const branchId of body.branches) await client.query("INSERT INTO stockroom.membership_branch_scopes(tenant_id,membership_id,branch_id) VALUES ($1,$2,$3)", [tenantId, membershipId, branchId]);
+        for (const warehouseId of body.warehouses) await client.query("INSERT INTO stockroom.membership_warehouse_scopes(tenant_id,membership_id,warehouse_id) VALUES ($1,$2,$3)", [tenantId, membershipId, warehouseId]);
+        await auditLocation(client, req, tenantId, session.user_id, "team.member_updated", "membership", membershipId, { fromRole: current.current_role, role: role.key, status: body.status, branches: body.branches, warehouses: body.warehouses });
+        return { id: membershipId, role: role.key, roleName: role.name, status: body.status, branches: body.branches, warehouses: body.warehouses };
+      });
+      json(res, 200, { member: result });
+      return true;
+    }
+
+    const rolePermissionsMatch = new RegExp(`^${API}/tenants/(${UUID})/roles/([a-z_]{1,50})/permissions$`, "i").exec(path);
+    if (method === "PUT" && rolePermissionsMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      if (!await rateLimit(req, keyedHash(config.rateSecret, `role-permissions:${session.user_id}`), 30, 60 * 60)) throw new HttpError(429, "rate_limited");
+      const body = await readJson(req);
+      requireKeys(body, ["permissions"]);
+      if (!Array.isArray(body.permissions) || body.permissions.length > 100 || new Set(body.permissions).size !== body.permissions.length || body.permissions.some((key) => typeof key !== "string" || TEAM_RESERVED_PERMISSIONS.has(key))) throw new HttpError(400, "validation_failed");
+      const selected = new Set(body.permissions);
+      for (const [permission, required] of Object.entries(TEAM_PERMISSION_REQUIREMENTS)) if (selected.has(permission) && !selected.has(required)) throw new HttpError(400, "permission_dependency", { [permission]: `Also enable ${required}.` });
+      const [, tenantId, rawRoleKey] = rolePermissionsMatch;
+      const roleKey = rawRoleKey.toLowerCase();
+      const updated = await transaction(async (client) => {
+        await lockLocationTenant(client, tenantId.toLowerCase());
+        const actor = await getUserPermissions(client, session, tenantId.toLowerCase());
+        if (!["tenant_owner", "administrator"].includes(actor.role)) throw new HttpError(403, "forbidden");
+        if (!TEAM_ASSIGNABLE_ROLES.has(roleKey)) throw new HttpError(403, "forbidden");
+        const { rows: [role] } = await client.query("SELECT id,key,name FROM stockroom.roles WHERE key=$1", [roleKey]);
+        if (!role) throw new HttpError(404, "not_found");
+        const { rows: permissionRows } = await client.query("SELECT id,key FROM stockroom.permissions WHERE key=ANY($1::text[])", [body.permissions]);
+        if (permissionRows.length !== selected.size) throw new HttpError(400, "invalid_permission");
+        await client.query(
+          `INSERT INTO stockroom.tenant_role_permission_sets(tenant_id,role_id,updated_by) VALUES ($1,$2,$3)
+           ON CONFLICT (tenant_id,role_id) DO UPDATE SET updated_by=EXCLUDED.updated_by,updated_at=now()`,
+          [tenantId.toLowerCase(), role.id, session.user_id]
+        );
+        await client.query("DELETE FROM stockroom.tenant_role_permissions WHERE tenant_id=$1 AND role_id=$2", [tenantId.toLowerCase(), role.id]);
+        for (const permission of permissionRows) await client.query("INSERT INTO stockroom.tenant_role_permissions(tenant_id,role_id,permission_id) VALUES ($1,$2,$3)", [tenantId.toLowerCase(), role.id, permission.id]);
+        await auditLocation(client, req, tenantId.toLowerCase(), session.user_id, "team.role_permissions_updated", "role", role.id, { role: role.key, permissions: [...selected].sort() });
+        return { key: role.key, name: role.name, permissions: [...selected].sort() };
+      });
+      json(res, 200, { role: updated });
       return true;
     }
 

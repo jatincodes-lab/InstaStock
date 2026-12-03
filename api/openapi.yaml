@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Stockroom Authentication API
   version: 1.0.0
-  description: Password and Google sign-in, self-service workspace signup, password recovery, sessions, and tenant invitations.
+  description: Password and Google sign-in, self-service workspace signup, password recovery, sessions, tenant invitations, and tenant team access.
 servers:
   - url: /
 security: []
@@ -173,6 +173,140 @@ paths:
         '401': { description: Session is absent, expired, or revoked. }
         '403': { $ref: '#/components/responses/CsrfError' }
         '409': { description: Set up password sign-in before disconnecting Google. }
+  /api/v1/auth/password/change:
+    post:
+      summary: Change a password, including a required first-sign-in change
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, maxLength: 1024 }
+                newPassword: { type: string, minLength: 15, maxLength: 128 }
+      responses:
+        '204': { description: Password changed; other sessions and outstanding reset tokens revoked. }
+        '400': { description: Password validation failed or the new password matches the current one. }
+        '401': { description: Session or current password is invalid. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/tenants/{tenantId}/permissions:
+    get:
+      summary: Read the signed-in user's effective permissions for a tenant
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+      responses:
+        '200': { description: Effective permission keys for this tenant's current role. }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Tenant membership is unavailable. }
+  /api/v1/tenants/{tenantId}/team:
+    get:
+      summary: List team members and editable staff roles
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+      responses:
+        '200': { description: Members visible within the caller's location scope; role permissions are included for managers. }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Membership or members.read permission is unavailable. }
+  /api/v1/tenants/{tenantId}/members:
+    post:
+      summary: Create a staff account and tenant membership
+      description: Requires members.manage and a tenant owner or administrator. Creates account, membership, location scopes, and audit record atomically. The member must change the initial password at first sign-in. Existing accounts are never overwritten.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, email, mobile, password, role, branches, warehouses]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 150 }
+                email: { type: string, format: email, maxLength: 254 }
+                mobile: { type: string, minLength: 7, maxLength: 25 }
+                password: { type: string, minLength: 15, maxLength: 128, description: One-time initial password; share securely. }
+                role: { type: string, enum: [branch_manager, warehouse_operator, sales_staff, purchasing_staff, viewer] }
+                branches: { type: array, maxItems: 100, items: { type: string, format: uuid } }
+                warehouses: { type: array, maxItems: 100, items: { type: string, format: uuid } }
+      responses:
+        '201': { description: Staff account and membership created. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { description: Caller cannot manage members. }
+        '409': { description: Account, membership, or invitation already exists. }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/tenants/{tenantId}/members/{membershipId}:
+    patch:
+      summary: Change a staff member's role, status, and location scope
+      description: Owners and administrators can update non-privileged staff memberships and restore removed staff. A caller cannot edit their own membership.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: membershipId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role, branches, warehouses, status]
+              properties:
+                role: { type: string, enum: [branch_manager, warehouse_operator, sales_staff, purchasing_staff, viewer] }
+                branches: { type: array, maxItems: 100, items: { type: string, format: uuid } }
+                warehouses: { type: array, maxItems: 100, items: { type: string, format: uuid } }
+                status: { type: string, enum: [active, suspended] }
+      responses:
+        '200': { description: Membership updated. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { description: Caller cannot manage members. }
+        '404': { description: Membership is unavailable. }
+        '409': { description: Protected membership cannot be changed. }
+  /api/v1/tenants/{tenantId}/roles/{roleKey}/permissions:
+    put:
+      summary: Replace a staff role's tenant-specific permission set
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: roleKey
+          in: path
+          required: true
+          schema: { type: string, enum: [branch_manager, warehouse_operator, sales_staff, purchasing_staff, viewer] }
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [permissions]
+              properties:
+                permissions: { type: array, maxItems: 100, uniqueItems: true, items: { type: string } }
+      responses:
+        '200': { description: Tenant-specific role permissions saved and audited. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { description: Caller cannot manage members or permission is reserved. }
+        '404': { description: Tenant or role is unavailable. }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api/v1/tenants/{tenantId}/workspace:
     get:
       summary: Load the signed-in user's tenant and permitted locations

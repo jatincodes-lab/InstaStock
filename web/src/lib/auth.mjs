@@ -25,6 +25,7 @@ function browserCsrfCookie() {
 function isSession(value) {
   return value && typeof value === "object" &&
     value.user && typeof value.user.id === "string" && typeof value.user.email === "string" &&
+    (value.user.mustChangePassword === undefined || typeof value.user.mustChangePassword === "boolean") &&
     Array.isArray(value.memberships) && value.memberships.every((membership) =>
       typeof membership.tenantId === "string" && typeof membership.name === "string" && typeof membership.role === "string" &&
       typeof membership.tenantWide === "boolean" && Array.isArray(membership.branches) && Array.isArray(membership.warehouses));
@@ -217,6 +218,54 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
         if (error instanceof AuthError && error.status === 401) return null;
         throw error;
       }
+    },
+
+    async permissions(tenantId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/permissions`, { root: "/api/v1" });
+      if (!Array.isArray(result?.permissions) || !result.permissions.every((key) => typeof key === "string")) throw new AuthError(0, "invalid_response");
+      return result.permissions;
+    },
+
+    async team(tenantId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/team`, { root: "/api/v1" });
+      if (!Array.isArray(result?.members) || typeof result.canManage !== "boolean" || !Array.isArray(result.roles) || !Array.isArray(result.permissions)) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async createTeamMember(tenantId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/members`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+      if (!result?.member || typeof result.member.id !== "string") throw new AuthError(0, "invalid_response");
+      return result.member;
+    },
+
+    async updateTeamMember(tenantId, membershipId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/members/${encodeURIComponent(membershipId)}`, { root: "/api/v1", method: "PATCH", body: input, csrfToken: await csrfToken() });
+      if (!result?.member || typeof result.member.id !== "string") throw new AuthError(0, "invalid_response");
+      return result.member;
+    },
+
+    async updateRolePermissions(tenantId, role, permissions) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/roles/${encodeURIComponent(role)}/permissions`, { root: "/api/v1", method: "PUT", body: { permissions }, csrfToken: await csrfToken() });
+      if (!result?.role || result.role.key !== role || !Array.isArray(result.role.permissions)) throw new AuthError(0, "invalid_response");
+      return result.role;
+    },
+
+    async invitations(tenantId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/invitations`, { root: "/api/v1" });
+      if (!Array.isArray(result?.invitations)) throw new AuthError(0, "invalid_response");
+      return result.invitations;
+    },
+
+    async createInvitation(tenantId, input) {
+      await request(`/tenants/${encodeURIComponent(tenantId)}/invitations`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+    },
+
+    async invitationAction(tenantId, invitationId, action) {
+      await request(`/tenants/${encodeURIComponent(tenantId)}/invitations/${encodeURIComponent(invitationId)}/${action}`, { root: "/api/v1", method: "POST", csrfToken: await csrfToken() });
+    },
+
+    async changePassword(currentPassword, newPassword) {
+      await request("/password/change", { method: "POST", body: { currentPassword, newPassword }, csrfToken: await csrfToken() });
     },
 
     async accountSecurity() {

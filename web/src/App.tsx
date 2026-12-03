@@ -143,6 +143,44 @@ function GoogleButton({ label }: { label: string }) {
   </button>;
 }
 
+function FirstLoginPasswordScreen({ email }: { email: string }) {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (newPassword !== confirmPassword) { setMessage("The new passwords do not match."); return; }
+    setPending(true); setMessage("");
+    try {
+      await auth.changePassword(currentPassword, newPassword);
+      window.location.assign("/");
+    } catch (error) {
+      const code = error instanceof AuthError ? error.code : "";
+      setMessage(code === "invalid_credentials" ? "The initial password is incorrect." : code === "password_unchanged" ? "Choose a password different from the initial password." : code === "validation_failed" ? "Choose a password with at least 15 characters." : code === "rate_limited" ? "Too many attempts. Wait and try again." : "Password update failed. Please try again.");
+      setPending(false);
+    }
+  }
+
+  async function signOut() {
+    try { await auth.logout(); } finally { window.location.assign("/"); }
+  }
+
+  return <main className="page-frame"><section className="app-shell"><div className="login-layout"><WelcomePanel /><section className="form-panel"><div className="form-content">
+    <div className="form-intro"><div className="form-icon"><KeyRound size={20} /></div><p className="form-kicker">FIRST SIGN-IN</p><h2>Set your personal password</h2><p className="form-subtitle">Your administrator created a one-time password for {email}. Choose a private password before continuing.</p></div>
+    <form className="signin-form" onSubmit={submit}>
+      <div className="field-group"><Label htmlFor="initial-password">Initial password</Label><Input id="initial-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required /></div>
+      <div className="field-group"><Label htmlFor="personal-password">New password</Label><Input id="personal-password" type="password" autoComplete="new-password" minLength={15} maxLength={128} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required /><span className="field-hint">Use at least 15 characters.</span></div>
+      <div className="field-group"><Label htmlFor="confirm-personal-password">Confirm new password</Label><Input id="confirm-personal-password" type="password" autoComplete="new-password" minLength={15} maxLength={128} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required /></div>
+      {message && <p className="form-message" role="alert">{message}</p>}
+      <Button type="submit" className="submit-button" disabled={pending}>{pending ? "Updating…" : "Save password"}<ArrowRight size={17} /></Button>
+      <button type="button" className="back-link" onClick={signOut}>Sign out</button>
+    </form>
+  </div><div className="form-footnote"><span>SECURE WORKSPACE</span><span>© 2026 Stockroom</span></div></section></div></section></main>;
+}
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>(routeScreen);
   const [session, setSession] = useState<Session | null>(null);
@@ -199,7 +237,7 @@ export default function App() {
       if (active && current) {
         setSession(current);
         setSelectedTenant(current.memberships[0]?.tenantId || "");
-        if (current.memberships.length === 1) {
+        if (!current.user.mustChangePassword && current.memberships.length === 1) {
           setCheckingStep("workspace");
           try {
             const savedWorkspace = await auth.workspace(current.memberships[0].tenantId);
@@ -207,7 +245,7 @@ export default function App() {
           } catch (error) {
             if (active) handleWorkspaceError(error);
           }
-        } else setScreen("signedin");
+        } else if (!current.user.mustChangePassword) setScreen("signedin");
       }
     }).catch((error: unknown) => {
       if (active) setMessage(errorMessage(error, "session"));
@@ -271,10 +309,10 @@ export default function App() {
       setSelectedTenant(current.memberships[0]?.tenantId || "");
       setPassword("");
       window.history.replaceState(null, "", "/");
-      if (current.memberships.length === 1) {
+      if (!current.user.mustChangePassword && current.memberships.length === 1) {
         try { setWorkspace(await auth.workspace(current.memberships[0].tenantId)); }
         catch (error) { handleWorkspaceError(error); }
-      } else setScreen("signedin");
+      } else if (!current.user.mustChangePassword) setScreen("signedin");
     } catch (error) {
       setMessage(errorMessage(error, "signin"));
       if (error instanceof AuthError && error.code === "invalid_credentials") setPassword("");
@@ -368,6 +406,7 @@ export default function App() {
   const activeMembership = session?.memberships.find((membership) => membership.tenantId === selectedTenant);
 
   if (checkingSession || checkingGoogleSignup) return <SessionCheckingScreen step={checkingStep} />;
+  if (session?.user.mustChangePassword) return <FirstLoginPasswordScreen email={session.user.email} />;
   if (screen === "notfound") return <RecoveryScreen kind="notfound" onHome={returnHome} />;
   if (screen === "restricted") return <RecoveryScreen kind="restricted" onHome={returnHome} />;
   if (workspace && session) return <ConfirmDialogProvider><Dashboard workspace={workspace} onSignOut={signOut} /></ConfirmDialogProvider>;

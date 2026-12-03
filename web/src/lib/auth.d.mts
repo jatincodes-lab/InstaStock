@@ -29,9 +29,17 @@ export type Membership = {
 };
 
 export type Session = {
-  user: { id: string; email: string };
+  user: { id: string; email: string; mustChangePassword?: boolean };
   memberships: Membership[];
 };
+
+export type TeamMember = {
+  id: string; userId?: string; canEdit?: boolean; name: string; email: string; mobile: string | null;
+  role: string; roleName?: string; status: "active" | "suspended" | "removed"; createdAt?: string;
+  branches: string[]; warehouses: string[]; mustChangePassword?: boolean;
+};
+export type TeamRole = { key: string; name: string; permissions: string[] };
+export type TeamInvitation = { id: string; email: string; role: string; createdAt: string; expiresAt: string; status: "pending" | "accepted" | "revoked" | "expired" };
 
 export type AccountSecurity = {
   email: string;
@@ -52,6 +60,15 @@ export function createAuthClient(options?: {
   readCsrf?: () => string;
 }): {
   session(): Promise<Session | null>;
+  permissions(tenantId: string): Promise<string[]>;
+  team(tenantId: string): Promise<{ members: TeamMember[]; roles: TeamRole[]; permissions: Array<{ key: string; description: string }>; canManage: boolean }>;
+  createTeamMember(tenantId: string, input: { name: string; email: string; mobile: string; password: string; role: string; branches: string[]; warehouses: string[] }): Promise<TeamMember>;
+  updateTeamMember(tenantId: string, membershipId: string, input: { role: string; branches: string[]; warehouses: string[]; status: "active" | "suspended" }): Promise<TeamMember>;
+  updateRolePermissions(tenantId: string, role: string, permissions: string[]): Promise<TeamRole>;
+  invitations(tenantId: string): Promise<TeamInvitation[]>;
+  createInvitation(tenantId: string, input: { email: string; role: string; branches: string[]; warehouses: string[] }): Promise<void>;
+  invitationAction(tenantId: string, invitationId: string, action: "resend" | "revoke"): Promise<void>;
+  changePassword(currentPassword: string, newPassword: string): Promise<void>;
   accountSecurity(): Promise<AccountSecurity>;
   startGoogleLink(): Promise<string>;
   unlinkGoogle(): Promise<void>;
