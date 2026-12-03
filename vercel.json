@@ -17,19 +17,19 @@
     },
     {
       "source": "/signup",
-      "destination": { "service": "web", "path": "/index.html" }
+      "destination": { "service": "web", "path": "/" }
     },
     {
       "source": "/forgot-password",
-      "destination": { "service": "web", "path": "/index.html" }
+      "destination": { "service": "web", "path": "/" }
     },
     {
       "source": "/reset-password",
-      "destination": { "service": "web", "path": "/index.html" }
+      "destination": { "service": "web", "path": "/" }
     },
     {
       "source": "/access-denied",
-      "destination": { "service": "web", "path": "/index.html" }
+      "destination": { "service": "web", "path": "/" }
     },
     {
       "source": "/(.*)",
