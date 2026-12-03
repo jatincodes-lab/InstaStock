@@ -142,6 +142,17 @@ function isCategoryReport(value) {
     (value.summary.amount === null || decimal(value.summary.amount)) && (value.summary.taxAmount === null || decimal(value.summary.taxAmount)) && Number.isSafeInteger(value.summary.lowStockCount) && value.summary.lowStockCount >= 0 && Number.isSafeInteger(value.summary.unvaluedCount) && value.summary.unvaluedCount >= 0;
 }
 
+function isStockStatementReport(value) {
+  const decimal = (item) => typeof item === "string" && /^-?\d+(?:\.\d+)?$/.test(item);
+  return value && UUID.test(value.warehouseId) && typeof value.from === "string" && /^\d{4}-\d\d-\d\d$/.test(value.from) &&
+    Number.isSafeInteger(value.total) && value.total >= 0 && Number.isSafeInteger(value.limit) && value.limit >= 1 && value.limit <= 100 &&
+    Number.isSafeInteger(value.offset) && value.offset >= 0 && typeof value.canReadCosts === "boolean" && value.summary &&
+    (value.summary.currentValue === null || decimal(value.summary.currentValue)) &&
+    Number.isSafeInteger(value.summary.unvaluedCount) && value.summary.unvaluedCount >= 0 && Array.isArray(value.rows) && value.rows.length <= value.limit &&
+    value.rows.every((row) => UUID.test(row.productId) && typeof row.sku === "string" && typeof row.name === "string" && typeof row.unit === "string" &&
+      ["openingQuantity", "receivedQuantity", "transferInQuantity", "transferOutQuantity", "salesQuantity", "otherQuantity", "closingQuantity"].every((field) => decimal(row[field])) && (row.currentValue === undefined || decimal(row.currentValue)));
+}
+
 function isStock(value) {
   return value && typeof value.id === "string" && typeof value.productId === "string" && typeof value.warehouseId === "string" &&
     typeof value.quantity === "number" && Number.isFinite(value.quantity) && value.quantity > 0 &&
@@ -535,6 +546,13 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       if (input.categoryId !== "all") query.set("categoryId", input.categoryId);
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/reports?${query}`, { root: "/api/v1" });
       if (!isCategoryReport(result) || result.type !== input.type || result.warehouseId !== input.warehouseId) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async stockStatementReport(tenantId, input) {
+      const query = new URLSearchParams({ warehouseId: input.warehouseId, from: input.from, limit: String(input.limit), offset: String(input.offset) });
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/reports/stock-statement?${query}`, { root: "/api/v1" });
+      if (!isStockStatementReport(result) || result.warehouseId !== input.warehouseId || result.from !== input.from) throw new AuthError(0, "invalid_response");
       return result;
     },
 

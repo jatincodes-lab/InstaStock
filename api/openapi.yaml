@@ -1106,6 +1106,32 @@ paths:
         '403': { $ref: '#/components/responses/CsrfError' }
         '404': { description: Tenant, permission, product, or warehouse scope not found. }
         '409': { description: Insufficient stock, stale stock, or idempotency conflict. }
+  /api/v1/tenants/{tenantId}/reports/stock-statement:
+    get:
+      summary: Read a warehouse stock statement
+      description: Requires reports.read, stock.read, and warehouse scope. Opening quantities are measured before the selected start date; receipts, transfers, sales, adjustments, returns, current balances, and current value are reported separately. Current value is omitted without reports.cost.read.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: warehouseId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 100 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
+      responses:
+        '200': { description: Paginated product statement and warehouse totals through today. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Tenant, permission, or warehouse scope not found. }
   /api/v1/tenants/{tenantId}/warehouses/{warehouseId}/opening-stock:
     get:
       summary: Load opening stock for an authorized warehouse

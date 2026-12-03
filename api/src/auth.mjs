@@ -3103,6 +3103,88 @@ export async function createAuthApi(pool, options = {}) {
       json(res, 201, result); return true;
     }
 
+    const stockStatementMatch = new RegExp(`^${API}/tenants/(${UUID})/reports/stock-statement$`, "i").exec(path);
+    if (method === "GET" && stockStatementMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const params = new URL(req.url, "http://localhost").searchParams;
+      const warehouseId = params.get("warehouseId");
+      const from = params.get("from");
+      const requestedLimit = params.get("limit") ?? "100";
+      const requestedOffset = params.get("offset") ?? "0";
+      const queryKeys = [...params.keys()];
+      const today = new Date().toISOString().slice(0, 10);
+      if (queryKeys.some((key) => !["warehouseId", "from", "limit", "offset"].includes(key)) || new Set(queryKeys).size !== queryKeys.length ||
+        !new RegExp(`^${UUID}$`, "i").test(warehouseId || "") || !validDate(from) || from > today ||
+        Date.parse(`${today}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 5 * 366 * 86400000 ||
+        !/^\d{1,3}$/.test(requestedLimit) || Number(requestedLimit) < 1 || Number(requestedLimit) > 100 ||
+        !/^\d{1,7}$/.test(requestedOffset) || Number(requestedOffset) > 1000000) throw new HttpError(400, "validation_failed");
+      const tenantId = stockStatementMatch[1].toLowerCase();
+      const limit = Number(requestedLimit);
+      const offset = Number(requestedOffset);
+      const statement = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "reports.read");
+        if (!actor.permissions.has("stock.read")) throw new HttpError(404, "not_found");
+        await warehouseAccess(client, tenantId, actor, warehouseId.toLowerCase());
+        const canReadCosts = actor.permissions.has("reports.cost.read");
+        const { rows: [data] } = await client.query(
+          `WITH movement_totals AS (
+             SELECT m.product_id,
+                    COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date<$3::date),0)::numeric AS opening_quantity,
+                    COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type='receipt'),0)::numeric AS received_quantity,
+                    COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type='transfer_receive'),0)::numeric AS transfer_in_quantity,
+                    COALESCE(-sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type='transfer_ship'),0)::numeric AS transfer_out_quantity,
+                    COALESCE(-sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type='issue'),0)::numeric AS sales_quantity,
+                    COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type IN ('adjustment','return','reversal')),0)::numeric AS other_quantity
+               FROM stockroom.stock_movements m
+              WHERE m.tenant_id=$1 AND m.warehouse_id=$2 AND m.location_type='warehouse'
+              GROUP BY m.product_id
+           ), balance_totals AS (
+             SELECT product_id,sum(quantity_on_hand)::numeric AS closing_quantity
+               FROM stockroom.stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 GROUP BY product_id
+           ), product_rows AS (
+             SELECT p.id AS product_id,p.sku,p.name,u.name AS unit,
+                    COALESCE(mt.opening_quantity,0)::text AS opening_quantity,
+                    COALESCE(mt.received_quantity,0)::text AS received_quantity,
+                    COALESCE(mt.transfer_in_quantity,0)::text AS transfer_in_quantity,
+                    COALESCE(mt.transfer_out_quantity,0)::text AS transfer_out_quantity,
+                    COALESCE(mt.sales_quantity,0)::text AS sales_quantity,
+                    COALESCE(mt.other_quantity,0)::text AS other_quantity,
+                    COALESCE(bt.closing_quantity,0)::text AS closing_quantity,
+                    ${canReadCosts ? "CASE WHEN COALESCE(bt.closing_quantity,0)=0 THEN '0'::text ELSE v.inventory_value::text END" : "NULL::text"} AS current_value
+               FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
+               LEFT JOIN movement_totals mt ON mt.product_id=p.id
+               LEFT JOIN balance_totals bt ON bt.product_id=p.id
+               ${canReadCosts ? "LEFT JOIN stockroom.stock_valuations v ON v.tenant_id=p.tenant_id AND v.warehouse_id=$2 AND v.product_id=p.id" : ""}
+              WHERE p.tenant_id=$1 AND (p.status='active' OR bt.product_id IS NOT NULL OR mt.product_id IS NOT NULL)
+           ), statement_rows AS (
+             SELECT * FROM product_rows
+              WHERE opening_quantity::numeric<>0 OR received_quantity::numeric<>0 OR transfer_in_quantity::numeric<>0 OR
+                    transfer_out_quantity::numeric<>0 OR sales_quantity::numeric<>0 OR other_quantity::numeric<>0 OR closing_quantity::numeric<>0
+           )
+            SELECT count(*)::int AS total,
+                  ${canReadCosts ? "CASE WHEN count(*) FILTER (WHERE closing_quantity::numeric>0 AND current_value IS NULL)>0 THEN NULL ELSE COALESCE(sum(current_value::numeric),0)::text END" : "NULL::text"} AS current_value,
+                  ${canReadCosts ? "count(*) FILTER (WHERE closing_quantity::numeric>0 AND current_value IS NULL)::int" : "0::int"} AS unvalued_count,
+                  (SELECT jsonb_agg(to_jsonb(page_row)) FROM (SELECT * FROM statement_rows ORDER BY lower(name),lower(sku),product_id LIMIT $4 OFFSET $5) page_row) AS rows
+             FROM statement_rows`,
+          [tenantId, warehouseId.toLowerCase(), from, limit, offset]
+        );
+        return {
+          warehouseId: warehouseId.toLowerCase(), from, limit, offset, total: data.total, canReadCosts,
+          summary: { currentValue: data.current_value, unvaluedCount: data.unvalued_count },
+          rows: (data.rows ?? []).map((row) => ({
+            productId: row.product_id, sku: row.sku, name: row.name, unit: row.unit,
+            openingQuantity: row.opening_quantity, receivedQuantity: row.received_quantity,
+            transferInQuantity: row.transfer_in_quantity, transferOutQuantity: row.transfer_out_quantity,
+            salesQuantity: row.sales_quantity, otherQuantity: row.other_quantity, closingQuantity: row.closing_quantity,
+            ...(canReadCosts && row.current_value !== null ? { currentValue: row.current_value } : {}),
+          })),
+        };
+      });
+      json(res, 200, statement);
+      return true;
+    }
+
     const reportsMatch = new RegExp(`^${API}/tenants/(${UUID})/reports$`, "i").exec(path);
     if (method === "GET" && reportsMatch) {
       const session = await currentSession(req, false);
