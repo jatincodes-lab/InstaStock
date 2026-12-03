@@ -606,7 +606,8 @@ function membershipsFor(pool, userId) {
 }
 
 export async function createAuthApi(pool, options = {}) {
-  const config = parseConfig(options.env || process.env);
+  const env = options.env || process.env;
+  const config = parseConfig(env);
   const gate = options.hashGate || createHashGate(config.hashConcurrency);
   const doHash = options.hashPassword || ((password) => hashPassword(password, gate));
   const doVerify = options.verifyPassword || ((password, encoded) => verifyPassword(password, encoded, gate));
@@ -675,7 +676,8 @@ export async function createAuthApi(pool, options = {}) {
   async function queueEmail(client, message) {
     if (!config.emailEnabled) throw new HttpError(503, "email_delivery_unavailable");
     const payload = encryptPayload(config.outboxKey, message);
-    await client.query("INSERT INTO stockroom.email_outbox(encrypted_payload,payload_iv,payload_tag) VALUES ($1,$2,$3)", [payload.encrypted, payload.iv, payload.tag]);
+    const { rows: [row] } = await client.query("INSERT INTO stockroom.email_outbox(encrypted_payload,payload_iv,payload_tag) VALUES ($1,$2,$3) RETURNING id", [payload.encrypted, payload.iv, payload.tag]);
+    return row?.id;
   }
 
   async function transaction(work) {
@@ -3698,11 +3700,15 @@ export async function createAuthApi(pool, options = {}) {
       if (user) {
         const token = createToken();
         const resetUrl = `${config.origin}/reset-password#${token}`;
-        await transaction(async (client) => {
+        const emailId = await transaction(async (client) => {
           await client.query("UPDATE stockroom.password_reset_tokens SET revoked_at=now() WHERE user_id=$1 AND used_at IS NULL AND revoked_at IS NULL", [user.id]);
           await client.query("INSERT INTO stockroom.password_reset_tokens(user_id,token_hash,expires_at) VALUES ($1,$2,now()+($3*interval '1 second'))", [user.id, hashToken(token), RESET_SECONDS]);
-          await queueEmail(client, transactionalEmail({ to: user.email, subject: "Reset your Stockroom password", preheader: "ACCOUNT SECURITY", title: "Reset your password", message: "We received a request to reset the password for your Stockroom account.", actionLabel: "Choose a new password", actionUrl: resetUrl, expiry: "This one-time link expires in 30 minutes.", safety: "If you didn’t request a password reset, you can ignore this email. Your password will stay the same." }));
+          return queueEmail(client, transactionalEmail({ to: user.email, subject: "Reset your Stockroom password", preheader: "ACCOUNT SECURITY", title: "Reset your password", message: "We received a request to reset the password for your Stockroom account.", actionLabel: "Choose a new password", actionUrl: resetUrl, expiry: "This one-time link expires in 30 minutes.", safety: "If you didn’t request a password reset, you can ignore this email. Your password will stay the same." }));
         });
+        if (emailId) {
+          try { await deliverOutboxBatch(pool, env, emailId); }
+          catch (error) { console.error("Password reset email delivery deferred", error.code || "delivery_error"); }
+        }
       }
       json(res, 202, { message: "If the account is eligible, password reset instructions will be sent." });
       return true;
@@ -3951,18 +3957,20 @@ export async function createAuthApi(pool, options = {}) {
   };
 }
 
-export async function deliverOutboxBatch(pool, env = process.env) {
+export async function deliverOutboxBatch(pool, env = process.env, onlyId = null) {
   const key = Buffer.from(env.OUTBOX_ENCRYPTION_KEY || "", "base64");
   if (key.length !== 32 || !env.RESEND_API_KEY || !env.EMAIL_FROM) throw new Error("Email worker configuration is incomplete");
   const client = await pool.connect();
   let messages;
   try {
     await client.query("BEGIN");
-    const { rows } = await client.query(
-      `SELECT id,encrypted_payload,payload_iv,payload_tag,attempts FROM stockroom.email_outbox
-        WHERE delivered_at IS NULL AND failed_at IS NULL AND available_at<=now() AND (locked_until IS NULL OR locked_until<now())
-        ORDER BY created_at LIMIT 10 FOR UPDATE SKIP LOCKED`
-    );
+    const { rows } = await client.query(onlyId
+      ? `SELECT id,encrypted_payload,payload_iv,payload_tag,attempts FROM stockroom.email_outbox
+          WHERE id=$1 AND delivered_at IS NULL AND failed_at IS NULL AND available_at<=now() AND (locked_until IS NULL OR locked_until<now())
+          FOR UPDATE SKIP LOCKED`
+      : `SELECT id,encrypted_payload,payload_iv,payload_tag,attempts FROM stockroom.email_outbox
+          WHERE delivered_at IS NULL AND failed_at IS NULL AND available_at<=now() AND (locked_until IS NULL OR locked_until<now())
+          ORDER BY created_at LIMIT 10 FOR UPDATE SKIP LOCKED`, onlyId ? [onlyId] : []);
     messages = rows;
     if (rows.length) await client.query("UPDATE stockroom.email_outbox SET locked_until=now()+interval '60 seconds',attempts=attempts+1 WHERE id=ANY($1::uuid[])", [rows.map((row) => row.id)]);
     await client.query("COMMIT");
