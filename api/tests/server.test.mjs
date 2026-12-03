@@ -93,6 +93,20 @@ test("unknown routes return a JSON 404", async () => {
   assert.deepEqual(JSON.parse(res.body), { error: "not_found" });
 });
 
+test("Google callback rejects state that is not bound to the initiating browser", async () => {
+  const handler = await createHandler({ query: async () => assert.fail("OAuth state mismatch must not access the database") }, {
+    auth: { ...authOptions, env: { ...authOptions.env, APP_ORIGIN: "https://stockroom.test", GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "test-secret" } },
+  });
+  const state = "a".repeat(43);
+  const res = response();
+
+  await handler(request("GET", `/api/v1/auth/google/callback?state=${state}&code=unused`), res);
+
+  assert.equal(res.status, 303);
+  assert.match(res.headers.Location, /google_error=google_signin_failed/);
+  assert.equal(readCookie(res.headers["Set-Cookie"], "stockroom_google_oauth_state"), "");
+});
+
 test("unexpected API errors are logged with a request ID while response details stay generic", async () => {
   const auth = await createAuthApi({ query: async () => {} }, authOptions);
   const res = response();

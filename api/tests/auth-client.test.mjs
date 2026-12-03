@@ -78,6 +78,27 @@ test("signup sends the five form values after CSRF bootstrap and returns the new
   assert.deepEqual(JSON.parse(calls[1].options.body), input);
 });
 
+test("Google signup reads pending identity and completes with CSRF-protected workspace details", async () => {
+  const calls = [];
+  const client = createAuthClient({
+    readCsrf: () => token,
+    fetchImpl: async (url, options = {}) => {
+      calls.push({ url, options });
+      if (url.endsWith("/csrf")) return response(200, { csrfToken: token });
+      if (options.method === "POST") return response(201, sessionBody);
+      return response(200, { pending: true, email: "verified@example.com" });
+    },
+  });
+
+  assert.deepEqual(await client.googleSignupPending(), { pending: true, email: "verified@example.com" });
+  assert.deepEqual(await client.completeGoogleSignup({ companyName: "Company", branchName: "Branch", warehouseName: "Warehouse" }), sessionBody);
+  assert.equal(calls[0].url, "/api/v1/auth/google/signup");
+  assert.equal(calls[1].url, "/api/v1/auth/csrf");
+  assert.equal(calls[2].url, "/api/v1/auth/google/signup");
+  assert.equal(calls[2].options.headers["X-CSRF-Token"], token);
+  assert.deepEqual(JSON.parse(calls[2].options.body), { companyName: "Company", branchName: "Branch", warehouseName: "Warehouse" });
+});
+
 test("signup preserves safe field errors and duplicate-account response", async () => {
   const invalid = createAuthClient({ fetchImpl: async (url) => url.endsWith("/csrf") ? response(200, { csrfToken: token }) : response(400, { error: "validation_failed", fields: { companyName: "Enter a name." } }) });
   await assert.rejects(invalid.signup({ email: "new@example.com", password: "long unique test password", companyName: "", branchName: "Branch", warehouseName: "Warehouse" }), (error) => error instanceof AuthError && error.fields.companyName === "Enter a name.");

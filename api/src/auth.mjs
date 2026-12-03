@@ -8,6 +8,7 @@ const API = "/api/v1";
 const SESSION_ABSOLUTE_SECONDS = 12 * 60 * 60;
 const SESSION_IDLE_SECONDS = 30 * 60;
 const INVITATION_SECONDS = 7 * 24 * 60 * 60;
+const GOOGLE_SIGNUP_SECONDS = 10 * 60;
 const RESET_SECONDS = 30 * 60;
 const BODY_LIMIT = 16 * 1024;
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -49,14 +50,18 @@ function setCookies(res, values) {
   res.setHeader("Set-Cookie", values);
 }
 
-function redirectGoogleError(res, config, code) {
-  res.writeHead(303, { Location: `${config.origin}/?google_error=${encodeURIComponent(code)}`, "Cache-Control": "no-store" });
+function redirectGoogleError(res, config, code, clearStateCookie) {
+  const headers = { Location: `${config.origin}/?google_error=${encodeURIComponent(code)}`, "Cache-Control": "no-store" };
+  if (clearStateCookie) headers["Set-Cookie"] = clearStateCookie;
+  res.writeHead(303, headers);
   res.end();
 }
 
 function clearCookies(config, secure) {
-  const names = secure ? ["__Host-stockroom_session", "__Host-stockroom_csrf"] : ["stockroom_session", "stockroom_csrf"];
-  return names.map((name, index) => cookie(name, "", { secure, httpOnly: index === 0, sameSite: index === 1 ? "Strict" : "Lax", maxAge: 0, clear: true }));
+  const names = secure
+    ? ["__Host-stockroom_session", "__Host-stockroom_csrf", "__Host-stockroom_google_signup", "__Host-stockroom_google_oauth_state"]
+    : ["stockroom_session", "stockroom_csrf", "stockroom_google_signup", "stockroom_google_oauth_state"];
+  return names.map((name, index) => cookie(name, "", { secure, httpOnly: index !== 1, sameSite: index === 1 ? "Strict" : "Lax", maxAge: 0, clear: true }));
 }
 
 async function readJson(req, allowEmpty = false, maxBytes = BODY_LIMIT) {
@@ -615,6 +620,9 @@ export async function createAuthApi(pool, options = {}) {
   const secure = config.production;
   const sessionCookie = secure ? "__Host-stockroom_session" : "stockroom_session";
   const csrfCookie = secure ? "__Host-stockroom_csrf" : "stockroom_csrf";
+  const googleSignupCookie = secure ? "__Host-stockroom_google_signup" : "stockroom_google_signup";
+  const googleStateCookie = secure ? "__Host-stockroom_google_oauth_state" : "stockroom_google_oauth_state";
+  const clearGoogleStateCookie = cookie(googleStateCookie, "", { secure, httpOnly: true, sameSite: "Lax", maxAge: 0, clear: true });
 
   async function rateLimit(req, key, max, windowSeconds, { includeIp = true } = {}) {
     const ip = clientIp(req, config);
@@ -691,6 +699,17 @@ export async function createAuthApi(pool, options = {}) {
       await client.query("ROLLBACK");
       throw error;
     } finally { client.release(); }
+  }
+
+  async function createOwnerWorkspace(client, user, names, req) {
+    const tenantId = (await client.query("INSERT INTO stockroom.tenants(name,slug) VALUES ($1,$2) RETURNING id", [names.companyName, `workspace-${randomBytes(16).toString("hex")}`])).rows[0].id;
+    const branchId = (await client.query("INSERT INTO stockroom.branches(tenant_id,name,status) VALUES ($1,$2,'active') RETURNING id", [tenantId, names.branchName])).rows[0].id;
+    const warehouseId = (await client.query("INSERT INTO stockroom.warehouses(tenant_id,branch_id,name,status) VALUES ($1,$2,$3,'active') RETURNING id", [tenantId, branchId, names.warehouseName])).rows[0].id;
+    const { rows: [ownerRole] } = await client.query("SELECT id FROM stockroom.roles WHERE key='tenant_owner'");
+    if (!ownerRole) throw new Error("Tenant owner role is missing");
+    const membershipId = (await client.query("INSERT INTO stockroom.memberships(tenant_id,user_id,role_id,status) VALUES ($1,$2,$3,'active') RETURNING id", [tenantId, user.id, ownerRole.id])).rows[0].id;
+    await client.query("INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary) VALUES ($1,$2,'tenant.signup','membership',$3,$4,$5::jsonb)", [tenantId, user.id, membershipId, req.requestId || null, JSON.stringify({ branchId, warehouseId })]);
+    return membershipsFor(client, user.id);
   }
 
   async function createSession(client, userId, token, csrf) {
@@ -831,54 +850,133 @@ export async function createAuthApi(pool, options = {}) {
       const state = createToken(); const nonce = createToken(); const verifier = createToken();
       await pool.query("INSERT INTO stockroom.google_oauth_attempts(state_hash,nonce,code_verifier,expires_at) VALUES ($1,$2,$3,now()+interval '10 minutes')", [hashToken(state), nonce, verifier]);
       const location = googleAuthorizationUrl({ clientId: config.googleClientId, redirectUri: config.googleCallbackUrl, state, nonce, verifier });
-      res.writeHead(302, { Location: location.toString(), "Cache-Control": "no-store" });
+      res.writeHead(302, { Location: location.toString(), "Cache-Control": "no-store", "Set-Cookie": cookie(googleStateCookie, state, { secure, httpOnly: true, sameSite: "Lax", maxAge: 10 * 60 }) });
       res.end();
       return true;
     }
     if (method === "GET" && path === `${API}/auth/google/callback`) {
       const state = url.searchParams.get("state") || "";
-      if (!/^[A-Za-z0-9_-]{43}$/.test(state)) { redirectGoogleError(res, config, "google_signin_failed"); return true; }
+      const browserState = readCookie(req.headers.cookie, googleStateCookie);
+      if (!/^[A-Za-z0-9_-]{43}$/.test(state) || !/^[A-Za-z0-9_-]{43}$/.test(browserState || "") || !safeEqual(state, browserState)) { redirectGoogleError(res, config, "google_signin_failed", clearGoogleStateCookie); return true; }
       const { rows: [attempt] } = await pool.query(
         "UPDATE stockroom.google_oauth_attempts SET consumed_at=now() WHERE state_hash=$1 AND consumed_at IS NULL AND expires_at>now() RETURNING nonce,code_verifier",
         [hashToken(state)]
       );
-      if (!attempt) { redirectGoogleError(res, config, "google_signin_failed"); return true; }
-      if (url.searchParams.has("error")) { redirectGoogleError(res, config, url.searchParams.get("error") === "access_denied" ? "google_cancelled" : "google_signin_failed"); return true; }
+      if (!attempt) { redirectGoogleError(res, config, "google_signin_failed", clearGoogleStateCookie); return true; }
+      if (url.searchParams.has("error")) { redirectGoogleError(res, config, url.searchParams.get("error") === "access_denied" ? "google_cancelled" : "google_signin_failed", clearGoogleStateCookie); return true; }
       const code = url.searchParams.get("code") || "";
-      if (!config.googleClientId || !config.googleClientSecret || !code || code.length > 2048) { redirectGoogleError(res, config, "google_signin_failed"); return true; }
+      if (!config.googleClientId || !config.googleClientSecret || !code || code.length > 2048) { redirectGoogleError(res, config, "google_signin_failed", clearGoogleStateCookie); return true; }
       try {
         const idToken = await exchangeGoogleCode({ code, clientId: config.googleClientId, clientSecret: config.googleClientSecret, redirectUri: config.googleCallbackUrl, verifier: attempt.code_verifier });
         const googleUser = await verifyGoogleIdToken(idToken, { clientId: config.googleClientId, nonce: attempt.nonce });
         const email = normalizeEmail(googleUser.email);
-        if (!email) throw new Error("google_token_invalid");
+        if (!email || email.length > 254 || googleUser.subject.length > 255) throw new Error("google_token_invalid");
+        const signupToken = createToken();
         const sessionToken = createToken(); const csrfToken = createToken();
-        await transaction(async (client) => {
+        const result = await transaction(async (client) => {
           let { rows: [user] } = await client.query(
             `SELECT u.id,u.email,u.status FROM stockroom.oauth_identities i JOIN stockroom.users u ON u.id=i.user_id
               WHERE i.provider='google' AND i.provider_subject=$1 FOR UPDATE OF u`, [googleUser.subject]
           );
           if (!user) {
             ({ rows: [user] } = await client.query("SELECT id,email,status FROM stockroom.users WHERE email_normalized=$1 FOR UPDATE", [email]));
-            if (!user) throw new Error("google_account_not_found");
+            if (!user) {
+              await client.query("INSERT INTO stockroom.google_signup_attempts(token_hash,provider_subject,email,email_normalized,hosted_domain,expires_at) VALUES ($1,$2,$3,$4,$5,now()+($6*interval '1 second'))", [hashToken(signupToken), googleUser.subject, googleUser.email, email, googleUser.hostedDomain, GOOGLE_SIGNUP_SECONDS]);
+              await client.query("INSERT INTO stockroom.security_events(user_id,action,ip_hash,request_id) VALUES (NULL,'google_signup_started',$1,$2)", [keyedHash(config.rateSecret, `ip:${clientIp(req, config)}`), req.requestId || null]);
+              return { signup: true };
+            }
             if (!googleEmailIsAuthoritative(email, googleUser.hostedDomain)) throw new Error("google_link_required");
-            await client.query(
+            const { rows: [priorIdentity] } = await client.query("SELECT provider_subject FROM stockroom.oauth_identities WHERE user_id=$1 AND provider='google' FOR UPDATE", [user.id]);
+            if (priorIdentity && priorIdentity.provider_subject !== googleUser.subject) throw new Error("google_identity_conflict");
+            if (!priorIdentity) await client.query(
               "INSERT INTO stockroom.oauth_identities(user_id,provider,provider_subject,email_at_link) VALUES ($1,'google',$2,$3)",
               [user.id, googleUser.subject, email]
             );
           }
           if (user.status !== "active") throw new Error("google_account_inactive");
           const memberships = await membershipsFor(client, user.id);
-          if (!memberships.length) throw new Error("google_account_inactive");
+          if (!memberships.length) {
+            await client.query("INSERT INTO stockroom.google_signup_attempts(token_hash,provider_subject,email,email_normalized,hosted_domain,expires_at) VALUES ($1,$2,$3,$4,$5,now()+($6*interval '1 second'))", [hashToken(signupToken), googleUser.subject, googleUser.email, email, googleUser.hostedDomain, GOOGLE_SIGNUP_SECONDS]);
+            return { signup: true };
+          }
           await createSession(client, user.id, sessionToken, csrfToken);
           await client.query("INSERT INTO stockroom.security_events(user_id,action,ip_hash,request_id) VALUES ($1,'google_login_succeeded',$2,$3)", [user.id, keyedHash(config.rateSecret, `ip:${clientIp(req, config)}`), req.requestId || null]);
+          return { user, memberships };
         });
-        setCookies(res, authCookies(sessionToken, csrfToken));
-        res.writeHead(303, { Location: config.origin, "Cache-Control": "no-store" });
+        if (result.signup) {
+          setCookies(res, [cookie(googleSignupCookie, signupToken, { secure, httpOnly: true, sameSite: "Lax", maxAge: GOOGLE_SIGNUP_SECONDS }), clearGoogleStateCookie]);
+          res.writeHead(303, { Location: `${config.origin}/signup?google_signup=1`, "Cache-Control": "no-store" });
+        } else {
+          setCookies(res, [...authCookies(sessionToken, csrfToken), clearGoogleStateCookie]);
+          res.writeHead(303, { Location: config.origin, "Cache-Control": "no-store" });
+        }
         res.end();
       } catch (error) {
-        const code = ["google_account_not_found", "google_link_required", "google_account_inactive"].includes(error.message) ? error.message : "google_signin_failed";
-        redirectGoogleError(res, config, code);
+        const code = ["google_link_required", "google_account_inactive", "google_identity_conflict"].includes(error.message) ? error.message : "google_signin_failed";
+        redirectGoogleError(res, config, code, clearGoogleStateCookie);
       }
+      return true;
+    }
+
+    if (path === `${API}/auth/google/signup` && method === "GET") {
+      const token = readCookie(req.headers.cookie, googleSignupCookie);
+      const { rows: [attempt] } = /^[A-Za-z0-9_-]{43}$/.test(token || "")
+        ? await pool.query("SELECT email FROM stockroom.google_signup_attempts WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now()", [hashToken(token)])
+        : { rows: [] };
+      if (!attempt) setCookies(res, [cookie(googleSignupCookie, "", { secure, httpOnly: true, sameSite: "Lax", maxAge: 0, clear: true })]);
+      json(res, 200, attempt ? { pending: true, email: attempt.email } : { pending: false });
+      return true;
+    }
+
+    if (path === `${API}/auth/google/signup` && method === "POST") {
+      await requireCsrf(req);
+      const body = await readJson(req);
+      requireKeys(body, ["companyName", "branchName", "warehouseName"]);
+      const names = Object.fromEntries(["companyName", "branchName", "warehouseName"].map((key) => [key, typeof body[key] === "string" ? body[key].trim() : ""]));
+      const fields = {};
+      for (const [key, label] of [["companyName", "company"], ["branchName", "branch"], ["warehouseName", "warehouse"]]) {
+        if (!names[key] || [...names[key]].length > 150 || /[\u0000-\u001f\u007f]/u.test(names[key])) fields[key] = `Enter a valid ${label} name (1–150 characters).`;
+      }
+      if (Object.keys(fields).length) throw new HttpError(400, "validation_failed", fields);
+      if (!await rateLimit(req, null, 10, 60 * 60)) throw new HttpError(429, "rate_limited");
+      const token = readCookie(req.headers.cookie, googleSignupCookie);
+      if (!/^[A-Za-z0-9_-]{43}$/.test(token || "")) throw new HttpError(400, "google_signup_expired");
+      const tokenHash = hashToken(token);
+      const { rows: [pending] } = await pool.query("SELECT email_normalized FROM stockroom.google_signup_attempts WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now()", [tokenHash]);
+      if (!pending) throw new HttpError(400, "google_signup_expired");
+      if (!await rateLimit(req, keyedHash(config.rateSecret, `google-signup:${pending.email_normalized}`), 5, 60 * 60, { includeIp: false })) throw new HttpError(429, "rate_limited");
+      const sessionToken = createToken(); const csrfToken = createToken();
+      const created = await transaction(async (client) => {
+        const { rows: [attempt] } = await client.query("SELECT provider_subject,email,email_normalized,hosted_domain FROM stockroom.google_signup_attempts WHERE token_hash=$1 AND consumed_at IS NULL AND expires_at>now() FOR UPDATE", [tokenHash]);
+        if (!attempt) throw new HttpError(400, "google_signup_expired");
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [keyedHash(config.rateSecret, `signup-lock:${attempt.email_normalized}`)]);
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [keyedHash(config.rateSecret, `google-subject:${attempt.provider_subject}`)]);
+        let { rows: [user] } = await client.query("SELECT id,email,status FROM stockroom.users WHERE email_normalized=$1 FOR UPDATE", [attempt.email_normalized]);
+        if (user && user.status !== "active") throw new HttpError(409, "account_inactive");
+        if (user && !googleEmailIsAuthoritative(attempt.email_normalized, attempt.hosted_domain)) throw new HttpError(409, "google_link_required");
+        if (!user) {
+          let passwordHash;
+          try { passwordHash = await doHash(randomBytes(32).toString("base64url")); }
+          catch (error) { if (error instanceof BusyError) throw new HttpError(503, "authentication_busy"); throw error; }
+          user = (await client.query("INSERT INTO stockroom.users(email,email_normalized,password_hash) VALUES ($1,$2,$3) RETURNING id,email,status", [attempt.email, attempt.email_normalized, passwordHash])).rows[0];
+        }
+        const { rows: [identityBySubject] } = await client.query("SELECT user_id FROM stockroom.oauth_identities WHERE provider='google' AND provider_subject=$1 FOR UPDATE", [attempt.provider_subject]);
+        const { rows: [identityByUser] } = await client.query("SELECT provider_subject FROM stockroom.oauth_identities WHERE provider='google' AND user_id=$1 FOR UPDATE", [user.id]);
+        if ((identityBySubject && identityBySubject.user_id !== user.id) || (identityByUser && identityByUser.provider_subject !== attempt.provider_subject)) throw new HttpError(409, "google_identity_conflict");
+        if (!identityBySubject) await client.query("INSERT INTO stockroom.oauth_identities(user_id,provider,provider_subject,email_at_link) VALUES ($1,'google',$2,$3)", [user.id, attempt.provider_subject, attempt.email]);
+        let memberships = await membershipsFor(client, user.id);
+        if (!memberships.length) {
+          const { rowCount } = await client.query("SELECT 1 FROM stockroom.memberships WHERE user_id=$1 LIMIT 1", [user.id]);
+          if (rowCount) throw new HttpError(409, "google_account_inactive");
+          memberships = await createOwnerWorkspace(client, user, names, req);
+        }
+        await client.query("UPDATE stockroom.google_signup_attempts SET consumed_at=now() WHERE token_hash=$1 AND consumed_at IS NULL", [tokenHash]);
+        await createSession(client, user.id, sessionToken, csrfToken);
+        await client.query("INSERT INTO stockroom.security_events(user_id,action,ip_hash,request_id) VALUES ($1,'google_signup_succeeded',$2,$3)", [user.id, keyedHash(config.rateSecret, `ip:${clientIp(req, config)}`), req.requestId || null]);
+        return { user: { id: user.id, email: user.email }, memberships };
+      });
+      setCookies(res, [...authCookies(sessionToken, csrfToken), cookie(googleSignupCookie, "", { secure, httpOnly: true, sameSite: "Lax", maxAge: 0, clear: true })]);
+      json(res, 201, created);
       return true;
     }
     if (method === "GET" && path === `${API}/auth/csrf`) {
@@ -924,17 +1022,11 @@ export async function createAuthApi(pool, options = {}) {
       const created = await transaction(async (client) => {
         await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [keyedHash(config.rateSecret, `signup-lock:${email}`)]);
         if ((await client.query("SELECT 1 FROM stockroom.users WHERE email_normalized=$1 FOR UPDATE", [email])).rowCount) throw new HttpError(409, "account_exists");
-        const tenantId = (await client.query("INSERT INTO stockroom.tenants(name,slug) VALUES ($1,$2) RETURNING id", [companyName, `workspace-${randomBytes(16).toString("hex")}`])).rows[0].id;
         const user = (await client.query("INSERT INTO stockroom.users(email,email_normalized,password_hash) VALUES ($1,$2,$3) RETURNING id,email", [email, email, passwordHash])).rows[0];
-        const branchId = (await client.query("INSERT INTO stockroom.branches(tenant_id,name,status) VALUES ($1,$2,'active') RETURNING id", [tenantId, branchName])).rows[0].id;
-        const warehouseId = (await client.query("INSERT INTO stockroom.warehouses(tenant_id,branch_id,name,status) VALUES ($1,$2,$3,'active') RETURNING id", [tenantId, branchId, warehouseName])).rows[0].id;
-        const { rows: [ownerRole] } = await client.query("SELECT id FROM stockroom.roles WHERE key='tenant_owner'");
-        if (!ownerRole) throw new Error("Tenant owner role is missing");
-        const membershipId = (await client.query("INSERT INTO stockroom.memberships(tenant_id,user_id,role_id,status) VALUES ($1,$2,$3,'active') RETURNING id", [tenantId, user.id, ownerRole.id])).rows[0].id;
-        await client.query("INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary) VALUES ($1,$2,'tenant.signup','membership',$3,$4,$5::jsonb)", [tenantId, user.id, membershipId, req.requestId || null, JSON.stringify({ branchId, warehouseId })]);
+        const memberships = await createOwnerWorkspace(client, user, { companyName, branchName, warehouseName }, req);
         await client.query("INSERT INTO stockroom.security_events(user_id,action,ip_hash,request_id) VALUES ($1,'signup_succeeded',$2,$3)", [user.id, keyedHash(config.rateSecret, `ip:${clientIp(req, config)}`), req.requestId || null]);
         await createSession(client, user.id, sessionToken, csrfToken);
-        return { user, memberships: await membershipsFor(client, user.id) };
+        return { user, memberships };
       });
       setCookies(res, authCookies(sessionToken, csrfToken));
       json(res, 201, created);
@@ -4003,6 +4095,7 @@ export async function deliverOutboxBatch(pool, env = process.env, onlyId = null)
 export async function pruneAuthData(pool) {
   await pool.query("DELETE FROM stockroom.auth_rate_limits WHERE expires_at < now() - interval '1 day'");
   await pool.query("DELETE FROM stockroom.google_oauth_attempts WHERE expires_at < now() - interval '1 day'");
+  await pool.query("DELETE FROM stockroom.google_signup_attempts WHERE expires_at < now() - interval '1 day'");
   await pool.query("DELETE FROM stockroom.password_reset_tokens WHERE expires_at < now() - interval '30 days' OR (revoked_at < now() - interval '30 days')");
   await pool.query("DELETE FROM stockroom.sessions WHERE (expires_at < now() - interval '30 days') OR (revoked_at < now() - interval '30 days')");
   await pool.query("DELETE FROM stockroom.email_outbox WHERE (delivered_at < now() - interval '30 days') OR (failed_at < now() - interval '90 days')");

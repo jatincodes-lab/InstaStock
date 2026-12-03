@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Stockroom Authentication API
   version: 1.0.0
-  description: Self-service workspace signup without email verification, sessions, password recovery, and tenant invitations.
+  description: Password and Google sign-in, self-service workspace signup, password recovery, sessions, and tenant invitations.
 servers:
   - url: /
 security: []
@@ -69,6 +69,70 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '403': { $ref: '#/components/responses/CsrfError' }
         '409': { description: An account already uses this email address. }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/auth/google/start:
+    get:
+      summary: Start Google sign-in or signup
+      description: Creates server-side OAuth state, nonce, and PKCE verifier, binds state to a short-lived HttpOnly cookie, and redirects to Google.
+      responses:
+        '302': { description: Redirect to Google authorization. }
+        '303': { description: Google sign-in is unavailable or rate limited; redirects to the app with an error code. }
+  /api/v1/auth/google/callback:
+    get:
+      summary: Complete Google sign-in or begin first-time signup
+      description: Checks the browser-bound state cookie, one-time server state, PKCE, nonce, Google signature, audience, expiry, and verified email. Existing eligible accounts sign in; new accounts continue at /signup.
+      parameters:
+        - name: state
+          in: query
+          required: true
+          schema: { type: string }
+        - name: code
+          in: query
+          required: false
+          schema: { type: string }
+        - name: error
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '303': { description: Redirect to the app, with a session cookie on sign-in or a short-lived signup cookie for onboarding. }
+  /api/v1/auth/google/signup:
+    get:
+      summary: Read pending Google signup details
+      description: Returns only the verified email attached to the browser's short-lived HttpOnly signup token.
+      responses:
+        '200':
+          description: Pending signup state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pending]
+                properties:
+                  pending: { type: boolean }
+                  email: { type: string, format: email }
+    post:
+      summary: Create a Google account and owner workspace
+      description: Requires the short-lived signup cookie, CSRF token, and exact configured Origin. The verified Google identity, user, owner membership, initial branch, initial warehouse, audit event, and session are committed atomically. The signup token is one-time.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [companyName, branchName, warehouseName]
+              properties:
+                companyName: { type: string, minLength: 1, maxLength: 150 }
+                branchName: { type: string, minLength: 1, maxLength: 150 }
+                warehouseName: { type: string, minLength: 1, maxLength: 150 }
+      responses:
+        '201': { description: Account and owner workspace created; session cookies set. }
+        '400': { description: Invalid fields, missing signup cookie, or expired/replayed signup attempt. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '409': { description: Existing account is inactive, cannot be safely linked, or already has an incompatible Google identity. }
         '429': { $ref: '#/components/responses/RateLimited' }
   /api/v1/auth/session:
     get:

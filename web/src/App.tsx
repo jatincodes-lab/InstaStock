@@ -60,11 +60,14 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBo
   }
 }
 
-function errorMessage(error: unknown, action: "signin" | "session" | "logout" | "reset" | "confirm") {
+function errorMessage(error: unknown, action: "signin" | "signup" | "session" | "logout" | "reset" | "confirm") {
   if (!(error instanceof AuthError)) return "Something went wrong. Please try again.";
   if (error.code === "network_error") return "We couldn’t reach Stockroom. Check your connection and try again.";
   if (error.code === "invalid_credentials") return action === "signin" ? "Email or password is incorrect." : "Your session has ended. Please sign in again.";
   if (error.code === "account_exists") return "An account already uses this email. Sign in or reset its password.";
+  if (error.code === "account_inactive" || error.code === "google_account_inactive") return "This account is not active. Contact your workspace administrator.";
+  if (error.code === "google_link_required") return "This Google email matches an existing Stockroom account, but its ownership cannot be verified automatically. Sign in with that account's email and password.";
+  if (error.code === "google_identity_conflict") return "This Google account is already linked to another Stockroom account.";
   if (error.code === "workspace_incomplete") return "This workspace has no active branch and warehouse. Ask an administrator to restore a location.";
   if (error.code === "rate_limited") {
     const seconds = Number(error.retryAfter);
@@ -128,6 +131,12 @@ function SessionCheckingScreen({ step }: { step: "session" | "workspace" }) {
   </main>;
 }
 
+function GoogleButton({ label }: { label: string }) {
+  return <button type="button" className="google-button" onClick={() => window.location.assign("/api/v1/auth/google/start")}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.35 12.2c0-.7-.06-1.37-.18-2.02H12v3.82h5.24a4.48 4.48 0 0 1-1.95 2.94v2.4h3.16c1.85-1.7 2.9-4.2 2.9-7.14Z"/><path fill="#34A853" d="M12 21.75c2.64 0 4.86-.88 6.48-2.4l-3.16-2.41c-.88.59-2 .94-3.32.94-2.55 0-4.71-1.72-5.48-4.04H3.25v2.48A9.78 9.78 0 0 0 12 21.75Z"/><path fill="#FBBC05" d="M6.52 13.84a5.88 5.88 0 0 1 0-3.68V7.68H3.25a9.8 9.8 0 0 0 0 8.64l3.27-2.48Z"/><path fill="#EA4335" d="M12 6.12c1.44 0 2.73.5 3.75 1.5l2.82-2.83C16.85 3.2 14.64 2.25 12 2.25a9.78 9.78 0 0 0-8.75 5.43l3.27 2.48C7.29 7.84 9.45 6.12 12 6.12Z"/></svg>{label}
+  </button>;
+}
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>(routeScreen);
   const [session, setSession] = useState<Session | null>(null);
@@ -137,6 +146,8 @@ export default function App() {
   const [password, setPassword] = useState("");
   const [signupValues, setSignupValues] = useState<SignupValues>({ companyName: "", branchName: "", warehouseName: "" });
   const [signupErrors, setSignupErrors] = useState<Record<string, string>>({});
+  const [googleSignupEmail, setGoogleSignupEmail] = useState<string | null>(null);
+  const [checkingGoogleSignup, setCheckingGoogleSignup] = useState(() => routeScreen() === "signup");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
   const [loginErrors, setLoginErrors] = useState<{ email?: string; password?: string }>({});
@@ -155,13 +166,27 @@ export default function App() {
     if (googleError) {
       const messages: Record<string, string> = {
         google_cancelled: "Google sign-in was cancelled.",
-        google_account_not_found: "No Stockroom account is linked to this Google account. Create your Stockroom account first.",
-        google_link_required: "Google sign-in cannot safely match this email automatically. Use your Stockroom email and password.",
+        google_link_required: "This Google email matches an existing Stockroom account, but its ownership cannot be verified automatically. Sign in with that account's email and password.",
+        google_identity_conflict: "This Google account is linked to a different Stockroom account. Sign in with the linked account.",
         google_account_inactive: "This Stockroom account is not active. Contact your administrator.",
         google_unavailable: "Google sign-in is not configured yet. Use your email and password.",
       };
       setMessage(messages[googleError] || "Google sign-in could not be completed. Please try again.");
       window.history.replaceState(null, "", window.location.pathname);
+    }
+    if (routeScreen() === "signup") {
+      auth.googleSignupPending().then((pendingSignup) => {
+        if (!active) return;
+        if (pendingSignup.pending && pendingSignup.email) {
+          setGoogleSignupEmail(pendingSignup.email);
+          setEmail(pendingSignup.email);
+        } else if (new URLSearchParams(window.location.search).has("google_signup")) {
+          setMessage("Google signup expired. Please choose Sign up with Google again.");
+          window.history.replaceState(null, "", "/signup");
+        }
+      }).catch((error: unknown) => {
+        if (active) setMessage(errorMessage(error, "signup"));
+      }).finally(() => { if (active) setCheckingGoogleSignup(false); });
     }
     const startedAt = performance.now();
     auth.session().then(async (current) => {
@@ -256,10 +281,13 @@ export default function App() {
     setMessage("");
     setSignupErrors({});
     try {
-      const current = await auth.signup({ email: email.trim(), password, ...signupValues });
+      const current = googleSignupEmail
+        ? await auth.completeGoogleSignup(signupValues)
+        : await auth.signup({ email: email.trim(), password, ...signupValues });
       setSession(current);
       setSelectedTenant(current.memberships[0]?.tenantId || "");
       setPassword("");
+      setGoogleSignupEmail(null);
       setSignupValues({ companyName: "", branchName: "", warehouseName: "" });
       window.history.replaceState(null, "", "/");
       if (current.memberships.length === 1) {
@@ -267,8 +295,14 @@ export default function App() {
         catch (error) { handleWorkspaceError(error); }
       } else setScreen("signedin");
     } catch (error) {
-      setMessage(errorMessage(error, "signin"));
-      if (error instanceof AuthError) setSignupErrors(error.fields);
+      if (error instanceof AuthError && error.code === "google_signup_expired") {
+        setGoogleSignupEmail(null);
+        setMessage("Google signup expired. Please choose Sign up with Google again.");
+        window.history.replaceState(null, "", "/signup");
+      } else {
+        setMessage(errorMessage(error, "signin"));
+        if (error instanceof AuthError) setSignupErrors(error.fields);
+      }
     } finally { setPending(false); }
   }
 
@@ -327,7 +361,7 @@ export default function App() {
 
   const activeMembership = session?.memberships.find((membership) => membership.tenantId === selectedTenant);
 
-  if (checkingSession) return <SessionCheckingScreen step={checkingStep} />;
+  if (checkingSession || checkingGoogleSignup) return <SessionCheckingScreen step={checkingStep} />;
   if (screen === "notfound") return <RecoveryScreen kind="notfound" onHome={returnHome} />;
   if (screen === "restricted") return <RecoveryScreen kind="restricted" onHome={returnHome} />;
   if (workspace && session) return <ConfirmDialogProvider><Dashboard workspace={workspace} onSignOut={signOut} /></ConfirmDialogProvider>;
@@ -356,18 +390,21 @@ export default function App() {
               <div className="form-intro">
                 <div className="form-icon"><Package size={20} strokeWidth={1.8} /></div>
                 <p className="form-kicker">GET STARTED</p>
-                <h2 id="account-title">Create your workspace</h2>
-                <p className="form-subtitle">Your account and workspace are ready as soon as you sign up. No email verification.</p>
+                <h2 id="account-title">{googleSignupEmail ? "Complete your workspace" : "Create your workspace"}</h2>
+                <p className="form-subtitle">{googleSignupEmail ? "Your Google email is verified. Add your workspace details to finish setup. You can use Google to sign in next time." : "Your account and workspace are ready as soon as you sign up. No email verification."}</p>
               </div>
+              {!googleSignupEmail && <><GoogleButton label="Sign up with Google" /><div className="login-divider"><span>or use your email</span></div></>}
               <form onSubmit={submitSignup} className="signin-form">
-                <div className="field-group"><Label htmlFor="signup-email">Email address</Label><Input id="signup-email" name="email" type="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} required autoFocus aria-invalid={Boolean(signupErrors.email)} aria-describedby={signupErrors.email ? "signup-email-error" : undefined} />{signupErrors.email && <span className="field-error" id="signup-email-error">{signupErrors.email}</span>}</div>
-                <div className="field-group"><Label htmlFor="signup-password">Password</Label><Input id="signup-password" name="password" type="password" autoComplete="new-password" minLength={15} maxLength={128} value={password} onChange={(event) => { setPassword(event.target.value); setSignupErrors((current) => ({ ...current, password: "" })); }} required aria-invalid={Boolean(signupErrors.password)} aria-describedby={signupErrors.password ? "signup-password-error" : "signup-password-hint"} /><span className={signupErrors.password ? "field-error" : "field-hint"} id={signupErrors.password ? "signup-password-error" : "signup-password-hint"}>{signupErrors.password || "Use at least 15 characters."}</span></div>
+                {googleSignupEmail ? <div className="field-group"><Label htmlFor="google-signup-email">Verified Google email</Label><Input id="google-signup-email" type="email" value={googleSignupEmail} readOnly /></div> : <>
+                  <div className="field-group"><Label htmlFor="signup-email">Email address</Label><Input id="signup-email" name="email" type="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} required autoFocus aria-invalid={Boolean(signupErrors.email)} aria-describedby={signupErrors.email ? "signup-email-error" : undefined} />{signupErrors.email && <span className="field-error" id="signup-email-error">{signupErrors.email}</span>}</div>
+                  <div className="field-group"><Label htmlFor="signup-password">Password</Label><Input id="signup-password" name="password" type="password" autoComplete="new-password" minLength={15} maxLength={128} value={password} onChange={(event) => { setPassword(event.target.value); setSignupErrors((current) => ({ ...current, password: "" })); }} required aria-invalid={Boolean(signupErrors.password)} aria-describedby={signupErrors.password ? "signup-password-error" : "signup-password-hint"} /><span className={signupErrors.password ? "field-error" : "field-hint"} id={signupErrors.password ? "signup-password-error" : "signup-password-hint"}>{signupErrors.password || "Use at least 15 characters."}</span></div>
+                </>}
                 <div className="field-group"><Label htmlFor="company-name">Company name</Label><Input id="company-name" name="companyName" autoComplete="organization" maxLength={150} value={signupValues.companyName} onChange={(event) => updateSignup("companyName", event.target.value)} required aria-invalid={Boolean(signupErrors.companyName)} aria-describedby={signupErrors.companyName ? "company-name-error" : undefined} />{signupErrors.companyName && <span className="field-error" id="company-name-error">{signupErrors.companyName}</span>}</div>
                 <div className="field-group"><Label htmlFor="branch-name">First branch name</Label><Input id="branch-name" name="branchName" maxLength={150} value={signupValues.branchName} onChange={(event) => updateSignup("branchName", event.target.value)} required aria-invalid={Boolean(signupErrors.branchName)} aria-describedby={signupErrors.branchName ? "branch-name-error" : undefined} />{signupErrors.branchName && <span className="field-error" id="branch-name-error">{signupErrors.branchName}</span>}</div>
                 <div className="field-group"><Label htmlFor="warehouse-name">First warehouse name</Label><Input id="warehouse-name" name="warehouseName" maxLength={150} value={signupValues.warehouseName} onChange={(event) => updateSignup("warehouseName", event.target.value)} required aria-invalid={Boolean(signupErrors.warehouseName)} aria-describedby={signupErrors.warehouseName ? "warehouse-name-error" : undefined} />{signupErrors.warehouseName && <span className="field-error" id="warehouse-name-error">{signupErrors.warehouseName}</span>}</div>
                 {message && <p className="form-message" role="alert">{message}</p>}
-                <Button type="submit" className="submit-button" disabled={pending}>{pending ? "Creating workspace…" : "Create account"}<ArrowRight size={17} /></Button>
-                <button type="button" className="back-link" onClick={() => navigate("signin")}><ArrowLeft size={14} />Already have an account? Sign in</button>
+                <Button type="submit" className="submit-button" disabled={pending}>{pending ? "Creating workspace…" : googleSignupEmail ? "Create workspace" : "Create account"}<ArrowRight size={17} /></Button>
+                <button type="button" className="back-link" onClick={() => navigate("signin")}><ArrowLeft size={14} />{googleSignupEmail ? "Cancel and return to sign in" : "Already have an account? Sign in"}</button>
               </form>
             </> : screen === "forgot" ? <>
               <div className="form-intro">
@@ -400,7 +437,7 @@ export default function App() {
                 <h1 id="account-title">Sign in to your workspace</h1>
                 <p className="form-subtitle">Use the email and password from your invitation.</p>
               </div>
-              <button type="button" className="google-button" onClick={() => window.location.assign("/api/v1/auth/google/start")}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.35 12.2c0-.7-.06-1.37-.18-2.02H12v3.82h5.24a4.48 4.48 0 0 1-1.95 2.94v2.4h3.16c1.85-1.7 2.9-4.2 2.9-7.14Z"/><path fill="#34A853" d="M12 21.75c2.64 0 4.86-.88 6.48-2.4l-3.16-2.41c-.88.59-2 .94-3.32.94-2.55 0-4.71-1.72-5.48-4.04H3.25v2.48A9.78 9.78 0 0 0 12 21.75Z"/><path fill="#FBBC05" d="M6.52 13.84a5.88 5.88 0 0 1 0-3.68V7.68H3.25a9.8 9.8 0 0 0 0 8.64l3.27-2.48Z"/><path fill="#EA4335" d="M12 6.12c1.44 0 2.73.5 3.75 1.5l2.82-2.83C16.85 3.2 14.64 2.25 12 2.25a9.78 9.78 0 0 0-8.75 5.43l3.27 2.48C7.29 7.84 9.45 6.12 12 6.12Z"/></svg>Continue with Google</button>
+              <GoogleButton label="Continue with Google" />
               <div className="login-divider"><span>or use your email</span></div>
               <form onSubmit={submitLogin} className="signin-form login-form" noValidate>
                 <div className="login-field">

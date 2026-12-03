@@ -239,6 +239,24 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       return result;
     },
 
+    async googleSignupPending() {
+      const result = await request("/google/signup");
+      if (typeof result?.pending !== "boolean" || (result.pending && typeof result.email !== "string")) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async completeGoogleSignup({ companyName, branchName, warehouseName }) {
+      const result = await request("/google/signup", {
+        method: "POST",
+        body: { companyName, branchName, warehouseName },
+        csrfToken: await csrfToken(),
+      });
+      const token = readCsrf();
+      if (!token || !TOKEN.test(token)) throw new AuthError(0, "invalid_response");
+      if (!isSession(result)) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
     async workspace(tenantId) {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/workspace`, { root: "/api/v1" });
       if (!isWorkspace(result)) throw new AuthError(0, "invalid_response");
