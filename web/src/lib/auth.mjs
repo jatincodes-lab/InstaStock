@@ -219,6 +219,24 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       }
     },
 
+    async accountSecurity() {
+      const result = await request("/security");
+      if (typeof result?.email !== "string" || typeof result?.passwordEnabled !== "boolean" || typeof result?.googleConnected !== "boolean" || !(result?.googleEmail === null || typeof result?.googleEmail === "string")) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async startGoogleLink() {
+      const result = await request("/google/link/start", { method: "POST", csrfToken: await csrfToken() });
+      let url;
+      try { url = new URL(result?.url); } catch { throw new AuthError(0, "invalid_response"); }
+      if (url.protocol !== "https:" || url.hostname !== "accounts.google.com") throw new AuthError(0, "invalid_response");
+      return url.toString();
+    },
+
+    async unlinkGoogle() {
+      await request("/google/identity", { method: "DELETE", csrfToken: await csrfToken() });
+    },
+
     async login(email, password, rememberMe) {
       const result = await request("/login", { method: "POST", body: { email, password, ...(rememberMe === undefined ? {} : { rememberMe }) }, csrfToken: await csrfToken() });
       const token = readCsrf();

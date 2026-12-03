@@ -57,6 +57,13 @@ function redirectGoogleError(res, config, code, clearStateCookie) {
   res.end();
 }
 
+function redirectGoogleLinkError(res, config, code, clearStateCookie) {
+  const headers = { Location: `${config.origin}/?google_link_error=${encodeURIComponent(code)}`, "Cache-Control": "no-store" };
+  if (clearStateCookie) headers["Set-Cookie"] = clearStateCookie;
+  res.writeHead(303, headers);
+  res.end();
+}
+
 function clearCookies(config, secure) {
   const names = secure
     ? ["__Host-stockroom_session", "__Host-stockroom_csrf", "__Host-stockroom_google_signup", "__Host-stockroom_google_oauth_state"]
@@ -854,16 +861,38 @@ export async function createAuthApi(pool, options = {}) {
       res.end();
       return true;
     }
+    if (method === "POST" && path === `${API}/auth/google/link/start`) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      if (!config.googleClientId || !config.googleClientSecret) throw new HttpError(503, "google_unavailable");
+      if (!await rateLimit(req, keyedHash(config.rateSecret, `google-link:${session.user_id}`), 5, 60 * 60)) throw new HttpError(429, "rate_limited");
+      const state = createToken(); const nonce = createToken(); const verifier = createToken();
+      await pool.query(
+        `INSERT INTO stockroom.google_oauth_attempts(state_hash,nonce,code_verifier,expires_at,intent,user_id,session_id)
+         VALUES ($1,$2,$3,now()+interval '10 minutes','link',$4,$5)`,
+        [hashToken(state), nonce, verifier, session.user_id, session.session_id]
+      );
+      const location = googleAuthorizationUrl({ clientId: config.googleClientId, redirectUri: config.googleCallbackUrl, state, nonce, verifier });
+      setCookies(res, [cookie(googleStateCookie, state, { secure, httpOnly: true, sameSite: "Lax", maxAge: 10 * 60 })]);
+      json(res, 200, { url: location.toString() });
+      return true;
+    }
     if (method === "GET" && path === `${API}/auth/google/callback`) {
       const state = url.searchParams.get("state") || "";
       const browserState = readCookie(req.headers.cookie, googleStateCookie);
       if (!/^[A-Za-z0-9_-]{43}$/.test(state) || !/^[A-Za-z0-9_-]{43}$/.test(browserState || "") || !safeEqual(state, browserState)) { redirectGoogleError(res, config, "google_signin_failed", clearGoogleStateCookie); return true; }
       const { rows: [attempt] } = await pool.query(
-        "UPDATE stockroom.google_oauth_attempts SET consumed_at=now() WHERE state_hash=$1 AND consumed_at IS NULL AND expires_at>now() RETURNING nonce,code_verifier",
+        "UPDATE stockroom.google_oauth_attempts SET consumed_at=now() WHERE state_hash=$1 AND consumed_at IS NULL AND expires_at>now() RETURNING nonce,code_verifier,intent,user_id,session_id",
         [hashToken(state)]
       );
       if (!attempt) { redirectGoogleError(res, config, "google_signin_failed", clearGoogleStateCookie); return true; }
-      if (url.searchParams.has("error")) { redirectGoogleError(res, config, url.searchParams.get("error") === "access_denied" ? "google_cancelled" : "google_signin_failed", clearGoogleStateCookie); return true; }
+      if (url.searchParams.has("error")) {
+        const code = url.searchParams.get("error") === "access_denied" ? "google_cancelled" : "google_signin_failed";
+        if (attempt.intent === "link") redirectGoogleLinkError(res, config, code, clearGoogleStateCookie);
+        else redirectGoogleError(res, config, code, clearGoogleStateCookie);
+        return true;
+      }
       const code = url.searchParams.get("code") || "";
       if (!config.googleClientId || !config.googleClientSecret || !code || code.length > 2048) { redirectGoogleError(res, config, "google_signin_failed", clearGoogleStateCookie); return true; }
       try {
@@ -871,6 +900,39 @@ export async function createAuthApi(pool, options = {}) {
         const googleUser = await verifyGoogleIdToken(idToken, { clientId: config.googleClientId, nonce: attempt.nonce });
         const email = normalizeEmail(googleUser.email);
         if (!email || email.length > 254 || googleUser.subject.length > 255) throw new Error("google_token_invalid");
+        if (attempt.intent === "link") {
+          const session = await currentSession(req, false);
+          if (!session || session.user_id !== attempt.user_id || session.session_id !== attempt.session_id) throw new Error("google_link_session_expired");
+          await transaction(async (client) => {
+            await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`google-subject:${googleUser.subject}`]);
+            const { rows: [user] } = await client.query("SELECT id,status FROM stockroom.users WHERE id=$1 FOR UPDATE", [attempt.user_id]);
+            const { rows: [activeSession] } = await client.query(
+              `SELECT s.id FROM stockroom.sessions s
+                WHERE s.id=$1 AND s.user_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now() AND s.idle_expires_at>now()
+                FOR UPDATE OF s`,
+              [attempt.session_id, attempt.user_id]
+            );
+            if (!user || user.status !== "active" || !activeSession) throw new Error("google_link_session_expired");
+            const { rows: [identityBySubject] } = await client.query(
+              "SELECT user_id FROM stockroom.oauth_identities WHERE provider='google' AND provider_subject=$1 FOR UPDATE",
+              [googleUser.subject]
+            );
+            const { rows: [identityByUser] } = await client.query(
+              "SELECT provider_subject FROM stockroom.oauth_identities WHERE provider='google' AND user_id=$1 FOR UPDATE",
+              [attempt.user_id]
+            );
+            if (identityBySubject && identityBySubject.user_id !== attempt.user_id) throw new Error("google_identity_conflict");
+            if (identityByUser && identityByUser.provider_subject !== googleUser.subject) throw new Error("google_identity_conflict");
+            if (!identityBySubject) await client.query(
+              "INSERT INTO stockroom.oauth_identities(user_id,provider,provider_subject,email_at_link) VALUES ($1,'google',$2,$3)",
+              [attempt.user_id, googleUser.subject, googleUser.email]
+            );
+            await client.query("INSERT INTO stockroom.security_events(user_id,action,ip_hash,request_id) VALUES ($1,'google_identity_linked',$2,$3)", [attempt.user_id, keyedHash(config.rateSecret, `ip:${clientIp(req, config)}`), req.requestId || null]);
+          });
+          res.writeHead(303, { Location: `${config.origin}/?google_linked=1`, "Cache-Control": "no-store", "Set-Cookie": clearGoogleStateCookie });
+          res.end();
+          return true;
+        }
         const signupToken = createToken();
         const sessionToken = createToken(); const csrfToken = createToken();
         const result = await transaction(async (client) => {
@@ -912,6 +974,11 @@ export async function createAuthApi(pool, options = {}) {
         }
         res.end();
       } catch (error) {
+        if (attempt.intent === "link") {
+          const code = ["google_link_session_expired", "google_identity_conflict"].includes(error.message) ? error.message : error.code === "23505" ? "google_identity_conflict" : "google_signin_failed";
+          redirectGoogleLinkError(res, config, code, clearGoogleStateCookie);
+          return true;
+        }
         const code = ["google_link_required", "google_account_inactive", "google_identity_conflict"].includes(error.message) ? error.message : "google_signin_failed";
         redirectGoogleError(res, config, code, clearGoogleStateCookie);
       }
@@ -958,7 +1025,7 @@ export async function createAuthApi(pool, options = {}) {
           let passwordHash;
           try { passwordHash = await doHash(randomBytes(32).toString("base64url")); }
           catch (error) { if (error instanceof BusyError) throw new HttpError(503, "authentication_busy"); throw error; }
-          user = (await client.query("INSERT INTO stockroom.users(email,email_normalized,password_hash) VALUES ($1,$2,$3) RETURNING id,email,status", [attempt.email, attempt.email_normalized, passwordHash])).rows[0];
+          user = (await client.query("INSERT INTO stockroom.users(email,email_normalized,password_hash,password_login_enabled) VALUES ($1,$2,$3,false) RETURNING id,email,status", [attempt.email, attempt.email_normalized, passwordHash])).rows[0];
         }
         const { rows: [identityBySubject] } = await client.query("SELECT user_id FROM stockroom.oauth_identities WHERE provider='google' AND provider_subject=$1 FOR UPDATE", [attempt.provider_subject]);
         const { rows: [identityByUser] } = await client.query("SELECT provider_subject FROM stockroom.oauth_identities WHERE provider='google' AND user_id=$1 FOR UPDATE", [user.id]);
@@ -1075,6 +1142,35 @@ export async function createAuthApi(pool, options = {}) {
       const session = await currentSession(req);
       if (!session) { setCookies(res, clearCookies(config, secure)); json(res, 401, { error: "unauthenticated" }); return true; }
       json(res, 200, { user: { id: session.user_id, email: session.email }, memberships: await membershipsFor(pool, session.user_id) });
+      return true;
+    }
+
+    if (method === "GET" && path === `${API}/auth/security`) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const { rows: [account] } = await pool.query(
+        `SELECT u.email,u.password_login_enabled,i.email_at_link AS google_email
+           FROM stockroom.users u
+           LEFT JOIN stockroom.oauth_identities i ON i.user_id=u.id AND i.provider='google'
+          WHERE u.id=$1`, [session.user_id]
+      );
+      if (!account) throw new HttpError(401, "unauthenticated");
+      json(res, 200, { email: account.email, passwordEnabled: account.password_login_enabled, googleConnected: Boolean(account.google_email), googleEmail: account.google_email || null });
+      return true;
+    }
+
+    if (method === "DELETE" && path === `${API}/auth/google/identity`) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      await transaction(async (client) => {
+        const { rows: [user] } = await client.query("SELECT password_login_enabled FROM stockroom.users WHERE id=$1 AND status='active' FOR UPDATE", [session.user_id]);
+        if (!user) throw new HttpError(401, "unauthenticated");
+        if (!user.password_login_enabled) throw new HttpError(409, "password_required_before_unlink");
+        await client.query("DELETE FROM stockroom.oauth_identities WHERE user_id=$1 AND provider='google'", [session.user_id]);
+        await client.query("INSERT INTO stockroom.security_events(user_id,action,ip_hash,request_id) VALUES ($1,'google_identity_unlinked',$2,$3)", [session.user_id, keyedHash(config.rateSecret, `ip:${clientIp(req, config)}`), req.requestId || null]);
+      });
+      json(res, 204, null);
       return true;
     }
 
@@ -3825,7 +3921,7 @@ export async function createAuthApi(pool, options = {}) {
             WHERE token_hash=$1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, [hashToken(body.token)]
         );
         if (!reset) throw new HttpError(400, "invalid_or_expired_token");
-        await client.query("UPDATE stockroom.users SET password_hash=$2,updated_at=now() WHERE id=$1", [reset.user_id, passwordHash]);
+        await client.query("UPDATE stockroom.users SET password_hash=$2,password_login_enabled=true,updated_at=now() WHERE id=$1", [reset.user_id, passwordHash]);
         await client.query("UPDATE stockroom.password_reset_tokens SET used_at=now() WHERE id=$1", [reset.id]);
         await client.query("UPDATE stockroom.password_reset_tokens SET revoked_at=now() WHERE user_id=$1 AND id<>$2 AND used_at IS NULL AND revoked_at IS NULL", [reset.user_id, reset.id]);
         await client.query("UPDATE stockroom.sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL", [reset.user_id]);

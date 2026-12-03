@@ -77,10 +77,23 @@ paths:
       responses:
         '302': { description: Redirect to Google authorization. }
         '303': { description: Google sign-in is unavailable or rate limited; redirects to the app with an error code. }
+  /api/v1/auth/google/link/start:
+    post:
+      summary: Start linking Google to the signed-in account
+      description: Requires the active session, CSRF token, and exact configured Origin. The browser-bound state, nonce, PKCE verifier, user, and session are stored for a one-time callback.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200': { description: Google authorization URL returned and HttpOnly OAuth state cookie set. }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { description: Google sign-in is not configured. }
   /api/v1/auth/google/callback:
     get:
-      summary: Complete Google sign-in or begin first-time signup
-      description: Checks the browser-bound state cookie, one-time server state, PKCE, nonce, Google signature, audience, expiry, and verified email. Existing eligible accounts sign in; new accounts continue at /signup.
+      summary: Complete Google sign-in, signup, or account linking
+      description: Checks the browser-bound state cookie, one-time server state, PKCE, nonce, Google signature, audience, expiry, and verified email. Existing eligible accounts sign in; new accounts continue at /signup; account-link attempts must still match the initiating active session.
       parameters:
         - name: state
           in: query
@@ -141,6 +154,25 @@ paths:
       responses:
         '200': { description: Current user and active memberships. }
         '401': { description: Session is absent, expired, or revoked. }
+  /api/v1/auth/security:
+    get:
+      summary: Read the current account's sign-in methods
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Account email, password sign-in status, and linked Google email. }
+        '401': { description: Session is absent, expired, or revoked. }
+  /api/v1/auth/google/identity:
+    delete:
+      summary: Disconnect Google from the current account
+      description: Requires an active session and CSRF token. Refuses to disconnect Google until password sign-in is enabled.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204': { description: Google identity removed. }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '409': { description: Set up password sign-in before disconnecting Google. }
   /api/v1/tenants/{tenantId}/workspace:
     get:
       summary: Load the signed-in user's tenant and permitted locations

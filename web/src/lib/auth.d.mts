@@ -33,6 +33,13 @@ export type Session = {
   memberships: Membership[];
 };
 
+export type AccountSecurity = {
+  email: string;
+  passwordEnabled: boolean;
+  googleConnected: boolean;
+  googleEmail: string | null;
+};
+
 export class AuthError extends Error {
   status: number;
   code: string;
@@ -45,6 +52,9 @@ export function createAuthClient(options?: {
   readCsrf?: () => string;
 }): {
   session(): Promise<Session | null>;
+  accountSecurity(): Promise<AccountSecurity>;
+  startGoogleLink(): Promise<string>;
+  unlinkGoogle(): Promise<void>;
   login(email: string, password: string, rememberMe?: boolean): Promise<Session>;
   signup(input: { email: string; password: string; companyName: string; branchName: string; warehouseName: string }): Promise<Session>;
   googleSignupPending(): Promise<{ pending: boolean; email?: string }>;
