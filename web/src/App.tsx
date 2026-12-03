@@ -15,6 +15,12 @@ const auth = createAuthClient();
 
 function routeScreen(): Screen {
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  if (path === "/") {
+    const query = new URLSearchParams(window.location.search);
+    const requestedScreen = query.get("screen");
+    if (["signup", "forgot", "reset"].includes(requestedScreen || "")) return requestedScreen as Screen;
+    if (query.get("google_signup") === "1") return "signup";
+  }
   if (path === "/reset-password") return "reset";
   if (path === "/forgot-password") return "forgot";
   if (path === "/signup") return "signup";
@@ -182,7 +188,7 @@ export default function App() {
           setEmail(pendingSignup.email);
         } else if (new URLSearchParams(window.location.search).has("google_signup")) {
           setMessage("Google signup expired. Please choose Sign up with Google again.");
-          window.history.replaceState(null, "", "/signup");
+          window.history.replaceState(null, "", "/?screen=signup");
         }
       }).catch((error: unknown) => {
         if (active) setMessage(errorMessage(error, "signup"));
@@ -219,7 +225,7 @@ export default function App() {
   }, []);
 
   function navigate(next: "signin" | "signup" | "forgot" | "reset") {
-    const path = next === "forgot" ? "/forgot-password" : next === "reset" ? "/reset-password" : next === "signup" ? "/signup" : "/";
+    const path = next === "signin" ? "/" : `/?screen=${next}`;
     window.history.pushState(null, "", path);
     setScreen(next);
     setPassword("");
@@ -298,7 +304,7 @@ export default function App() {
       if (error instanceof AuthError && error.code === "google_signup_expired") {
         setGoogleSignupEmail(null);
         setMessage("Google signup expired. Please choose Sign up with Google again.");
-        window.history.replaceState(null, "", "/signup");
+        window.history.replaceState(null, "", "/?screen=signup");
       } else {
         setMessage(errorMessage(error, "signin"));
         if (error instanceof AuthError) setSignupErrors(error.fields);

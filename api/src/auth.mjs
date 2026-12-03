@@ -905,7 +905,7 @@ export async function createAuthApi(pool, options = {}) {
         });
         if (result.signup) {
           setCookies(res, [cookie(googleSignupCookie, signupToken, { secure, httpOnly: true, sameSite: "Lax", maxAge: GOOGLE_SIGNUP_SECONDS }), clearGoogleStateCookie]);
-          res.writeHead(303, { Location: `${config.origin}/signup?google_signup=1`, "Cache-Control": "no-store" });
+          res.writeHead(303, { Location: `${config.origin}/?google_signup=1`, "Cache-Control": "no-store" });
         } else {
           setCookies(res, [...authCookies(sessionToken, csrfToken), clearGoogleStateCookie]);
           res.writeHead(303, { Location: config.origin, "Cache-Control": "no-store" });
@@ -3791,7 +3791,7 @@ export async function createAuthApi(pool, options = {}) {
       const { rows: [user] } = await pool.query("SELECT id,email FROM stockroom.users WHERE email_normalized=$1 AND status='active'", [email]);
       if (user) {
         const token = createToken();
-        const resetUrl = `${config.origin}/reset-password#${token}`;
+        const resetUrl = `${config.origin}/?screen=reset#${token}`;
         const emailId = await transaction(async (client) => {
           await client.query("UPDATE stockroom.password_reset_tokens SET revoked_at=now() WHERE user_id=$1 AND used_at IS NULL AND revoked_at IS NULL", [user.id]);
           await client.query("INSERT INTO stockroom.password_reset_tokens(user_id,token_hash,expires_at) VALUES ($1,$2,now()+($3*interval '1 second'))", [user.id, hashToken(token), RESET_SECONDS]);
