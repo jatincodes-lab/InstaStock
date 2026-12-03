@@ -125,3 +125,15 @@
 @media(max-width:900px){.team-role-layout{grid-template-columns:135px minmax(0,1fr);gap:12px}.team-table{min-width:720px}}
 @media(max-width:640px){.team-page-heading{align-items:flex-start;flex-direction:column;gap:12px;margin-bottom:15px}.team-page-actions{width:100%;justify-content:space-between}.team-tabs{gap:18px;overflow-x:auto}.team-tab{flex:none}.team-role-layout{grid-template-columns:1fr;gap:13px}.team-role-sidebar{display:flex;gap:6px;overflow-x:auto;padding-bottom:3px}.team-side-caption{display:none}.team-role-choice{width:auto;min-width:max-content;padding:8px 10px}.team-role-main{padding-bottom:65px}.team-permission-grid{grid-template-columns:1fr}.team-role-heading{align-items:flex-start;flex-direction:column}.team-permission-count{align-self:flex-start}.team-role-footer{align-items:flex-start;flex-direction:column}.team-role-footer>div{align-self:flex-end}.team-table{min-width:690px}.team-drawer-header,.team-drawer-content{padding-right:15px;padding-left:15px}.team-drawer-footer{padding-right:15px;padding-left:15px}}
 @media(max-width:420px){.team-page-actions>.button{padding:0 10px;font-size:10px}.team-tab{font-size:10px}.team-drawer-pair{grid-template-columns:1fr}.team-role-footer>p{font-size:8px}.team-invitation-row{align-items:flex-start;flex-wrap:wrap}.team-invitation-actions{width:100%;padding-left:40px}}
+
+/* Slightly larger type keeps the dense workspace controls readable at a glance. */
+.team-tab{font-size:12px}
+.team-table th,.team-scope-cell,.team-role-pill,.team-member-status,.team-permission-count,.team-select-all,.team-role-footer>p,.team-invitation-row small,.team-invitation-actions>.button,.team-drawer-header p,.team-existing-account,.team-drawer-footer>.button{font-size:10px}
+.team-role-choice small,.team-role-footer>p,.team-role-footer .button{font-size:9px}
+.team-table td,.team-member-identity strong,.team-role-choice strong,.team-permission-option,.team-field>.label,.team-field>label,.team-scope-branch label,.team-invitation-row strong,.team-role-footer .button{font-size:11px}
+.team-list-toolbar .button,.team-search input,.team-field>input,.team-field>select{font-size:12px}
+.team-role-summary,.team-field-hint,.team-scope-field>p,.team-role-heading p,.team-invitation-heading p{font-size:10px}
+.team-member-identity small,.team-table-caption,.team-section-heading p,.team-side-caption,.team-permission-subheading{font-size:9px}
+.team-role-heading h2,.team-invitation-heading h2{font-size:15px}
+.team-drawer-header h2{font-size:16px}
+.team-permission-group legend,.team-permission-option{font-size:10px}

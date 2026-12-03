@@ -1,0 +1,54 @@
+.settings-page{display:grid;gap:25px;min-width:0}
+.settings-page-heading{margin:0 0 0;padding:0 2px}
+.settings-page-heading h1{font-size:clamp(27px,2.5vw,36px)}
+.settings-page-heading p:last-child{font-size:14px}
+.settings-layout{display:grid;grid-template-columns:210px minmax(0,1fr);align-items:start;gap:28px;min-width:0}
+.settings-nav{position:sticky;top:20px;display:grid;gap:5px;padding:0}
+.settings-nav a{display:flex;align-items:center;gap:11px;min-height:46px;padding:0 13px;border-radius:10px;color:#66736a;text-decoration:none;font:500 13px 'DM Sans Variable',sans-serif;transition:background-color .15s,color .15s}
+.settings-nav a svg{flex:none;color:#8b998b}
+.settings-nav a:hover{background:#f2f5f1;color:#344738}
+.settings-nav a[aria-current=location]{background:#eaf0e7;color:#38543d;font-weight:600}
+.settings-nav a[aria-current=location] svg{color:#597653}
+.settings-content{display:grid;gap:15px;min-width:0;padding:20px;border-radius:20px;background:#f5f7f4}
+.settings-section{min-width:0;scroll-margin-top:18px}
+.settings-content .invoice-settings-card,.settings-content .sales-discount-settings,.settings-content .account-security-card,.settings-content .location-settings-card{margin:0;border:1px solid #e2e8e1;border-radius:13px;background:#fff;box-shadow:0 1px 2px #243d2d05}
+.settings-content .invoice-settings-card{gap:20px;padding:25px 27px}
+.settings-content .invoice-settings-card>header{align-items:flex-start;padding-bottom:16px;border-bottom:1px solid #edf0eb}
+.settings-content .invoice-settings-card>header .location-icon{width:38px;height:38px}
+.settings-content .invoice-settings-card h2,.settings-content .sales-discount-settings>div h2,.settings-content .location-settings-card h2,.settings-content .account-security-heading h2{font-size:19px;letter-spacing:-.25px}
+.settings-content .invoice-settings-card header p,.settings-content .sales-discount-settings>div p,.settings-content .location-settings-card p,.settings-content .account-security-heading p{font-size:13px;line-height:1.55}
+.invoice-settings-form{gap:17px}
+.invoice-settings-section-title{margin:1px 0 -3px;color:#68766b;font-size:12px;font-weight:700;letter-spacing:.8px;text-transform:uppercase}
+.invoice-settings-warning{display:flex;flex-wrap:wrap;gap:4px 7px;padding:14px 16px;border:1px solid #f4e5c8;border-radius:10px;background:#fff5e2;color:#80500f;font-size:13px;line-height:1.55}
+.invoice-settings-warning strong{font-weight:700}
+.invoice-settings-grid{gap:16px 18px}
+.invoice-settings-grid-single{grid-template-columns:1fr}
+.invoice-settings-field{gap:7px}
+.invoice-settings-field>label{color:#3f4d43;font-size:13px;font-weight:550}
+.invoice-settings-field>label span{color:#b7433d}
+.invoice-settings-field input,.invoice-settings-field select,.invoice-settings-field textarea{min-height:44px;padding:10px 13px;border-color:#d9e0d9;border-radius:9px;font-size:14px}
+.invoice-settings-field textarea{min-height:90px}
+.invoice-settings-field input:focus-visible,.invoice-settings-field select:focus-visible,.invoice-settings-field textarea:focus-visible{outline-color:#6e8c67}
+.invoice-settings-actions .button{height:42px;padding:0 17px;font-size:13px}
+.invoice-settings-saved,.settings-content .field-hint,.settings-content .product-error{font-size:12px}
+.settings-content .sales-discount-settings{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:18px;padding:23px 27px}
+.settings-content .sales-discount-settings>div p{max-width:680px;margin-top:7px}
+.settings-content .sales-discount-settings form{max-width:420px}
+.settings-content .sales-discount-settings .product-field label{font-size:13px}
+.settings-content .sales-discount-settings .input{min-height:42px;font-size:14px}
+.settings-content .sales-discount-settings form>.button{height:42px;padding:0 16px;font-size:12px}
+.settings-content .location-settings-card{min-height:96px;padding:22px 25px}
+.settings-content .location-settings-card>div{gap:14px}
+.settings-content .location-settings-card .location-icon{width:38px;height:38px}
+.settings-content .location-settings-card>.button{min-height:40px;padding:0 14px;font-size:12px}
+.settings-content .account-security-card{padding:24px 27px}
+.settings-content .account-security-heading{padding-bottom:16px}
+.settings-content .account-security-mark{width:38px;height:38px}
+.settings-content .account-security-method{gap:14px;padding:18px 0}
+.settings-content .account-security-copy>span,.settings-content .account-security-copy small,.settings-content .account-security-status{font-size:11px}
+.settings-content .account-security-copy strong{font-size:14px}
+.settings-content .account-security-method>.button{height:38px;padding:0 12px;font-size:11px}
+.settings-content .account-security-note,.settings-content .account-security-message,.settings-content .account-security-loading{font-size:12px}
+@media(max-width:900px){.settings-layout{grid-template-columns:170px minmax(0,1fr);gap:16px}.settings-content{padding:15px}.settings-content .sales-discount-settings{grid-template-columns:1fr}.settings-content .sales-discount-settings form{max-width:100%}}
+@media(max-width:680px){.settings-page{gap:18px}.settings-page-heading p:last-child{font-size:12px}.settings-layout{grid-template-columns:minmax(0,1fr);gap:12px}.settings-nav{position:static;display:flex;gap:6px;overflow-x:auto;padding:2px 0 5px;scrollbar-width:thin}.settings-nav a{min-height:39px;flex:none;padding:0 11px;font-size:11px}.settings-nav a svg{width:14px}.settings-content{gap:11px;padding:11px;border-radius:14px}.settings-content .invoice-settings-card,.settings-content .account-security-card{padding:17px}.settings-content .invoice-settings-card h2,.settings-content .sales-discount-settings>div h2,.settings-content .location-settings-card h2,.settings-content .account-security-heading h2{font-size:16px}.settings-content .invoice-settings-card header p,.settings-content .sales-discount-settings>div p,.settings-content .location-settings-card p,.settings-content .account-security-heading p{font-size:11px}.invoice-settings-grid{grid-template-columns:minmax(0,1fr);gap:13px}.invoice-settings-warning{padding:11px 12px;font-size:11px}.invoice-settings-field>label{font-size:11px}.invoice-settings-field input,.invoice-settings-field select,.invoice-settings-field textarea{min-height:41px;font-size:13px}.settings-content .sales-discount-settings{padding:17px}.settings-content .location-settings-card{align-items:flex-start;flex-direction:column;padding:17px}.settings-content .location-settings-card>.button{align-self:flex-end}.settings-content .account-security-method{align-items:flex-start;flex-wrap:wrap}.settings-content .account-security-copy{width:calc(100% - 48px)}.settings-content .account-security-method>.button,.settings-content .account-security-status{margin-left:47px}}
+@media(max-width:420px){.settings-content{padding:8px}.settings-content .invoice-settings-card,.settings-content .account-security-card,.settings-content .sales-discount-settings,.settings-content .location-settings-card{padding:14px}.settings-nav{margin-right:-8px}.settings-nav a{gap:7px;padding:0 9px}.settings-content .account-security-method{gap:10px}.settings-content .account-security-copy strong{font-size:12px}}
