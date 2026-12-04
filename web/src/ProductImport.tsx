@@ -2,20 +2,34 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileSpreadsheet, Upload, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import type { ProductCategory } from "./Categories";
-import type { Product } from "./ProductCatalog";
+import type { Product, ProductUnit } from "./ProductCatalog";
 import { AuthError } from "./lib/auth.mjs";
 import "./product-import.css";
 
 const MAX_FILE_BYTES = 128 * 1024;
 const MAX_ROWS = 250;
 const headers = ["SKU", "Name", "Unit", "Track batches", "Category", "Subcategory", "Tax treatment", "HSN code", "GST rate", "Cess"];
-const units = new Map([["piece", "Piece"], ["box", "Box"], ["kg", "Kg"], ["gram", "Gram"], ["litre", "Litre"], ["meter", "Meter"]]);
+const unitAliases = new Map([
+  ["piece", "Piece"], ["pieces", "Piece"], ["pc", "Piece"], ["pcs", "Piece"], ["each", "Piece"], ["ea", "Piece"],
+  ["box", "Box"], ["boxes", "Box"], ["kg", "Kg"], ["kgs", "Kg"], ["kilogram", "Kg"], ["kilograms", "Kg"],
+  ["g", "Gram"], ["gram", "Gram"], ["grams", "Gram"], ["litre", "Litre"], ["litres", "Litre"], ["liter", "Litre"], ["liters", "Litre"], ["l", "Litre"],
+  ["meter", "Meter"], ["meters", "Meter"], ["metre", "Meter"], ["metres", "Meter"], ["m", "Meter"],
+]);
 const treatments = new Map([["taxable", "taxable"], ["exempt", "exempt"], ["nil-rated", "nil-rated"], ["non-gst", "non-gst"]]);
 
 type ImportRow = { sku: string; name: string; unit: string; trackBatches: boolean; categoryName: string; subcategoryName: string; taxTreatment: string | null; hsnCode: string | null; gstRate: number | null; cess: number | null };
 type PreviewRow = { rowNumber: number; value: ImportRow; errors: string[] };
 export type ProductImportPayloadRow = ImportRow;
+export type ProductImportUnitDefinition = { name: string; allowsFraction: boolean };
 type ApiRow = ProductImportPayloadRow;
+
+function canonicalUnitName(value: string, units: ProductUnit[]) {
+  return unitAliases.get(normalize(value)) || units.find((unit) => normalize(unit.name) === normalize(value))?.name || value.trim();
+}
+
+function validUnitName(value: string) {
+  return [...value.trim()].length > 0 && [...value.trim()].length <= 40 && !/[\u0000-\u001f\u007f]/u.test(value);
+}
 
 function parseCsv(text: string) {
   const rows: string[][] = [];
@@ -88,9 +102,9 @@ function messageFor(error: unknown) {
   return "The import could not be completed. No products were imported; check the connection and retry.";
 }
 
-export default function ProductImport({ open, categories, products, onImport, onClose }: {
-  open: boolean; categories: ProductCategory[]; products: Product[];
-  onImport: (input: { idempotencyKey: string; rows: ApiRow[] }) => Promise<{ importedCount: number; replayed: boolean }>;
+export default function ProductImport({ open, categories, products, units, onImport, onClose }: {
+  open: boolean; categories: ProductCategory[]; products: Product[]; units: ProductUnit[];
+  onImport: (input: { idempotencyKey: string; rows: ApiRow[]; unitDefinitions: ProductImportUnitDefinition[] }) => Promise<{ importedCount: number; replayed: boolean }>;
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -103,6 +117,8 @@ export default function ProductImport({ open, categories, products, onImport, on
   const [busy, setBusy] = useState(false);
   const [importedCount, setImportedCount] = useState<number | null>(null);
   const [replayed, setReplayed] = useState(false);
+  const [defaultUnit, setDefaultUnit] = useState("");
+  const [unitFractionModes, setUnitFractionModes] = useState<Record<string, "" | "whole" | "fractional">>({});
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -110,11 +126,41 @@ export default function ProductImport({ open, categories, products, onImport, on
     if (!open && dialog?.open) dialog.close();
   }, [open]);
 
-  const errorCount = useMemo(() => preview.reduce((sum, row) => sum + row.errors.length, 0), [preview]);
-  const validCount = preview.length - new Set(preview.filter((row) => row.errors.length).map((row) => row.rowNumber)).size;
+  const knownUnit = (value: string) => unitAliases.has(normalize(value)) || units.some((unit) => normalize(unit.name) === normalize(value));
+  const errorsFor = (row: PreviewRow) => {
+    const errors = [...row.errors];
+    const unit = row.value.unit || defaultUnit;
+    if (!unit) errors.push("Choose a unit or set a default for blank rows.");
+    else if (!validUnitName(unit)) errors.push("Unit names must be 1 to 40 characters without control characters.");
+    else if (!knownUnit(unit) && !unitFractionModes[normalize(unit)]) errors.push("Choose whether this new unit allows fractional quantities.");
+    return errors;
+  };
+  const newUnits = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const row of preview) {
+      const name = row.value.unit || defaultUnit;
+      if (name && validUnitName(name) && !knownUnit(name)) names.set(normalize(name), names.get(normalize(name)) || name.trim());
+    }
+    return [...names.values()];
+  }, [preview, defaultUnit, units]);
+  const plannedCategories = useMemo(() => {
+    const plan = new Map<string, { name: string; parentName: string | null }>();
+    const add = (name: string, parentName: string | null) => plan.set(`${parentName ? `c:${normalize(parentName)}:` : "r:"}${normalize(name)}`, { name, parentName });
+    for (const { value } of preview) {
+      if (!value.categoryName) continue;
+      const root = categories.find((category) => !category.parentId && normalize(category.name) === normalize(value.categoryName));
+      if (!root) {
+        add(value.categoryName, null);
+        if (value.subcategoryName) add(value.subcategoryName, value.categoryName);
+      } else if (root.status === "active" && value.subcategoryName && !categories.some((category) => category.parentId === root.id && normalize(category.name) === normalize(value.subcategoryName))) add(value.subcategoryName, root.name);
+    }
+    return [...plan.values()];
+  }, [preview, categories]);
+  const errorCount = preview.reduce((sum, row) => sum + errorsFor(row).length, 0) + Number(newUnits.length > 100);
+  const validCount = preview.filter((row) => errorsFor(row).length === 0).length;
 
   function reset() {
-    setPreview([]); setFileName(""); setFileError(""); setImportError(""); setIdempotencyKey(""); setImportedCount(null); setReplayed(false);
+    setPreview([]); setFileName(""); setFileError(""); setImportError(""); setIdempotencyKey(""); setImportedCount(null); setReplayed(false); setDefaultUnit(""); setUnitFractionModes({});
     if (inputRef.current) inputRef.current.value = "";
   }
 
@@ -143,13 +189,12 @@ export default function ProductImport({ open, categories, products, onImport, on
       const existingSkus = new Set(products.map((product) => normalize(product.sku)));
       const seenSkus = new Set<string>();
       const seenGeneratedRows = new Set<string>();
-      const roots = categories.filter((category) => !category.parentId && category.status === "active");
       const next = records.map((cells, recordIndex) => {
         const rowNumber = recordIndex + 2; const errors: string[] = [];
         const cell = (key: string) => columns.has(key) ? (cells[columns.get(key)!] ?? "").trim() : "";
         if (cells.length !== headerKeys.length) errors.push("This row has a different number of values than the header.");
         const name = cell("name");
-        const unitRaw = cell("unit"); const unit = units.get(normalize(unitRaw)) ?? "";
+        const unitRaw = cell("unit"); const unit = unitRaw ? canonicalUnitName(unitRaw, units) : "";
         const trackRaw = normalize(cell("track batches"));
         const trackBatches = ["true", "yes", "1"].includes(trackRaw) ? true : ["false", "no", "0"].includes(trackRaw) ? false : null;
         const sku = cell("sku").toUpperCase();
@@ -158,7 +203,6 @@ export default function ProductImport({ open, categories, products, onImport, on
         const hsnCode = cell("hsn code") || null;
         const gst = parseDecimal(cell("gst rate")); const cessParsed = parseDecimal(cell("cess"));
         if (!name || [...name].length > 150 || /[\u0000-\u001f\u007f]/u.test(name)) errors.push("Enter a product name up to 150 characters.");
-        if (!unit) errors.push("Choose Piece, Box, Kg, Gram, Litre, or Meter as the base unit.");
         if (trackBatches === null) errors.push("Track batches must be Yes or No.");
         if (sku && !/^[A-Z0-9][A-Z0-9._/-]{0,79}$/.test(sku)) errors.push("Use 1 to 80 letters, numbers, dots, dashes, underscores, or slashes for a SKU, or leave it blank to generate one.");
         if (sku && existingSkus.has(normalize(sku))) errors.push("This SKU already exists in the catalog.");
@@ -168,9 +212,12 @@ export default function ProductImport({ open, categories, products, onImport, on
         if (!sku && seenGeneratedRows.has(generatedSignature)) errors.push("This product row duplicates another row with no SKU. Provide a distinct SKU or remove the duplicate.");
         if (!sku) seenGeneratedRows.add(generatedSignature);
         if (categoryName) {
-          const root = roots.find((category) => normalize(category.name) === normalize(categoryName));
-          if (!root) errors.push("Category not found or inactive.");
-          else if (subcategoryName && !categories.some((category) => category.parentId === root.id && category.status === "active" && normalize(category.name) === normalize(subcategoryName))) errors.push("Subcategory not found under this category or inactive.");
+          const root = categories.find((category) => !category.parentId && normalize(category.name) === normalize(categoryName));
+          if (root?.status === "archived") errors.push("Category exists but is archived; reactivate it before importing.");
+          else if (root?.status === "active" && subcategoryName) {
+            const child = categories.find((category) => category.parentId === root.id && normalize(category.name) === normalize(subcategoryName));
+            if (child?.status === "archived") errors.push("Subcategory exists but is archived; reactivate it before importing.");
+          }
         } else if (subcategoryName) errors.push("Choose a top-level category before choosing a subcategory.");
         if (taxTreatment === "invalid") errors.push("Choose taxable, exempt, nil-rated, or non-GST.");
         if (treatmentRaw === "taxable" && gst.value === null) errors.push(`GST rate: ${gst.error || "required for taxable products."}`);
@@ -189,7 +236,11 @@ export default function ProductImport({ open, categories, products, onImport, on
     if (busy || !idempotencyKey || errorCount || !preview.length) return;
     setBusy(true); setImportError("");
     try {
-      const result = await onImport({ idempotencyKey, rows: preview.map((row) => row.value) });
+      const result = await onImport({
+        idempotencyKey,
+        rows: preview.map((row) => ({ ...row.value, unit: row.value.unit || defaultUnit })),
+        unitDefinitions: newUnits.map((name) => ({ name, allowsFraction: unitFractionModes[normalize(name)] === "fractional" })),
+      });
       setImportedCount(result.importedCount); setReplayed(result.replayed);
     } catch (error) {
       if (error instanceof AuthError && Object.keys(error.fields).length) {
@@ -206,12 +257,18 @@ export default function ProductImport({ open, categories, products, onImport, on
     <section className="product-dialog-form"><header className="product-dialog-header"><div><p className="dash-eyebrow">PRODUCT CATALOG</p><h2 id="product-import-title">Import products</h2><p>Preview and validate every row before adding products.</p></div><button className="product-dialog-close" type="button" aria-label="Close import dialog" disabled={busy} onClick={onClose}><X size={18} /></button></header>
       <div className="product-dialog-body product-import-body">
         {importedCount !== null ? <div className="product-import-success" role="status"><FileSpreadsheet size={24} /><h3>{replayed ? "Import already completed" : `${importedCount} ${importedCount === 1 ? "product" : "products"} imported`}</h3><p>{replayed ? "This file matches a completed import. No duplicate products were created." : "No stock quantities were changed. Use Opening stock to enter existing inventory."}</p><Button onClick={onClose}>Done</Button></div> : <>
-          <div className="product-import-guidance"><p><strong>Import creates new products only.</strong> Existing or duplicate SKUs stop the whole file. Blank SKUs are generated. Stock quantities are not imported.</p><Button type="button" variant="ghost" onClick={downloadTemplate}><Download size={14} />Download CSV template</Button></div>
+          <div className="product-import-guidance"><p><strong>Import creates new products only.</strong> Missing categories and new units are created with the import. Existing or duplicate SKUs stop the whole file. Blank SKUs are generated; stock quantities are not imported.</p><Button type="button" variant="ghost" onClick={downloadTemplate}><Download size={14} />Download CSV template</Button></div>
           <label className="product-import-drop"><Upload size={20} /><strong>{fileName || "Choose a CSV file"}</strong><span>CSV up to 128 KB · maximum 250 products</span><input ref={inputRef} type="file" accept=".csv,text/csv" disabled={busy} onChange={(event) => void chooseFile(event.target.files?.[0])} /></label>
           {fileError && <p className="product-error" role="alert">{fileError}</p>}
+          {preview.length > 0 && <div className="product-import-plans">
+            {plannedCategories.length > 0 && <p><strong>{plannedCategories.length} missing {plannedCategories.length === 1 ? "category will" : "categories will"} be created:</strong> {plannedCategories.map((category) => category.parentName ? `${category.parentName} › ${category.name}` : category.name).join(", ")}</p>}
+            {newUnits.length > 100 && <p className="product-error" role="alert">Use no more than 100 new unit names in one import.</p>}
+            {preview.some((row) => !row.value.unit) && <label><span>Unit for rows with a blank Unit cell</span><select value={defaultUnit} onChange={(event) => { setDefaultUnit(event.target.value); setImportError(""); }}><option value="">Choose a default unit</option>{units.map((unit) => <option key={unit.name}>{unit.name}</option>)}{newUnits.map((name) => <option key={normalize(name)}>{name}</option>)}</select></label>}
+            {newUnits.map((name) => <label key={normalize(name)}><span>New unit <strong>{name}</strong> · allow decimal quantities?</span><select value={unitFractionModes[normalize(name)] || ""} onChange={(event) => { setUnitFractionModes((current) => ({ ...current, [normalize(name)]: event.target.value as "" | "whole" | "fractional" })); setImportError(""); }}><option value="">Choose quantity rule</option><option value="whole">Whole quantities only</option><option value="fractional">Allow fractional quantities</option></select></label>)}
+          </div>}
           {preview.length > 0 && <div className="product-import-summary" role="status"><strong>{validCount} ready</strong><span>{errorCount} {errorCount === 1 ? "issue" : "issues"}</span><span>{preview.length} rows</span></div>}
           {importError && <p className="product-error" role="alert">{importError}</p>}
-          {preview.length > 0 && <div className="product-import-preview"><table><thead><tr><th>Row</th><th>Product</th><th>Category</th><th>Unit</th><th>Validation</th></tr></thead><tbody>{preview.map((row) => <tr key={row.rowNumber} className={row.errors.length ? "has-errors" : ""}><td>{row.rowNumber}</td><td><strong>{row.value.name || "Unnamed product"}</strong><small>{row.value.sku || "SKU generated on import"}</small></td><td>{row.value.categoryName ? `${row.value.categoryName}${row.value.subcategoryName ? ` › ${row.value.subcategoryName}` : ""}` : "Uncategorized"}</td><td>{row.value.unit || "—"}</td><td>{row.errors.length ? row.errors.map((error) => <small key={error}>{error}</small>) : <span className="product-import-valid">Ready</span>}</td></tr>)}</tbody></table></div>}
+          {preview.length > 0 && <div className="product-import-preview"><table><thead><tr><th>Row</th><th>Product</th><th>Category</th><th>Unit</th><th>Validation</th></tr></thead><tbody>{preview.map((row) => { const rowErrors = errorsFor(row); return <tr key={row.rowNumber} className={rowErrors.length ? "has-errors" : ""}><td>{row.rowNumber}</td><td><strong>{row.value.name || "Unnamed product"}</strong><small>{row.value.sku || "SKU generated on import"}</small></td><td>{row.value.categoryName ? `${row.value.categoryName}${row.value.subcategoryName ? ` › ${row.value.subcategoryName}` : ""}` : "Uncategorized"}</td><td>{row.value.unit || defaultUnit || "—"}</td><td>{rowErrors.length ? rowErrors.map((error) => <small key={error}>{error}</small>) : <span className="product-import-valid">Ready</span>}</td></tr>; })}</tbody></table></div>}
         </>}
       </div>
       {importedCount === null && <footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button type="button" disabled={busy || !preview.length || Boolean(errorCount)} onClick={() => void submit()}>{busy ? "Importing…" : `Import ${validCount} products`}</Button></footer>}

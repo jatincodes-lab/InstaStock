@@ -109,7 +109,7 @@ function isInvoiceProfileResult(value) {
 
 function isProduct(value) {
   return value && typeof value.id === "string" && typeof value.sku === "string" && typeof value.name === "string" &&
-    ["Piece", "Box", "Kg", "Gram", "Litre", "Meter"].includes(value.unit) && typeof value.trackBatches === "boolean" &&
+    typeof value.unit === "string" && value.unit.trim().length > 0 && [...value.unit].length <= 40 && !/[\u0000-\u001f\u007f]/u.test(value.unit) && typeof value.trackBatches === "boolean" &&
     (value.categoryId === undefined || value.categoryId === null || UUID.test(value.categoryId)) &&
     (value.categoryName === undefined || value.categoryName === null || typeof value.categoryName === "string") &&
     (value.parentCategoryName === undefined || value.parentCategoryName === null || typeof value.parentCategoryName === "string") &&
@@ -531,8 +531,8 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
 
     async products(tenantId) {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/products`, { root: "/api/v1" });
-      if (!Array.isArray(result?.products) || !result.products.every(isProduct)) throw new AuthError(0, "invalid_response");
-      return result.products;
+      if (!Array.isArray(result?.products) || !result.products.every(isProduct) || !Array.isArray(result.units) || !result.units.every((unit) => unit && typeof unit.name === "string" && unit.name.trim().length > 0 && [...unit.name].length <= 40 && typeof unit.allowsFraction === "boolean")) throw new AuthError(0, "invalid_response");
+      return { products: result.products, units: result.units };
     },
 
     async importProducts(tenantId, input) {

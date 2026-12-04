@@ -252,12 +252,13 @@ test("location client persists create and status changes with CSRF and validates
 
 test("product client loads tenant products and creates with CSRF", async () => {
   const product = { id: "product-1", sku: "SKU-0123456789ABCDEF", name: "Tape", unit: "Piece", trackBatches: false, stockByLocation: [] };
+  const units = [{ name: "Piece", allowsFraction: false }, { name: "Kg", allowsFraction: true }];
   const calls = [];
   const client = createAuthClient({ readCsrf: () => token, fetchImpl: async (url, options = {}) => {
     calls.push({ url, options });
-    return url.endsWith("/csrf") ? response(200, { csrfToken: token }) : url.endsWith("/products") && options.method === "POST" ? response(201, { product }) : response(200, { products: [product] });
+    return url.endsWith("/csrf") ? response(200, { csrfToken: token }) : url.endsWith("/products") && options.method === "POST" ? response(201, { product }) : response(200, { products: [product], units });
   } });
-  assert.deepEqual(await client.products("tenant/1"), [product]);
+  assert.deepEqual(await client.products("tenant/1"), { products: [product], units });
   assert.equal(calls[0].url, "/api/v1/tenants/tenant%2F1/products");
   assert.deepEqual(await client.createProduct("tenant-1", { sku: product.sku, name: "Tape", unit: "Piece", trackBatches: false }), product);
   const write = calls.find((call) => call.options.method === "POST");
@@ -276,7 +277,7 @@ test("product client exposes a real SKU collision without masking it", async () 
 });
 
 test("product client rejects malformed product responses", async () => {
-  const client = createAuthClient({ fetchImpl: async () => response(200, { products: [{ id: "p", stockByLocation: [] }] }) });
+  const client = createAuthClient({ fetchImpl: async () => response(200, { products: [{ id: "p", stockByLocation: [] }], units: [{ name: "Piece", allowsFraction: "no" }] }) });
   await assert.rejects(client.products("tenant-1"), (error) => error instanceof AuthError && error.code === "invalid_response");
 });
 

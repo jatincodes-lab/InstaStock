@@ -12,6 +12,13 @@ const GOOGLE_SIGNUP_SECONDS = 10 * 60;
 const RESET_SECONDS = 30 * 60;
 const BODY_LIMIT = 16 * 1024;
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const STANDARD_UNIT_CODES = { Piece: "piece", Box: "box", Kg: "kg", Gram: "g", Litre: "l", Meter: "m" };
+const UNIT_ALIASES = new Map([
+  ["piece", "Piece"], ["pieces", "Piece"], ["pc", "Piece"], ["pcs", "Piece"], ["each", "Piece"], ["ea", "Piece"],
+  ["box", "Box"], ["boxes", "Box"], ["kg", "Kg"], ["kgs", "Kg"], ["kilogram", "Kg"], ["kilograms", "Kg"],
+  ["g", "Gram"], ["gram", "Gram"], ["grams", "Gram"], ["litre", "Litre"], ["litres", "Litre"], ["liter", "Litre"], ["liters", "Litre"], ["l", "Litre"],
+  ["meter", "Meter"], ["meters", "Meter"], ["metre", "Meter"], ["metres", "Meter"], ["m", "Meter"],
+]);
 const TEAM_ASSIGNABLE_ROLES = new Set(["branch_manager", "warehouse_operator", "sales_staff", "purchasing_staff", "viewer"]);
 const TEAM_RESERVED_PERMISSIONS = new Set(["members.manage", "ownership.transfer"]);
 const TEAM_PERMISSION_REQUIREMENTS = {
@@ -24,6 +31,44 @@ const TEAM_PERMISSION_REQUIREMENTS = {
 
 class HttpError extends Error {
   constructor(status, code, fields) { super(code); this.status = status; this.code = code; this.fields = fields; }
+}
+
+function normalizedUnitName(value) {
+  const name = value.trim();
+  return UNIT_ALIASES.get(name.toLocaleLowerCase("en-US")) || name;
+}
+
+function validUnitName(value) {
+  return typeof value === "string" && [...value.trim()].length > 0 && [...value.trim()].length <= 40 && !/[\u0000-\u001f\u007f]/u.test(value);
+}
+
+async function findUnit(client, tenantId, value) {
+  const name = normalizedUnitName(value);
+  const code = Object.hasOwn(STANDARD_UNIT_CODES, name) ? STANDARD_UNIT_CODES[name] : null;
+  const { rows: [unit] } = code
+    ? await client.query("SELECT id,code,name,allows_fraction,tenant_id FROM stockroom.units WHERE tenant_id IS NULL AND code=$1", [code])
+    : await client.query("SELECT id,code,name,allows_fraction,tenant_id FROM stockroom.units WHERE tenant_id=$1 AND lower(btrim(name))=lower(btrim($2))", [tenantId, name]);
+  return unit || null;
+}
+
+async function createTenantUnit(client, tenantId, name, allowsFraction) {
+  const normalizedName = normalizedUnitName(name);
+  const existing = await findUnit(client, tenantId, normalizedName);
+  if (existing) {
+    if (existing.allows_fraction !== allowsFraction) throw new HttpError(400, "validation_failed", { unitDefinitions: `The existing ${existing.name} unit has a different fractional-quantity setting.` });
+    return { unit: existing, created: false };
+  }
+  const code = `custom_${tenantId}_${createHash("sha256").update(normalizedName.toLocaleLowerCase("en-US")).digest("hex")}`;
+  const { rows: [unit] } = await client.query(
+    `INSERT INTO stockroom.units(code,name,allows_fraction,tenant_id)
+     VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING
+     RETURNING id,code,name,allows_fraction,tenant_id`,
+    [code, normalizedName, allowsFraction, tenantId]
+  );
+  if (unit) return { unit, created: true };
+  const raced = await findUnit(client, tenantId, normalizedName);
+  if (raced && raced.allows_fraction === allowsFraction) return { unit: raced, created: false };
+  throw new HttpError(400, "validation_failed", { unitDefinitions: `The ${normalizedName} unit was created with a different fractional-quantity setting. Refresh the import and retry.` });
 }
 
 function parseConfig(env) {
@@ -2826,11 +2871,11 @@ export async function createAuthApi(pool, options = {}) {
       requireKeys(body, ["sku", "name", "unit", "trackBatches"], ["taxTreatment", "hsnCode", "gstRate", "cess", "warehouseId", "reorderPoint", "categoryId"]);
       const sku = typeof body.sku === "string" ? body.sku.trim().toUpperCase() : "";
       const name = typeof body.name === "string" ? body.name.trim() : "";
-      const unitCodes = { Piece: "piece", Box: "box", Kg: "kg", Gram: "g", Litre: "l", Meter: "m" };
+      const unitName = typeof body.unit === "string" ? normalizedUnitName(body.unit) : "";
       const fields = {};
       if (!/^[A-Z0-9][A-Z0-9._/-]{0,79}$/.test(sku)) fields.sku = "Use 1 to 80 letters, digits, dots, dashes, underscores, or slashes for the SKU.";
       if (!name || [...name].length > 150 || /[\u0000-\u001f\u007f]/u.test(name)) fields.name = "Enter a product name between 1 and 150 characters.";
-      if (typeof body.unit !== "string" || !unitCodes[body.unit]) fields.unit = "Choose a supported base unit.";
+      if (!validUnitName(unitName)) fields.unit = "Choose a valid base unit from this workspace.";
       if (typeof body.trackBatches !== "boolean") fields.trackBatches = "Choose whether this product tracks batches.";
       if (body.categoryId !== undefined && body.categoryId !== null && (typeof body.categoryId !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.categoryId))) fields.categoryId = "Choose a valid category or leave it unassigned.";
       const treatment = body.taxTreatment == null ? null : body.taxTreatment;
@@ -2850,8 +2895,8 @@ export async function createAuthApi(pool, options = {}) {
           const actor = await tenantAccess(client, session, tenantId, "catalog.manage");
           const { rows: [current] } = await client.query("SELECT id,unit_id,track_batches,category_id FROM stockroom.products WHERE tenant_id=$1 AND id=$2 AND status='active' FOR UPDATE", [tenantId, productId]);
           if (!current) throw new HttpError(404, "not_found");
-          const { rows: [unit] } = await client.query("SELECT id,name FROM stockroom.units WHERE code=$1", [unitCodes[body.unit]]);
-          if (!unit) throw new HttpError(400, "validation_failed", { unit: "Choose a supported base unit." });
+          const unit = await findUnit(client, tenantId, unitName);
+          if (!unit) throw new HttpError(400, "validation_failed", { unit: "Choose an existing base unit from this workspace." });
           if (body.categoryId) {
             const { rows: [category] } = await client.query("SELECT id,parent_id,status FROM stockroom.product_categories WHERE tenant_id=$1 AND id=$2 FOR SHARE", [tenantId, body.categoryId.toLowerCase()]);
             if (!category || category.status !== "active") throw new HttpError(400, "validation_failed", { categoryId: "Choose an active category or subcategory." });
@@ -2930,7 +2975,7 @@ export async function createAuthApi(pool, options = {}) {
       if (!session) throw new HttpError(401, "unauthenticated");
       const tenantId = productsMatch[1];
       if (method === "GET") {
-        const products = await transaction(async (client) => {
+        const catalog = await transaction(async (client) => {
           const actor = await tenantAccess(client, session, tenantId, "catalog.read");
           const { rows } = await client.query(
             `SELECT p.id,p.sku,p.name,u.name AS unit,p.tax_treatment,p.hsn_code,
@@ -2961,15 +3006,20 @@ export async function createAuthApi(pool, options = {}) {
                 EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ms WHERE ms.tenant_id=w.tenant_id AND ms.membership_id=$3 AND ms.warehouse_id=w.id))`,
             [tenantId, ["tenant_owner", "administrator"].includes(actor.role), actor.membership_id]
           ) : { rows: [] };
-          return rows.map((product) => ({
+          const products = rows.map((product) => ({
             ...productResponse(product),
             stockByLocation: stocks.rows.filter((stock) => stock.product_id === product.id).map((stock) => ({
               id: `${product.id}:${stock.warehouse_id}`, productId: product.id, warehouseId: stock.warehouse_id, quantity: Number(stock.quantity),
             })),
             reorderPointsByLocation: reorderPoints.rows.filter((setting) => setting.product_id === product.id).map((setting) => ({ warehouseId: setting.warehouse_id, reorderPoint: Number(setting.reorder_point) })),
           }));
+          const { rows: units } = await client.query(
+            "SELECT name,allows_fraction AS \"allowsFraction\" FROM stockroom.units WHERE tenant_id IS NULL OR tenant_id=$1 ORDER BY tenant_id NULLS FIRST,name",
+            [tenantId]
+          );
+          return { products, units };
         });
-        json(res, 200, { products });
+        json(res, 200, catalog);
         return true;
       }
 
@@ -2981,8 +3031,8 @@ export async function createAuthApi(pool, options = {}) {
       const fields = {};
       if (!/^SKU-[A-F0-9]{16}$/.test(sku)) fields.sku = "Refresh the form and try again.";
       if (!name || [...name].length > 150 || /[\u0000-\u001f\u007f]/u.test(name)) fields.name = "Enter a product name between 1 and 150 characters.";
-      const unitCodes = { Piece: "piece", Box: "box", Kg: "kg", Gram: "g", Litre: "l", Meter: "m" };
-      if (typeof body.unit !== "string" || !unitCodes[body.unit]) fields.unit = "Choose a supported base unit.";
+      const unitName = typeof body.unit === "string" ? normalizedUnitName(body.unit) : "";
+      if (!validUnitName(unitName)) fields.unit = "Choose a valid base unit from this workspace.";
       if (typeof body.trackBatches !== "boolean") fields.trackBatches = "Choose whether this product tracks batches.";
       const categoryId = body.categoryId == null ? null : typeof body.categoryId === "string" && new RegExp(`^${UUID}$`, "i").test(body.categoryId) ? body.categoryId.toLowerCase() : undefined;
       if (categoryId === undefined) fields.categoryId = "Choose a valid category or leave it unassigned.";
@@ -3001,8 +3051,8 @@ export async function createAuthApi(pool, options = {}) {
       try {
         created = await transaction(async (client) => {
           await tenantAccess(client, session, tenantId, "catalog.manage");
-          const { rows: [unitRow] } = await client.query("SELECT id,name FROM stockroom.units WHERE code=$1", [unitCodes[body.unit]]);
-          if (!unitRow) throw new HttpError(400, "validation_failed", { unit: "Choose a supported base unit." });
+          const unitRow = await findUnit(client, tenantId, unitName);
+          if (!unitRow) throw new HttpError(400, "validation_failed", { unit: "Choose an existing base unit from this workspace." });
           if (categoryId) {
             const { rows: [category] } = await client.query("SELECT id,parent_id,status FROM stockroom.product_categories WHERE tenant_id=$1 AND id=$2 FOR SHARE", [tenantId, categoryId]);
             if (!category || category.status !== "active") throw new HttpError(400, "validation_failed", { categoryId: "Choose an active category or subcategory." });
@@ -3029,7 +3079,7 @@ export async function createAuthApi(pool, options = {}) {
             );
             const existingRate = existing?.gst_rate == null ? null : Number(existing.gst_rate);
             const existingCess = existing?.cess_rate == null ? null : Number(existing.cess_rate);
-            if (existing && existing.name === name && existing.unit === body.unit && existing.track_batches === body.trackBatches && existing.category_id === categoryId &&
+            if (existing && existing.name === name && existing.unit === unitRow.name && existing.track_batches === body.trackBatches && existing.category_id === categoryId &&
               existing.tax_treatment === treatment && existing.hsn_code === (body.hsnCode || null) &&
               existingRate === (gstRate ?? null) && existingCess === (cess ?? null)) return productResponse(existing);
             throw new HttpError(409, "sku_conflict");
@@ -3060,22 +3110,37 @@ export async function createAuthApi(pool, options = {}) {
       if (!session) throw new HttpError(401, "unauthenticated");
       await requireCsrf(req, session);
       const body = await readJson(req, false, 512 * 1024);
-      requireKeys(body, ["idempotencyKey", "rows"]);
+      requireKeys(body, ["idempotencyKey", "rows"], ["unitDefinitions"]);
       const tenantId = productImportMatch[1].toLowerCase();
       if (typeof body.idempotencyKey !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.idempotencyKey)) throw new HttpError(400, "validation_failed", { idempotencyKey: "Reload the import and try again." });
       if (!Array.isArray(body.rows) || body.rows.length < 1 || body.rows.length > 250) throw new HttpError(400, "validation_failed", { rows: "Import between 1 and 250 products per file." });
       const idempotencyKey = body.idempotencyKey.toLowerCase();
-      const unitCodes = { Piece: "piece", Box: "box", Kg: "kg", Gram: "g", Litre: "l", Meter: "m" };
       const treatments = new Set(["taxable", "exempt", "nil-rated", "non-gst"]);
       const errors = {};
       const seenSkus = new Set();
+      const suppliedUnitDefinitions = body.unitDefinitions ?? [];
+      if (!Array.isArray(suppliedUnitDefinitions) || suppliedUnitDefinitions.length > 100) throw new HttpError(400, "validation_failed", { unitDefinitions: "Provide no more than 100 custom unit definitions." });
+      const unitDefinitions = new Map();
+      suppliedUnitDefinitions.forEach((definition, index) => {
+        const prefix = `unitDefinitions.${index}.`;
+        if (!definition || typeof definition !== "object" || Array.isArray(definition) || Object.keys(definition).some((key) => !["name", "allowsFraction"].includes(key))) {
+          errors[`${prefix}name`] = "Each custom unit needs a name and quantity rule.";
+          return;
+        }
+        const name = typeof definition.name === "string" ? normalizedUnitName(definition.name) : "";
+        if (!validUnitName(name) || Object.hasOwn(STANDARD_UNIT_CODES, name)) errors[`${prefix}name`] = "Use a new unit name up to 40 characters; built-in units need no definition.";
+        if (typeof definition.allowsFraction !== "boolean") errors[`${prefix}allowsFraction`] = "Choose whether quantities can be fractional.";
+        const key = name.toLocaleLowerCase("en-US");
+        if (unitDefinitions.has(key)) errors[`${prefix}name`] = "Each custom unit can only be defined once.";
+        else unitDefinitions.set(key, { name, allowsFraction: definition.allowsFraction });
+      });
       const rows = body.rows.map((value, index) => {
         const prefix = `rows.${index}.`;
         if (!value || typeof value !== "object" || Array.isArray(value)) { errors[`${prefix}row`] = "Each row must be a product object."; return null; }
         const allowed = new Set(["sku", "name", "unit", "trackBatches", "categoryName", "subcategoryName", "taxTreatment", "hsnCode", "gstRate", "cess"]);
         if (Object.keys(value).some((key) => !allowed.has(key))) errors[`${prefix}row`] = "This row contains an unsupported column.";
         const name = typeof value.name === "string" ? value.name.trim() : "";
-        const unit = value.unit;
+        const unit = typeof value.unit === "string" ? normalizedUnitName(value.unit) : "";
         const skuInput = value.sku == null ? "" : typeof value.sku === "string" ? value.sku.trim().toUpperCase() : "!invalid!";
         const categoryName = value.categoryName == null ? "" : typeof value.categoryName === "string" ? value.categoryName.trim() : "!invalid!";
         const subcategoryName = value.subcategoryName == null ? "" : typeof value.subcategoryName === "string" ? value.subcategoryName.trim() : "!invalid!";
@@ -3084,7 +3149,7 @@ export async function createAuthApi(pool, options = {}) {
         const gstRate = value.gstRate == null || value.gstRate === "" ? null : value.gstRate;
         const cess = value.cess == null || value.cess === "" ? null : value.cess;
         if (!name || [...name].length > 150 || /[\u0000-\u001f\u007f]/u.test(name)) errors[`${prefix}name`] = "Enter a product name between 1 and 150 characters.";
-        if (typeof unit !== "string" || !unitCodes[unit]) errors[`${prefix}unit`] = "Choose a supported base unit.";
+        if (!validUnitName(unit)) errors[`${prefix}unit`] = "Choose a base unit or set a default unit for blank rows.";
         if (typeof value.trackBatches !== "boolean") errors[`${prefix}trackBatches`] = "Choose whether this product tracks batches.";
         if (skuInput && !/^[A-Z0-9][A-Z0-9._/-]{0,79}$/.test(skuInput)) errors[`${prefix}sku`] = "Use 1 to 80 letters, numbers, dots, dashes, underscores, or slashes for a SKU. Leave it blank to generate one.";
         if (categoryName === "!invalid!" || subcategoryName === "!invalid!" || [...categoryName].length > 200 || [...subcategoryName].length > 200 || /[\u0000-\u001f\u007f]/u.test(categoryName) || /[\u0000-\u001f\u007f]/u.test(subcategoryName)) errors[`${prefix}categoryName`] = "Enter valid category names up to 200 characters.";
@@ -3100,6 +3165,9 @@ export async function createAuthApi(pool, options = {}) {
       });
       if (Object.keys(errors).length) throw new HttpError(400, "validation_failed", errors);
       const normalizedRows = rows;
+      const usedUnitNames = new Set(normalizedRows.map((row) => row.unit.toLocaleLowerCase("en-US")));
+      for (const [key] of unitDefinitions) if (!usedUnitNames.has(key)) errors.unitDefinitions = "Every custom unit definition must be used by at least one row.";
+      if (Object.keys(errors).length) throw new HttpError(400, "validation_failed", errors);
       for (let index = 0; index < normalizedRows.length; index += 1) {
         const row = normalizedRows[index];
         if (!row.sku) row.sku = `SKU-${createHash("sha256").update(`${tenantId}:${JSON.stringify(row)}`).digest("hex").slice(0, 16).toUpperCase()}`;
@@ -3108,7 +3176,8 @@ export async function createAuthApi(pool, options = {}) {
         seenSkus.add(key);
       }
       if (Object.keys(errors).length) throw new HttpError(400, "validation_failed", errors);
-      const payloadHash = createHash("sha256").update(JSON.stringify(normalizedRows)).digest();
+      const normalizedUnitDefinitions = [...unitDefinitions.values()].sort((a, b) => a.name.toLocaleLowerCase("en-US").localeCompare(b.name.toLocaleLowerCase("en-US")));
+      const payloadHash = createHash("sha256").update(JSON.stringify(normalizedUnitDefinitions.length ? { rows: normalizedRows, unitDefinitions: normalizedUnitDefinitions } : normalizedRows)).digest();
       const result = await transaction(async (client) => {
         const actor = await tenantAccess(client, session, tenantId, "catalog.manage");
         const { rows: [batch] } = await client.query(
@@ -3123,30 +3192,77 @@ export async function createAuthApi(pool, options = {}) {
           return { ...prior.result, replayed: true };
         }
         const { rows: categoryRows } = await client.query("SELECT id,name,parent_id,status FROM stockroom.product_categories WHERE tenant_id=$1 FOR SHARE", [tenantId]);
-        const nameKey = (name) => name.trim().toLowerCase();
+        const nameKey = (name) => name.trim().toLocaleLowerCase("en-US");
         const categories = categoryRows.map((category) => ({ ...category, name_key: nameKey(category.name) }));
+        const resolveCategory = async (name, parentId, errorKey, inactiveMessage) => {
+          const key = nameKey(name);
+          const current = categories.find((category) => category.parent_id === parentId && category.name_key === key);
+          if (current) {
+            if (current.status !== "active") errors[errorKey] = inactiveMessage;
+            return current.status === "active" ? current : null;
+          }
+          const { rows: [created] } = await client.query(
+            `INSERT INTO stockroom.product_categories(tenant_id,parent_id,name)
+             VALUES ($1,$2,$3) ON CONFLICT DO NOTHING
+             RETURNING id,name,parent_id,status`,
+            [tenantId, parentId, name.trim()]
+          );
+          let category = created;
+          if (!category) {
+            const { rows: [raced] } = await client.query(
+              `SELECT id,name,parent_id,status FROM stockroom.product_categories
+                WHERE tenant_id=$1 AND parent_id IS NOT DISTINCT FROM $2::uuid AND lower(btrim(name))=$3 FOR SHARE`,
+              [tenantId, parentId, key]
+            );
+            category = raced;
+          }
+          if (!category) throw new HttpError(409, "category_create_conflict");
+          category.name_key = nameKey(category.name);
+          if (category.status !== "active") { errors[errorKey] = inactiveMessage; return null; }
+          categories.push(category);
+          if (created) await client.query(
+            `INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary)
+             VALUES ($1,$2,'product_category.created','product_category',$3,$4,$5::jsonb)`,
+            [tenantId, session.user_id, category.id, req.requestId || null, JSON.stringify({ name: category.name, parentId })]
+          );
+          return category;
+        };
         for (let index = 0; index < normalizedRows.length; index += 1) {
           const row = normalizedRows[index];
-          if (row.categoryName) {
-            const matches = categories.filter((category) => !category.parent_id && category.name_key === nameKey(row.categoryName) && category.status === "active");
-            if (matches.length !== 1) errors[`rows.${index}.categoryName`] = "Category was not found or is no longer active.";
-            else {
-              row.categoryId = matches[0].id;
-              if (row.subcategoryName) {
-                const children = categories.filter((category) => category.parent_id === matches[0].id && category.name_key === nameKey(row.subcategoryName) && category.status === "active");
-                if (children.length !== 1) errors[`rows.${index}.subcategoryName`] = "Subcategory was not found under the selected category or is no longer active.";
-                else row.categoryId = children[0].id;
-              }
-            }
+          if (!row.categoryName) continue;
+          const root = await resolveCategory(row.categoryName, null, `rows.${index}.categoryName`, "Category exists but is archived. Reactivate it or use a different name.");
+          if (!root) continue;
+          row.categoryId = root.id;
+          if (row.subcategoryName) {
+            const child = await resolveCategory(row.subcategoryName, root.id, `rows.${index}.subcategoryName`, "Subcategory exists but is archived. Reactivate it or use a different name.");
+            if (child) row.categoryId = child.id;
           }
         }
+        const units = new Map();
+        for (let index = 0; index < normalizedRows.length; index += 1) {
+          const row = normalizedRows[index];
+          const key = row.unit.toLocaleLowerCase("en-US");
+          if (units.has(key)) continue;
+          const definition = unitDefinitions.get(key);
+          let unit = await findUnit(client, tenantId, row.unit);
+          if (unit && definition && unit.allows_fraction !== definition.allowsFraction) {
+            errors[`rows.${index}.unit`] = `The existing ${unit.name} unit uses a different fractional-quantity setting.`;
+          } else if (!unit && definition) {
+            const created = await createTenantUnit(client, tenantId, definition.name, definition.allowsFraction);
+            unit = created.unit;
+            if (created.created) await client.query(
+              `INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary)
+               VALUES ($1,$2,'unit.created','unit',$3,$4,$5::jsonb)`,
+              [tenantId, session.user_id, unit.id, req.requestId || null, JSON.stringify({ name: unit.name, allowsFraction: unit.allows_fraction })]
+            );
+          } else if (!unit) errors[`rows.${index}.unit`] = `Unit “${row.unit}” does not exist; define it as a new unit before importing.`;
+          if (unit) units.set(key, unit);
+        }
         if (Object.keys(errors).length) throw new HttpError(400, "validation_failed", errors);
-        const { rows: unitRows } = await client.query("SELECT id,code,name FROM stockroom.units WHERE code=ANY($1::text[])", [[...new Set(normalizedRows.map((row) => unitCodes[row.unit]))]]);
-        const units = new Map(unitRows.map((unit) => [unit.code, unit]));
         const products = [];
         for (let index = 0; index < normalizedRows.length; index += 1) {
           const row = normalizedRows[index];
-          const unit = units.get(unitCodes[row.unit]);
+          const unit = units.get(row.unit.toLocaleLowerCase("en-US"));
           if (!unit) throw new HttpError(400, "validation_failed", { [`rows.${index}.unit`]: "Choose a supported base unit." });
           const { rows: [product] } = await client.query(
             `INSERT INTO stockroom.products(tenant_id,sku,name,unit_id,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches,category_id)

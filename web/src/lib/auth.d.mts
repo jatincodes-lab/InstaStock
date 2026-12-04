@@ -1,5 +1,5 @@
 import type { BranchLocation, WarehouseLocation, Workspace } from "../Workspace";
-import type { Product } from "../ProductCatalog";
+import type { Product, ProductUnit } from "../ProductCatalog";
 import type { OpeningStockRequest, OpeningStockSnapshot } from "../OpeningStock";
 import type { StockAdjustmentRequest, StockMovementPage, StockOnHandSnapshot } from "../StockOnHand";
 
@@ -12,7 +12,7 @@ export type StockTransfer = {
 };
 import type { Contact, ContactFilters, ContactInput } from "../Contacts";
 import type { ProductCategory } from "../Categories";
-import type { ProductImportPayloadRow } from "../ProductImport";
+import type { ProductImportPayloadRow, ProductImportUnitDefinition } from "../ProductImport";
 import type { CategoryReportData, CategoryReportInput } from "../Reports";
 import type { StockStatementData, StockStatementInput } from "../StockStatementReport";
 import type { PurchaseFilters, PurchaseOrder, PurchaseOrderInput, PurchasePage, PurchaseReceiptInput } from "../Purchases";
@@ -109,8 +109,8 @@ export function createAuthClient(options?: {
   salesInvoice(tenantId: string, invoiceId: string): Promise<SalesInvoice>;
   recordInvoicePayment(tenantId: string, invoiceId: string, input: { idempotencyKey: string; amount: string; method: string; paidOn: string; reference?: string }): Promise<SalesInvoice>;
   reverseInvoicePayment(tenantId: string, invoiceId: string, paymentId: string, reason: string): Promise<SalesInvoice>;
-  products(tenantId: string): Promise<Product[]>;
-  importProducts(tenantId: string, input: { idempotencyKey: string; rows: ProductImportPayloadRow[] }): Promise<{ importedCount: number; products: Product[]; replayed: boolean }>;
+  products(tenantId: string): Promise<{ products: Product[]; units: ProductUnit[] }>;
+  importProducts(tenantId: string, input: { idempotencyKey: string; rows: ProductImportPayloadRow[]; unitDefinitions: ProductImportUnitDefinition[] }): Promise<{ importedCount: number; products: Product[]; replayed: boolean }>;
   categoryReport(tenantId: string, input: CategoryReportInput): Promise<CategoryReportData>;
   stockStatementReport(tenantId: string, input: StockStatementInput): Promise<StockStatementData>;
   productCategories(tenantId: string): Promise<{ categories: ProductCategory[]; canManage: boolean }>;
