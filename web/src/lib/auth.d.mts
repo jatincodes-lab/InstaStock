@@ -141,11 +141,18 @@ export function createAuthClient(options?: {
     categoryId?: string | null;
   }): Promise<Product>;
   deleteProduct(tenantId: string, productId: string): Promise<void>;
-  overviewMetrics(tenantId: string, warehouseId: string): Promise<{
+  overviewMetrics(tenantId: string, warehouseId?: string): Promise<{
     salesThisMonth: string | null;
+    paymentsThisMonth: string | null;
+    outstandingInvoices: string | null;
+    stockValue: string | null;
+    productsCount: number | null;
     lowStockCount: number | null;
     toReceiveCount: number | null;
     toDispatchCount: number | null;
+    salesTrend: Array<{ date: string; sales: string; payments: string }>;
+    branches: Array<{ id: string; name: string; sales: string; lowStock: number; toReceive: number; toDispatch: number }>;
+    recentActivity: Array<{ id: string; event: string; quantity: string; product: string; warehouse: string; branch: string; actor: string; at: string }>;
   }>;
   updateProductTax(tenantId: string, productId: string, input: { taxTreatment: "taxable" | "exempt" | "nil-rated" | "non-gst"; hsnCode?: string; gstRate?: number; cess?: number }): Promise<Product>;
   openingStock(tenantId: string, warehouseId: string): Promise<OpeningStockSnapshot>;

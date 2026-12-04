@@ -2534,25 +2534,34 @@ export async function createAuthApi(pool, options = {}) {
     if (method === "GET" && overviewMatch) {
       const session = await currentSession(req, false);
       if (!session) throw new HttpError(401, "unauthenticated");
-      for (const key of url.searchParams.keys()) if (key !== "warehouseId" || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
+      for (const key of url.searchParams.keys()) if (!["warehouseId", "scope"].includes(key) || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
       const warehouseId = url.searchParams.get("warehouseId");
-      if (!warehouseId || !new RegExp(`^${UUID}$`, "i").test(warehouseId)) throw new HttpError(400, "validation_failed");
+      const allLocations = url.searchParams.get("scope") === "all";
+      if (allLocations ? warehouseId !== null || url.searchParams.getAll("scope").length !== 1 : !warehouseId || !new RegExp(`^${UUID}$`, "i").test(warehouseId) || url.searchParams.has("scope")) throw new HttpError(400, "validation_failed");
       const tenantId = overviewMatch[1].toLowerCase();
       const metrics = await transaction(async (client) => {
         const actor = await tenantAccess(client, session, tenantId);
-        await warehouseAccess(client, tenantId, actor, warehouseId.toLowerCase());
-        const result = { salesThisMonth: null, lowStockCount: null, toReceiveCount: null, toDispatchCount: null };
+        if (allLocations) {
+          if (!['tenant_owner', 'administrator'].includes(actor.role)) throw new HttpError(404, "not_found");
+        } else await warehouseAccess(client, tenantId, actor, warehouseId.toLowerCase());
+        const locationId = warehouseId?.toLowerCase() ?? null;
+        const result = { salesThisMonth: null, paymentsThisMonth: null, outstandingInvoices: null, stockValue: null, productsCount: null, lowStockCount: null, toReceiveCount: null, toDispatchCount: null, salesTrend: [], branches: [], recentActivity: [] };
+        if (actor.permissions.has("catalog.read")) {
+          const { rows: [row] } = await client.query("SELECT count(*)::int AS total FROM stockroom.products WHERE tenant_id=$1 AND status='active'", [tenantId]);
+          result.productsCount = row.total;
+        }
         if (actor.permissions.has("stock.read")) {
           const { rows: [row] } = await client.query(
             `SELECT count(*)::int AS total
                FROM stockroom.product_warehouse_settings s
+               JOIN stockroom.warehouses w ON w.tenant_id=s.tenant_id AND w.id=s.warehouse_id AND w.status='active'
                JOIN stockroom.products p ON p.tenant_id=s.tenant_id AND p.id=s.product_id AND p.status='active'
                LEFT JOIN (
-                 SELECT product_id,sum(quantity_on_hand) AS quantity
-                   FROM stockroom.stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 GROUP BY product_id
-               ) b ON b.product_id=s.product_id
-              WHERE s.tenant_id=$1 AND s.warehouse_id=$2 AND COALESCE(b.quantity,0)<=s.reorder_point`,
-            [tenantId, warehouseId.toLowerCase()]
+                   SELECT warehouse_id,product_id,sum(quantity_on_hand) AS quantity
+                    FROM stockroom.stock_balances WHERE tenant_id=$1 AND ($2::uuid IS NULL OR warehouse_id=$2) GROUP BY warehouse_id,product_id
+                ) b ON b.product_id=s.product_id AND b.warehouse_id=s.warehouse_id
+               WHERE s.tenant_id=$1 AND ($2::uuid IS NULL OR s.warehouse_id=$2) AND COALESCE(b.quantity,0)<=s.reorder_point`,
+            [tenantId, locationId]
           );
           result.lowStockCount = row.total;
         }
@@ -2561,17 +2570,49 @@ export async function createAuthApi(pool, options = {}) {
             `SELECT COALESCE(sum(i.total),0)::numeric(18,2)::text AS total
                FROM stockroom.sales_invoices i
                JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
-              WHERE i.tenant_id=$1 AND so.warehouse_id=$2 AND i.status='issued'
+              WHERE i.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND i.status='issued'
                 AND i.issued_on>=date_trunc('month',current_date)::date
                 AND i.issued_on<(date_trunc('month',current_date)+interval '1 month')::date`,
-            [tenantId, warehouseId.toLowerCase()]
+            [tenantId, locationId]
           );
           result.salesThisMonth = row.total;
+          const { rows: [payment] } = await client.query(
+            `SELECT COALESCE(sum(p.amount),0)::numeric(18,2)::text AS total
+               FROM stockroom.sales_invoice_payments p
+               JOIN stockroom.sales_invoices i ON i.tenant_id=p.tenant_id AND i.id=p.invoice_id AND i.status='issued'
+               JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
+              WHERE p.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND p.status='posted'
+                AND p.paid_on>=date_trunc('month',current_date)::date
+                AND p.paid_on<(date_trunc('month',current_date)+interval '1 month')::date`,
+            [tenantId, locationId]
+          );
+          result.paymentsThisMonth = payment.total;
+          const { rows: [receivable] } = await client.query(
+            `SELECT COALESCE(sum(greatest(i.total-COALESCE(p.paid,0),0)),0)::numeric(18,2)::text AS total
+               FROM stockroom.sales_invoices i
+               JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
+               LEFT JOIN LATERAL (SELECT sum(amount) AS paid FROM stockroom.sales_invoice_payments WHERE tenant_id=i.tenant_id AND invoice_id=i.id AND status='posted') p ON true
+              WHERE i.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND i.status='issued'`,
+            [tenantId, locationId]
+          );
+          result.outstandingInvoices = receivable.total;
+          const { rows: trend } = await client.query(
+            `WITH days AS (SELECT generate_series(current_date-13,current_date,interval '1 day')::date AS day),
+             sales AS (SELECT i.issued_on AS day,sum(i.total)::numeric(18,2) AS total FROM stockroom.sales_invoices i JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id WHERE i.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND i.status='issued' AND i.issued_on BETWEEN current_date-13 AND current_date GROUP BY i.issued_on),
+             payments AS (SELECT p.paid_on AS day,sum(p.amount)::numeric(18,2) AS total FROM stockroom.sales_invoice_payments p JOIN stockroom.sales_invoices i ON i.tenant_id=p.tenant_id AND i.id=p.invoice_id AND i.status='issued' JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id WHERE p.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND p.status='posted' AND p.paid_on BETWEEN current_date-13 AND current_date GROUP BY p.paid_on)
+             SELECT days.day::text AS date,COALESCE(sales.total,0)::text AS sales,COALESCE(payments.total,0)::text AS payments FROM days LEFT JOIN sales USING(day) LEFT JOIN payments USING(day) ORDER BY days.day`,
+            [tenantId, locationId]
+          );
+          result.salesTrend = trend;
+        }
+        if (actor.permissions.has("reports.cost.read")) {
+          const { rows: [valuation] } = await client.query(`SELECT COALESCE(sum(inventory_value),0)::numeric(18,2)::text AS total FROM stockroom.stock_valuations WHERE tenant_id=$1 AND ($2::uuid IS NULL OR warehouse_id=$2)`, [tenantId, locationId]);
+          result.stockValue = valuation.total;
         }
         if (actor.permissions.has("purchases.read")) {
           const { rows: [row] } = await client.query(
             `SELECT count(*)::int AS total FROM stockroom.purchase_orders po
-              WHERE po.tenant_id=$1 AND po.warehouse_id=$2 AND po.status IN ('confirmed','partially_received')
+              WHERE po.tenant_id=$1 AND ($2::uuid IS NULL OR po.warehouse_id=$2) AND po.status IN ('confirmed','partially_received')
                 AND EXISTS (
                   SELECT 1 FROM stockroom.purchase_order_lines pol
                    WHERE pol.tenant_id=po.tenant_id AND pol.purchase_order_id=po.id
@@ -2582,14 +2623,14 @@ export async function createAuthApi(pool, options = {}) {
                        WHERE prl.tenant_id=pol.tenant_id AND prl.purchase_order_line_id=pol.id AND sd.document_type='purchase_receipt' AND sd.status='posted'
                      ),0)
                 )`,
-            [tenantId, warehouseId.toLowerCase()]
+            [tenantId, locationId]
           );
           result.toReceiveCount = row.total;
         }
         if (actor.permissions.has("sales.read")) {
           const { rows: [row] } = await client.query(
             `SELECT count(*)::int AS total FROM stockroom.sales_orders so
-              WHERE so.tenant_id=$1 AND so.warehouse_id=$2 AND so.status IN ('confirmed','partially_dispatched')
+              WHERE so.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND so.status IN ('confirmed','partially_dispatched')
                 AND EXISTS (
                   SELECT 1 FROM stockroom.sales_order_lines sol
                    WHERE sol.tenant_id=so.tenant_id AND sol.sales_order_id=so.id
@@ -2600,9 +2641,33 @@ export async function createAuthApi(pool, options = {}) {
                        WHERE dl.tenant_id=sol.tenant_id AND dl.sales_order_line_id=sol.id AND sd.document_type='dispatch' AND sd.status='posted'
                      ),0)
                 )`,
-            [tenantId, warehouseId.toLowerCase()]
+            [tenantId, locationId]
           );
           result.toDispatchCount = row.total;
+        }
+        if (allLocations && actor.permissions.has("sales.read")) {
+          const { rows } = await client.query(
+            `SELECT b.id,b.name,COALESCE(sum(i.total) FILTER (WHERE i.status='issued' AND i.issued_on>=date_trunc('month',current_date)::date AND i.issued_on<(date_trunc('month',current_date)+interval '1 month')::date),0)::numeric(18,2)::text AS sales,
+                    (SELECT count(*)::int FROM stockroom.product_warehouse_settings s JOIN stockroom.warehouses sw ON sw.tenant_id=s.tenant_id AND sw.id=s.warehouse_id AND sw.status='active' JOIN stockroom.products sp ON sp.tenant_id=s.tenant_id AND sp.id=s.product_id AND sp.status='active' LEFT JOIN (SELECT tenant_id,warehouse_id,product_id,sum(quantity_on_hand) AS quantity FROM stockroom.stock_balances WHERE tenant_id=$1 GROUP BY tenant_id,warehouse_id,product_id) sb ON sb.tenant_id=s.tenant_id AND sb.warehouse_id=s.warehouse_id AND sb.product_id=s.product_id WHERE s.tenant_id=b.tenant_id AND sw.branch_id=b.id AND COALESCE(sb.quantity,0)<=s.reorder_point) AS low_stock,
+                    (SELECT count(*)::int FROM stockroom.purchase_orders po WHERE po.tenant_id=b.tenant_id AND po.status IN ('confirmed','partially_received') AND EXISTS (SELECT 1 FROM stockroom.warehouses pw WHERE pw.tenant_id=po.tenant_id AND pw.id=po.warehouse_id AND pw.branch_id=b.id AND pw.status='active') AND EXISTS (SELECT 1 FROM stockroom.purchase_order_lines pol WHERE pol.tenant_id=po.tenant_id AND pol.purchase_order_id=po.id AND pol.ordered_quantity>COALESCE((SELECT sum(sdl.quantity) FROM stockroom.purchase_receipt_lines prl JOIN stockroom.stock_document_lines sdl ON sdl.tenant_id=prl.tenant_id AND sdl.id=prl.stock_document_line_id JOIN stockroom.stock_documents sd ON sd.tenant_id=sdl.tenant_id AND sd.id=sdl.document_id WHERE prl.tenant_id=pol.tenant_id AND prl.purchase_order_line_id=pol.id AND sd.document_type='purchase_receipt' AND sd.status='posted'),0))) AS to_receive,
+                    (SELECT count(*)::int FROM stockroom.sales_orders pending WHERE pending.tenant_id=b.tenant_id AND pending.status IN ('confirmed','partially_dispatched') AND EXISTS (SELECT 1 FROM stockroom.warehouses dw WHERE dw.tenant_id=pending.tenant_id AND dw.id=pending.warehouse_id AND dw.branch_id=b.id AND dw.status='active') AND EXISTS (SELECT 1 FROM stockroom.sales_order_lines sol WHERE sol.tenant_id=pending.tenant_id AND sol.sales_order_id=pending.id AND sol.ordered_quantity>COALESCE((SELECT sum(sdl.quantity) FROM stockroom.dispatch_lines dl JOIN stockroom.stock_document_lines sdl ON sdl.tenant_id=dl.tenant_id AND sdl.id=dl.stock_document_line_id JOIN stockroom.stock_documents sd ON sd.tenant_id=sdl.tenant_id AND sd.id=sdl.document_id WHERE dl.tenant_id=sol.tenant_id AND dl.sales_order_line_id=sol.id AND sd.document_type='dispatch' AND sd.status='posted'),0))) AS to_dispatch
+               FROM stockroom.branches b LEFT JOIN stockroom.warehouses w ON w.tenant_id=b.tenant_id AND w.branch_id=b.id AND w.status='active'
+               LEFT JOIN stockroom.sales_orders so ON so.tenant_id=w.tenant_id AND so.warehouse_id=w.id
+               LEFT JOIN stockroom.sales_invoices i ON i.tenant_id=so.tenant_id AND i.sales_order_id=so.id
+              WHERE b.tenant_id=$1 AND b.status='active' GROUP BY b.id,b.name ORDER BY b.name,b.id`, [tenantId]
+          );
+          result.branches = rows.map((row) => ({ id: row.id, name: row.name, sales: row.sales, lowStock: row.low_stock, toReceive: row.to_receive, toDispatch: row.to_dispatch }));
+        }
+        if (actor.permissions.has("stock.read")) {
+          const { rows } = await client.query(
+            `SELECT m.id,m.event_type,m.quantity_delta::text,m.posted_at,p.name AS product_name,w.name AS warehouse_name,b.name AS branch_name,u.name AS actor_name
+               FROM stockroom.stock_movements m JOIN stockroom.products p ON p.tenant_id=m.tenant_id AND p.id=m.product_id
+               JOIN stockroom.warehouses w ON w.tenant_id=m.tenant_id AND w.id=m.warehouse_id JOIN stockroom.branches b ON b.tenant_id=w.tenant_id AND b.id=w.branch_id
+               LEFT JOIN stockroom.users u ON u.id=m.actor_id
+              WHERE m.tenant_id=$1 AND m.location_type='warehouse' AND ($2::uuid IS NULL OR m.warehouse_id=$2)
+              ORDER BY m.posted_at DESC,m.id DESC LIMIT 6`, [tenantId, locationId]
+          );
+          result.recentActivity = rows.map((row) => ({ id: row.id, event: row.event_type, quantity: row.quantity_delta, product: row.product_name, warehouse: row.warehouse_name, branch: row.branch_name, actor: row.actor_name || "Team member", at: new Date(row.posted_at).toISOString() }));
         }
         return result;
       });

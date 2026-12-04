@@ -435,6 +435,31 @@ paths:
         '403': { $ref: '#/components/responses/CsrfError' }
         '404': { description: Warehouse or permission not found. }
         '409': { description: Stock remains, parent branch is archived, or no other active warehouse remains. }
+  /api/v1/tenants/{tenantId}/overview:
+    get:
+      summary: Read business overview metrics
+      description: Requires an active tenant membership. Pass warehouseId for one authorized warehouse, or scope=all for a tenant owner or administrator. Sensitive totals are omitted as null unless the caller has the matching permission.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: warehouseId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: scope
+          in: query
+          required: false
+          description: Use all only for a tenant owner or administrator; mutually exclusive with warehouseId.
+          schema: { type: string, enum: [all] }
+      responses:
+        '200':
+          description: Permission-filtered business summary, recent trend, branch comparison, and stock activity.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OverviewMetricsResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Tenant, membership, location scope, or all-locations role access not found. }
   /api/v1/tenants/{tenantId}/products:
     get:
       summary: List active products for the authorized tenant
@@ -1768,6 +1793,58 @@ components:
         cess: { type: number }
         trackBatches: { type: boolean }
         stockByLocation: { type: array, items: {} }
+    OverviewMetricsResponse:
+      type: object
+      required: [metrics]
+      properties:
+        metrics: { $ref: '#/components/schemas/OverviewMetrics' }
+    OverviewMetrics:
+      type: object
+      required: [salesThisMonth, paymentsThisMonth, outstandingInvoices, stockValue, productsCount, lowStockCount, toReceiveCount, toDispatchCount, salesTrend, branches, recentActivity]
+      properties:
+        salesThisMonth: { type: [string, 'null'], pattern: '^\d+(\.\d+)?$' }
+        paymentsThisMonth: { type: [string, 'null'], pattern: '^\d+(\.\d+)?$' }
+        outstandingInvoices: { type: [string, 'null'], pattern: '^\d+(\.\d+)?$' }
+        stockValue: { type: [string, 'null'], pattern: '^\d+(\.\d+)?$' }
+        productsCount: { type: [integer, 'null'], minimum: 0 }
+        lowStockCount: { type: [integer, 'null'], minimum: 0 }
+        toReceiveCount: { type: [integer, 'null'], minimum: 0 }
+        toDispatchCount: { type: [integer, 'null'], minimum: 0 }
+        salesTrend:
+          type: array
+          items:
+            type: object
+            required: [date, sales, payments]
+            properties:
+              date: { type: string, format: date }
+              sales: { type: string, pattern: '^\d+(\.\d+)?$' }
+              payments: { type: string, pattern: '^\d+(\.\d+)?$' }
+        branches:
+          type: array
+          items:
+            type: object
+            required: [id, name, sales, lowStock, toReceive, toDispatch]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              sales: { type: string, pattern: '^\d+(\.\d+)?$' }
+              lowStock: { type: integer, minimum: 0 }
+              toReceive: { type: integer, minimum: 0 }
+              toDispatch: { type: integer, minimum: 0 }
+        recentActivity:
+          type: array
+          items:
+            type: object
+            required: [id, event, quantity, product, warehouse, branch, actor, at]
+            properties:
+              id: { type: string, format: uuid }
+              event: { type: string }
+              quantity: { type: string, pattern: '^-?\d+(\.\d+)?$' }
+              product: { type: string }
+              warehouse: { type: string }
+              branch: { type: string }
+              actor: { type: string }
+              at: { type: string, format: date-time }
     Error:
       type: object
       required: [error]
