@@ -1256,7 +1256,7 @@ paths:
   /api/v1/tenants/{tenantId}/reports/stock-statement:
     get:
       summary: Read a warehouse stock statement
-      description: Requires reports.read, stock.read, and warehouse scope. Opening quantities are measured before the selected start date; receipts, transfers, sales, adjustments, returns, current balances, and current value are reported separately. Current value is omitted without reports.cost.read.
+      description: Requires reports.read, stock.read, and warehouse scope. Opening quantities are measured before the selected start date; movements and live current balances are reported separately. Summary counts and unit-grouped quantities cover all matching products, not only the requested page. Current values are omitted without reports.cost.read.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: '#/components/parameters/TenantId'
@@ -1268,6 +1268,16 @@ paths:
           in: query
           required: true
           schema: { type: string, format: date }
+        - name: search
+          in: query
+          description: Optional case-insensitive product name or SKU search, up to 100 characters.
+          schema: { type: string, maxLength: 100 }
+        - name: view
+          in: query
+          schema: { type: string, enum: [all, attention, out], default: all }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [attention, name, stock], default: attention }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 100 }
@@ -1275,7 +1285,76 @@ paths:
           in: query
           schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
       responses:
-        '200': { description: Paginated product statement and warehouse totals through today. }
+        '200':
+          description: Paginated product statement, report-wide counts and unit-grouped movement totals through today. Value leaders are included only for callers with reports.cost.read.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [warehouseId, from, limit, offset, total, canReadCosts, summary, rows]
+                properties:
+                  warehouseId: { type: string, format: uuid }
+                  from: { type: string, format: date }
+                  limit: { type: integer, minimum: 1, maximum: 100 }
+                  offset: { type: integer, minimum: 0 }
+                  total: { type: integer, minimum: 0 }
+                  canReadCosts: { type: boolean }
+                  summary:
+                    type: object
+                    required: [currentValue, unvaluedCount, stockedProductCount, lowStockCount, outOfStockCount, units, valueLeaders]
+                    properties:
+                      currentValue: { type: [string, 'null'], pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                      unvaluedCount: { type: integer, minimum: 0 }
+                      stockedProductCount: { type: integer, minimum: 0 }
+                      lowStockCount: { type: integer, minimum: 0 }
+                      outOfStockCount: { type: integer, minimum: 0 }
+                      units:
+                        type: array
+                        items:
+                          type: object
+                          required: [unit, openingQuantity, receivedQuantity, transferInQuantity, transferOutQuantity, salesQuantity, otherQuantity, positiveOtherQuantity, negativeOtherQuantity, closingQuantity, stockedProducts]
+                          properties:
+                            unit: { type: string }
+                            openingQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                            receivedQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                            transferInQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                            transferOutQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                            salesQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                            otherQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                            positiveOtherQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                            negativeOtherQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                            closingQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                            stockedProducts: { type: integer, minimum: 0 }
+                      valueLeaders:
+                        type: array
+                        maxItems: 5
+                        items:
+                          type: object
+                          required: [productId, name, currentValue]
+                          properties:
+                            productId: { type: string, format: uuid }
+                            name: { type: string }
+                            currentValue: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      required: [productId, sku, name, unit, openingQuantity, receivedQuantity, transferInQuantity, transferOutQuantity, salesQuantity, otherQuantity, closingQuantity, active, reorderPoint]
+                      properties:
+                        productId: { type: string, format: uuid }
+                        sku: { type: string }
+                        name: { type: string }
+                        unit: { type: string }
+                        openingQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                        receivedQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                        transferInQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                        transferOutQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                        salesQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                        otherQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                        closingQuantity: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                        active: { type: boolean }
+                        reorderPoint: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
+                        currentValue: { type: string, pattern: '^-?\\d+(?:\\.\\d+)?$' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { description: Session is absent, expired, or revoked. }
         '404': { description: Tenant, permission, or warehouse scope not found. }

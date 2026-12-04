@@ -3385,13 +3385,17 @@ export async function createAuthApi(pool, options = {}) {
       const params = new URL(req.url, "http://localhost").searchParams;
       const warehouseId = params.get("warehouseId");
       const from = params.get("from");
+      const search = params.get("search") ?? "";
+      const view = params.get("view") ?? "all";
+      const sort = params.get("sort") ?? "attention";
       const requestedLimit = params.get("limit") ?? "100";
       const requestedOffset = params.get("offset") ?? "0";
       const queryKeys = [...params.keys()];
-      const today = new Date().toISOString().slice(0, 10);
-      if (queryKeys.some((key) => !["warehouseId", "from", "limit", "offset"].includes(key)) || new Set(queryKeys).size !== queryKeys.length ||
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+      if (queryKeys.some((key) => !["warehouseId", "from", "search", "view", "sort", "limit", "offset"].includes(key)) || new Set(queryKeys).size !== queryKeys.length ||
         !new RegExp(`^${UUID}$`, "i").test(warehouseId || "") || !validDate(from) || from > today ||
         Date.parse(`${today}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 5 * 366 * 86400000 ||
+        search.length > 100 || !["all", "attention", "out"].includes(view) || !["attention", "name", "stock"].includes(sort) ||
         !/^\d{1,3}$/.test(requestedLimit) || Number(requestedLimit) < 1 || Number(requestedLimit) > 100 ||
         !/^\d{1,7}$/.test(requestedOffset) || Number(requestedOffset) > 1000000) throw new HttpError(400, "validation_failed");
       const tenantId = stockStatementMatch[1].toLowerCase();
@@ -3410,7 +3414,9 @@ export async function createAuthApi(pool, options = {}) {
                     COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type='transfer_receive'),0)::numeric AS transfer_in_quantity,
                     COALESCE(-sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type='transfer_ship'),0)::numeric AS transfer_out_quantity,
                     COALESCE(-sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type='issue'),0)::numeric AS sales_quantity,
-                    COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type IN ('adjustment','return','reversal')),0)::numeric AS other_quantity
+                    COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type IN ('adjustment','return','reversal')),0)::numeric AS other_quantity,
+                    COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type IN ('adjustment','return','reversal') AND m.quantity_delta>0),0)::numeric AS positive_other_quantity,
+                    COALESCE(-sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type IN ('adjustment','return','reversal') AND m.quantity_delta<0),0)::numeric AS negative_other_quantity
                FROM stockroom.stock_movements m
               WHERE m.tenant_id=$1 AND m.warehouse_id=$2 AND m.location_type='warehouse'
               GROUP BY m.product_id
@@ -3418,7 +3424,8 @@ export async function createAuthApi(pool, options = {}) {
              SELECT product_id,sum(quantity_on_hand)::numeric AS closing_quantity
                FROM stockroom.stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 GROUP BY product_id
            ), product_rows AS (
-             SELECT p.id AS product_id,p.sku,p.name,u.name AS unit,
+              SELECT p.id AS product_id,p.sku,p.name,u.name AS unit,p.status='active' AS active,
+                     s.reorder_point IS NOT NULL AS has_reorder_point,COALESCE(s.reorder_point,0)::numeric AS reorder_point,
                     COALESCE(mt.opening_quantity,0)::text AS opening_quantity,
                     COALESCE(mt.received_quantity,0)::text AS received_quantity,
                     COALESCE(mt.transfer_in_quantity,0)::text AS transfer_in_quantity,
@@ -3430,28 +3437,64 @@ export async function createAuthApi(pool, options = {}) {
                FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
                LEFT JOIN movement_totals mt ON mt.product_id=p.id
                LEFT JOIN balance_totals bt ON bt.product_id=p.id
+                LEFT JOIN stockroom.product_warehouse_settings s ON s.tenant_id=p.tenant_id AND s.product_id=p.id AND s.warehouse_id=$2
                ${canReadCosts ? "LEFT JOIN stockroom.stock_valuations v ON v.tenant_id=p.tenant_id AND v.warehouse_id=$2 AND v.product_id=p.id" : ""}
               WHERE p.tenant_id=$1 AND (p.status='active' OR bt.product_id IS NOT NULL OR mt.product_id IS NOT NULL)
            ), statement_rows AS (
              SELECT * FROM product_rows
-              WHERE opening_quantity::numeric<>0 OR received_quantity::numeric<>0 OR transfer_in_quantity::numeric<>0 OR
-                    transfer_out_quantity::numeric<>0 OR sales_quantity::numeric<>0 OR other_quantity::numeric<>0 OR closing_quantity::numeric<>0
+               WHERE active OR opening_quantity::numeric<>0 OR received_quantity::numeric<>0 OR transfer_in_quantity::numeric<>0 OR
+                     transfer_out_quantity::numeric<>0 OR sales_quantity::numeric<>0 OR other_quantity::numeric<>0 OR closing_quantity::numeric<>0
+            ), filtered_rows AS (
+              SELECT * FROM statement_rows
+                WHERE ($6::text='' OR position(lower($6) in lower(name))>0 OR position(lower($6) in lower(sku))>0)
+                 AND ($7::text='all' OR ($7='attention' AND active AND has_reorder_point AND closing_quantity::numeric<=reorder_point) OR ($7='out' AND active AND closing_quantity::numeric<=0))
            )
-            SELECT count(*)::int AS total,
+             SELECT (SELECT count(*)::int FROM filtered_rows) AS total,
                   ${canReadCosts ? "CASE WHEN count(*) FILTER (WHERE closing_quantity::numeric>0 AND current_value IS NULL)>0 THEN NULL ELSE COALESCE(sum(current_value::numeric),0)::text END" : "NULL::text"} AS current_value,
                   ${canReadCosts ? "count(*) FILTER (WHERE closing_quantity::numeric>0 AND current_value IS NULL)::int" : "0::int"} AS unvalued_count,
-                  (SELECT jsonb_agg(to_jsonb(page_row)) FROM (SELECT * FROM statement_rows ORDER BY lower(name),lower(sku),product_id LIMIT $4 OFFSET $5) page_row) AS rows
-             FROM statement_rows`,
-          [tenantId, warehouseId.toLowerCase(), from, limit, offset]
+                   count(*) FILTER (WHERE active AND closing_quantity::numeric>0)::int AS stocked_product_count,
+                   count(*) FILTER (WHERE active AND has_reorder_point AND closing_quantity::numeric<=reorder_point)::int AS low_stock_count,
+                   count(*) FILTER (WHERE active AND closing_quantity::numeric<=0)::int AS out_of_stock_count,
+                   (SELECT COALESCE(jsonb_agg(to_jsonb(unit_row) ORDER BY lower(unit_row.unit)), '[]'::jsonb) FROM (
+                     SELECT unit,sum(opening_quantity::numeric)::text AS opening_quantity,sum(received_quantity::numeric)::text AS received_quantity,
+                            sum(transfer_in_quantity::numeric)::text AS transfer_in_quantity,sum(transfer_out_quantity::numeric)::text AS transfer_out_quantity,
+                            sum(sales_quantity::numeric)::text AS sales_quantity,sum(other_quantity::numeric)::text AS other_quantity,
+                            sum(positive_other_quantity::numeric)::text AS positive_other_quantity,sum(negative_other_quantity::numeric)::text AS negative_other_quantity,
+                            sum(closing_quantity::numeric)::text AS closing_quantity,count(*) FILTER (WHERE closing_quantity::numeric>0)::int AS stocked_products
+                       FROM product_rows GROUP BY unit
+                   ) unit_row) AS units,
+                   ${canReadCosts ? `(SELECT COALESCE(jsonb_agg(to_jsonb(value_row)), '[]'::jsonb) FROM (
+                     SELECT product_id,name,current_value FROM product_rows WHERE closing_quantity::numeric>0 AND current_value IS NOT NULL
+                      ORDER BY current_value::numeric DESC,lower(name),product_id LIMIT 5
+                   ) value_row)` : "'[]'::jsonb"} AS value_leaders,
+                   (SELECT jsonb_agg(to_jsonb(page_row)) FROM (
+                     SELECT * FROM filtered_rows ORDER BY
+                       CASE WHEN $8='attention' AND active AND has_reorder_point AND closing_quantity::numeric<=reorder_point THEN 0 ELSE 1 END,
+                       CASE WHEN $8='stock' THEN closing_quantity::numeric END ASC,
+                       CASE WHEN $8='name' THEN lower(name) END ASC,
+                       CASE WHEN $8='attention' THEN closing_quantity::numeric END ASC,
+                       lower(name),lower(sku),product_id LIMIT $4 OFFSET $5
+                   ) page_row) AS rows
+              FROM product_rows`,
+          [tenantId, warehouseId.toLowerCase(), from, limit, offset, search.trim(), view, sort]
         );
         return {
           warehouseId: warehouseId.toLowerCase(), from, limit, offset, total: data.total, canReadCosts,
-          summary: { currentValue: data.current_value, unvaluedCount: data.unvalued_count },
+           summary: { currentValue: data.current_value, unvaluedCount: data.unvalued_count, stockedProductCount: data.stocked_product_count,
+             lowStockCount: data.low_stock_count, outOfStockCount: data.out_of_stock_count, units: (data.units ?? []).map((unit) => ({
+               unit: unit.unit, openingQuantity: unit.opening_quantity, receivedQuantity: unit.received_quantity,
+               transferInQuantity: unit.transfer_in_quantity, transferOutQuantity: unit.transfer_out_quantity,
+               salesQuantity: unit.sales_quantity, otherQuantity: unit.other_quantity,
+               positiveOtherQuantity: unit.positive_other_quantity, negativeOtherQuantity: unit.negative_other_quantity,
+               closingQuantity: unit.closing_quantity, stockedProducts: unit.stocked_products,
+             })),
+             valueLeaders: (data.value_leaders ?? []).map((row) => ({ productId: row.product_id, name: row.name, currentValue: row.current_value })) },
           rows: (data.rows ?? []).map((row) => ({
             productId: row.product_id, sku: row.sku, name: row.name, unit: row.unit,
             openingQuantity: row.opening_quantity, receivedQuantity: row.received_quantity,
             transferInQuantity: row.transfer_in_quantity, transferOutQuantity: row.transfer_out_quantity,
-            salesQuantity: row.sales_quantity, otherQuantity: row.other_quantity, closingQuantity: row.closing_quantity,
+             salesQuantity: row.sales_quantity, otherQuantity: row.other_quantity, closingQuantity: row.closing_quantity,
+             reorderPoint: row.reorder_point.toString(), active: row.active,
             ...(canReadCosts && row.current_value !== null ? { currentValue: row.current_value } : {}),
           })),
         };

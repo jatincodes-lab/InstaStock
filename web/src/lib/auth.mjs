@@ -144,13 +144,17 @@ function isCategoryReport(value) {
 
 function isStockStatementReport(value) {
   const decimal = (item) => typeof item === "string" && /^-?\d+(?:\.\d+)?$/.test(item);
+  const unitSummary = (unit) => typeof unit?.unit === "string" && ["openingQuantity", "receivedQuantity", "transferInQuantity", "transferOutQuantity", "salesQuantity", "otherQuantity", "positiveOtherQuantity", "negativeOtherQuantity", "closingQuantity"].every((field) => decimal(unit[field])) && Number.isSafeInteger(unit.stockedProducts) && unit.stockedProducts >= 0;
   return value && UUID.test(value.warehouseId) && typeof value.from === "string" && /^\d{4}-\d\d-\d\d$/.test(value.from) &&
     Number.isSafeInteger(value.total) && value.total >= 0 && Number.isSafeInteger(value.limit) && value.limit >= 1 && value.limit <= 100 &&
     Number.isSafeInteger(value.offset) && value.offset >= 0 && typeof value.canReadCosts === "boolean" && value.summary &&
     (value.summary.currentValue === null || decimal(value.summary.currentValue)) &&
-    Number.isSafeInteger(value.summary.unvaluedCount) && value.summary.unvaluedCount >= 0 && Array.isArray(value.rows) && value.rows.length <= value.limit &&
+    ["unvaluedCount", "stockedProductCount", "lowStockCount", "outOfStockCount"].every((field) => Number.isSafeInteger(value.summary[field]) && value.summary[field] >= 0) &&
+    Array.isArray(value.summary.units) && value.summary.units.every(unitSummary) && Array.isArray(value.summary.valueLeaders) &&
+    value.summary.valueLeaders.every((row) => UUID.test(row.productId) && typeof row.name === "string" && decimal(row.currentValue)) &&
+    Array.isArray(value.rows) && value.rows.length <= value.limit &&
     value.rows.every((row) => UUID.test(row.productId) && typeof row.sku === "string" && typeof row.name === "string" && typeof row.unit === "string" &&
-      ["openingQuantity", "receivedQuantity", "transferInQuantity", "transferOutQuantity", "salesQuantity", "otherQuantity", "closingQuantity"].every((field) => decimal(row[field])) && (row.currentValue === undefined || decimal(row.currentValue)));
+      ["openingQuantity", "receivedQuantity", "transferInQuantity", "transferOutQuantity", "salesQuantity", "otherQuantity", "closingQuantity", "reorderPoint"].every((field) => decimal(row[field])) && typeof row.active === "boolean" && (row.currentValue === undefined || decimal(row.currentValue)));
 }
 
 function isStock(value) {
@@ -550,7 +554,7 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
     },
 
     async stockStatementReport(tenantId, input) {
-      const query = new URLSearchParams({ warehouseId: input.warehouseId, from: input.from, limit: String(input.limit), offset: String(input.offset) });
+      const query = new URLSearchParams({ warehouseId: input.warehouseId, from: input.from, limit: String(input.limit), offset: String(input.offset), search: input.search ?? "", view: input.view ?? "all", sort: input.sort ?? "attention" });
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/reports/stock-statement?${query}`, { root: "/api/v1" });
       if (!isStockStatementReport(result) || result.warehouseId !== input.warehouseId || result.from !== input.from) throw new AuthError(0, "invalid_response");
       return result;
