@@ -3432,6 +3432,8 @@ export async function createAuthApi(pool, options = {}) {
                     COALESCE(mt.transfer_out_quantity,0)::text AS transfer_out_quantity,
                     COALESCE(mt.sales_quantity,0)::text AS sales_quantity,
                     COALESCE(mt.other_quantity,0)::text AS other_quantity,
+                    COALESCE(mt.positive_other_quantity,0)::text AS positive_other_quantity,
+                    COALESCE(mt.negative_other_quantity,0)::text AS negative_other_quantity,
                     COALESCE(bt.closing_quantity,0)::text AS closing_quantity,
                     ${canReadCosts ? "CASE WHEN COALESCE(bt.closing_quantity,0)=0 THEN '0'::text ELSE v.inventory_value::text END" : "NULL::text"} AS current_value
                FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
