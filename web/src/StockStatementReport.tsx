@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { BarChart3, ChevronLeft, ChevronRight, Download, RotateCw, Search } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { BarChart3, CalendarDays, ChevronLeft, ChevronRight, Download, RotateCw, Search } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
@@ -32,6 +32,23 @@ const auth = createAuthClient();
 const LIMIT = 100;
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 const monthStart = (date: string) => `${date.slice(0, 8)}01`;
+const shiftMonth = (date: string, amount: number) => {
+  const [year, month] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1 + amount, 1)).toISOString().slice(0, 10);
+};
+const daysInMonth = (month: string) => {
+  const [year, number] = month.slice(0, 7).split("-").map(Number);
+  return new Date(Date.UTC(year, number, 0)).getUTCDate();
+};
+const daysInCalendar = (month: string) => {
+  const first = new Date(`${monthStart(month)}T00:00:00Z`).getUTCDay();
+  return [...Array.from({ length: first }, () => ""), ...Array.from({ length: daysInMonth(month) }, (_, index) => `${month.slice(0, 7)}-${String(index + 1).padStart(2, "0")}`)];
+};
+const dayAfter = (date: string, days: number) => {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+};
 const daysAgo = (date: string, days: number) => {
   const value = new Date(`${date}T00:00:00Z`);
   value.setUTCDate(value.getUTCDate() - days);
@@ -101,6 +118,10 @@ export default function StockStatementReport({ tenantId, warehouses, currentWare
   const [from, setFrom] = useState(() => monthStart(today()));
   const [to, setTo] = useState(today);
   const [preset, setPreset] = useState<Preset>("month");
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => monthStart(today()));
+  const [draftFrom, setDraftFrom] = useState("");
+  const [draftTo, setDraftTo] = useState("");
   const [view, setView] = useState<View>("all");
   const [sort, setSort] = useState<"attention" | "name" | "stock">("attention");
   const [searchInput, setSearchInput] = useState("");
@@ -113,6 +134,8 @@ export default function StockStatementReport({ tenantId, warehouses, currentWare
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const pickerButtonRef = useRef<HTMLButtonElement>(null);
   const warehouse = warehouses.find((item) => item.id === warehouseId);
   const reportToday = today();
   const validRange = Boolean(warehouseId && from && to && from <= to && to <= reportToday);
@@ -123,6 +146,13 @@ export default function StockStatementReport({ tenantId, warehouses, currentWare
   }, [searchInput]);
 
   useEffect(() => { setSummaryLoading(true); }, [tenantId, warehouseId, from, to, reload]);
+
+  useEffect(() => {
+    if (!calendarOpen) return;
+    const closeOnOutsideClick = (event: MouseEvent) => { if (!pickerRef.current?.contains(event.target as Node)) setCalendarOpen(false); };
+    document.addEventListener("mousedown", closeOnOutsideClick);
+    return () => document.removeEventListener("mousedown", closeOnOutsideClick);
+  }, [calendarOpen]);
 
   useEffect(() => {
     let active = true;
@@ -142,8 +172,19 @@ export default function StockStatementReport({ tenantId, warehouses, currentWare
   const valueRemainder = data?.summary.currentValue === null || data?.summary.currentValue === undefined ? "0" : sumQuantities(data.summary.currentValue, ...(data.summary.valueLeaders ?? []).map((item) => `-${item.currentValue}`));
   const dateRange = (selected: Exclude<Preset, "custom">) => {
     const next = selected === "today" ? reportToday : selected === "7days" ? daysAgo(reportToday, 6) : monthStart(reportToday);
-    setPreset(selected); setFrom(next); setTo(reportToday); setOffset(0);
+    setCalendarOpen(false); setPreset(selected); setFrom(next); setTo(reportToday); setOffset(0);
   };
+  const openCustomCalendar = () => {
+    setPreset("custom"); setDraftFrom(from); setDraftTo(to); setCalendarMonth(monthStart(from || reportToday)); setCalendarOpen(true);
+  };
+  const chooseCalendarDate = (date: string) => {
+    if (!draftFrom || draftTo || date < draftFrom) { setDraftFrom(date); setDraftTo(""); return; }
+    setDraftTo(date);
+  };
+  const calendarDates = useMemo(() => daysInCalendar(calendarMonth), [calendarMonth]);
+  const calendarMin = daysAgo(reportToday, 5 * 366);
+  const calendarMax = draftFrom && !draftTo ? (dayAfter(draftFrom, 5 * 366) < reportToday ? dayAfter(draftFrom, 5 * 366) : reportToday) : reportToday;
+  const calendarMonthLabel = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${monthStart(calendarMonth)}T00:00:00Z`));
 
   const exportCsv = async () => {
     if (!data || exporting || data.total === 0 || !validRange) return;
@@ -179,8 +220,17 @@ export default function StockStatementReport({ tenantId, warehouses, currentWare
 
     <section className="dash-card stock-statement-filters" aria-label="Stock statement filters">
       <div className="product-field"><Label htmlFor="statement-warehouse">Warehouse</Label><select id="statement-warehouse" value={warehouseId} onChange={(event) => { setWarehouseId(event.target.value); setOffset(0); }} required>{warehouses.map((item) => <option key={item.id} value={item.id}>{item.branchName} · {item.name}</option>)}</select></div>
-      <div className="stock-statement-presets" aria-label="Activity period">{(["today", "7days", "month"] as const).map((item) => <button key={item} type="button" className={preset === item ? "is-active" : ""} onClick={() => dateRange(item)}>{item === "today" ? "Today" : item === "7days" ? "7 days" : "This month"}</button>)}<button type="button" className={preset === "custom" ? "is-active" : ""} onClick={() => setPreset("custom")}>Custom</button></div>
-      {preset === "custom" ? <div className="stock-statement-range-inputs"><div className="product-field"><Label htmlFor="statement-from">From</Label><Input id="statement-from" type="date" value={from} max={to || reportToday} onChange={(event) => { setFrom(event.target.value); setOffset(0); }} /></div><span>to</span><div className="product-field"><Label htmlFor="statement-to">To</Label><Input id="statement-to" type="date" value={to} min={from} max={reportToday} onChange={(event) => { setTo(event.target.value); setOffset(0); }} /></div></div> : <div className="stock-statement-range-display"><span>Date range</span><strong>{formatDate(from)} – {formatDate(to)}</strong></div>}
+      <div className="stock-statement-presets" aria-label="Activity period">{(["today", "7days", "month"] as const).map((item) => <button key={item} type="button" className={preset === item ? "is-active" : ""} onClick={() => dateRange(item)}>{item === "today" ? "Today" : item === "7days" ? "7 days" : "This month"}</button>)}<button type="button" className={preset === "custom" ? "is-active" : ""} onClick={openCustomCalendar}>Custom</button></div>
+      <div className="stock-statement-range-picker" ref={pickerRef}>
+        <button type="button" className="stock-statement-range-display" ref={pickerButtonRef} aria-haspopup="dialog" aria-expanded={calendarOpen} onClick={() => calendarOpen ? setCalendarOpen(false) : openCustomCalendar()}><span>Date range</span><strong>{formatDate(from)} – {formatDate(to)}</strong><CalendarDays size={15} aria-hidden="true" /></button>
+        {calendarOpen && <div className="stock-statement-calendar" role="dialog" aria-label="Choose a date range" onKeyDown={(event) => { if (event.key === "Escape") { setCalendarOpen(false); window.requestAnimationFrame(() => pickerButtonRef.current?.focus()); } }}>
+          <header><button type="button" aria-label="Previous month" disabled={monthStart(calendarMonth) <= monthStart(calendarMin)} onClick={() => setCalendarMonth((month) => shiftMonth(month, -1))}><ChevronLeft size={16} /></button><strong>{calendarMonthLabel}</strong><button type="button" aria-label="Next month" disabled={monthStart(calendarMonth) >= monthStart(reportToday)} onClick={() => setCalendarMonth((month) => shiftMonth(month, 1))}><ChevronRight size={16} /></button></header>
+          <p>{draftFrom && !draftTo ? `Choose an end date from ${formatDate(draftFrom)}` : "Choose a start date"}</p>
+          <div className="stock-statement-calendar-weekdays" aria-hidden="true">{["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((day) => <span key={day}>{day}</span>)}</div>
+          <div className="stock-statement-calendar-days" aria-label={calendarMonthLabel}>{calendarDates.map((date, index) => date ? <button key={date} type="button" aria-label={formatDate(date)} aria-pressed={date === draftFrom || date === draftTo} disabled={date < calendarMin || date > calendarMax} className={[date > draftFrom && date < draftTo ? "is-in-range" : "", date === draftFrom ? "is-range-start" : "", date === draftTo ? "is-range-end" : ""].filter(Boolean).join(" ")} onClick={() => chooseCalendarDate(date)}>{Number(date.slice(-2))}</button> : <span key={`empty-${index}`} aria-hidden="true" />)}</div>
+          <footer><Button type="button" variant="ghost" onClick={() => { setCalendarOpen(false); window.requestAnimationFrame(() => pickerButtonRef.current?.focus()); }}>Cancel</Button><Button type="button" onClick={() => { if (draftFrom && draftTo) { setFrom(draftFrom); setTo(draftTo); setPreset("custom"); setOffset(0); setCalendarOpen(false); window.requestAnimationFrame(() => pickerButtonRef.current?.focus()); } }} disabled={!draftFrom || !draftTo}>Apply range</Button></footer>
+        </div>}
+      </div>
       <p>Opening is before the start date. Movements use this range; current stock remains live.</p>
     </section>
 
