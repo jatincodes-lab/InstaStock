@@ -17,6 +17,21 @@ function response(status, body, retryAfter) {
   };
 }
 
+test("overview metrics accepts all-location totals and signed stock movements", async () => {
+  const metrics = {
+    salesThisMonth: "1200.00", paymentsThisMonth: "900.00", outstandingInvoices: "300.00", stockValue: "5000.00",
+    productsCount: 8, lowStockCount: 2, toReceiveCount: 1, toDispatchCount: 3,
+    salesTrend: [{ date: "2026-12-04", sales: "1200.00", payments: "900.00" }],
+    branches: [{ id: "branch-1", name: "Main", sales: "1200.00", lowStock: 2, toReceive: 1, toDispatch: 3 }],
+    recentActivity: [{ id: "movement-1", event: "issue", quantity: "-2.000", product: "Tea", warehouse: "Main", branch: "Main", actor: "Owner", at: "2026-12-04T10:00:00.000Z" }],
+  };
+  let requestUrl;
+  const client = createAuthClient({ fetchImpl: async (url) => { requestUrl = url; return response(200, { metrics }); } });
+
+  assert.deepEqual(await client.overviewMetrics("tenant-1"), metrics);
+  assert.match(requestUrl, /scope=all$/);
+});
+
 test("session restore treats an expired or absent session as signed out", async () => {
   let options;
   const client = createAuthClient({ fetchImpl: async (_url, init) => { options = init; return response(401, { error: "unauthenticated" }); } });
