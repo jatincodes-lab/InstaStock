@@ -1256,7 +1256,7 @@ paths:
   /api/v1/tenants/{tenantId}/reports/stock-statement:
     get:
       summary: Read a warehouse stock statement
-      description: Requires reports.read, stock.read, and warehouse scope. Opening quantities are measured before the selected start date; movements and live current balances are reported separately. Summary counts and unit-grouped quantities cover all matching products, not only the requested page. Current values are omitted without reports.cost.read.
+      description: Requires reports.read, stock.read, and warehouse scope. Opening quantities are measured before the selected start date; movement totals cover the selected inclusive date range. On-hand quantities and values remain live through today. Summary counts and unit-grouped quantities cover all matching products, not only the requested page. Current values are omitted without reports.cost.read.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: '#/components/parameters/TenantId'
@@ -1267,6 +1267,10 @@ paths:
         - name: from
           in: query
           required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Inclusive movement end date, defaults to today, and cannot be earlier than from or later than today.
           schema: { type: string, format: date }
         - name: search
           in: query
@@ -1286,15 +1290,16 @@ paths:
           schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
       responses:
         '200':
-          description: Paginated product statement, report-wide counts and unit-grouped movement totals through today. Value leaders are included only for callers with reports.cost.read.
+          description: Paginated product statement, report-wide counts, and unit-grouped movements for the selected date range. On-hand quantities and values remain current. Value leaders are included only for callers with reports.cost.read.
           content:
             application/json:
               schema:
                 type: object
-                required: [warehouseId, from, limit, offset, total, canReadCosts, summary, rows]
+                required: [warehouseId, from, to, limit, offset, total, canReadCosts, summary, rows]
                 properties:
                   warehouseId: { type: string, format: uuid }
                   from: { type: string, format: date }
+                  to: { type: string, format: date }
                   limit: { type: integer, minimum: 1, maximum: 100 }
                   offset: { type: integer, minimum: 0 }
                   total: { type: integer, minimum: 0 }

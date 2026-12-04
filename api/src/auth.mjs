@@ -3385,16 +3385,17 @@ export async function createAuthApi(pool, options = {}) {
       const params = new URL(req.url, "http://localhost").searchParams;
       const warehouseId = params.get("warehouseId");
       const from = params.get("from");
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+      const to = params.get("to") ?? today;
       const search = params.get("search") ?? "";
       const view = params.get("view") ?? "all";
       const sort = params.get("sort") ?? "attention";
       const requestedLimit = params.get("limit") ?? "100";
       const requestedOffset = params.get("offset") ?? "0";
       const queryKeys = [...params.keys()];
-      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
-      if (queryKeys.some((key) => !["warehouseId", "from", "search", "view", "sort", "limit", "offset"].includes(key)) || new Set(queryKeys).size !== queryKeys.length ||
-        !new RegExp(`^${UUID}$`, "i").test(warehouseId || "") || !validDate(from) || from > today ||
-        Date.parse(`${today}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 5 * 366 * 86400000 ||
+      if (queryKeys.some((key) => !["warehouseId", "from", "to", "search", "view", "sort", "limit", "offset"].includes(key)) || new Set(queryKeys).size !== queryKeys.length ||
+        !new RegExp(`^${UUID}$`, "i").test(warehouseId || "") || !validDate(from) || !validDate(to) || from > to || to > today ||
+        Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 5 * 366 * 86400000 ||
         search.length > 100 || !["all", "attention", "out"].includes(view) || !["attention", "name", "stock"].includes(sort) ||
         !/^\d{1,3}$/.test(requestedLimit) || Number(requestedLimit) < 1 || Number(requestedLimit) > 100 ||
         !/^\d{1,7}$/.test(requestedOffset) || Number(requestedOffset) > 1000000) throw new HttpError(400, "validation_failed");
@@ -3410,13 +3411,13 @@ export async function createAuthApi(pool, options = {}) {
           `WITH movement_totals AS (
              SELECT m.product_id,
                     COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date<$3::date),0)::numeric AS opening_quantity,
-                    COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type='receipt'),0)::numeric AS received_quantity,
-                    COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type='transfer_receive'),0)::numeric AS transfer_in_quantity,
-                    COALESCE(-sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type='transfer_ship'),0)::numeric AS transfer_out_quantity,
-                    COALESCE(-sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type='issue'),0)::numeric AS sales_quantity,
-                    COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type IN ('adjustment','return','reversal')),0)::numeric AS other_quantity,
-                    COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type IN ('adjustment','return','reversal') AND m.quantity_delta>0),0)::numeric AS positive_other_quantity,
-                    COALESCE(-sum(m.quantity_delta) FILTER (WHERE m.business_date>=$3::date AND m.event_type IN ('adjustment','return','reversal') AND m.quantity_delta<0),0)::numeric AS negative_other_quantity
+                     COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date BETWEEN $3::date AND $4::date AND m.event_type='receipt'),0)::numeric AS received_quantity,
+                     COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date BETWEEN $3::date AND $4::date AND m.event_type='transfer_receive'),0)::numeric AS transfer_in_quantity,
+                     COALESCE(-sum(m.quantity_delta) FILTER (WHERE m.business_date BETWEEN $3::date AND $4::date AND m.event_type='transfer_ship'),0)::numeric AS transfer_out_quantity,
+                     COALESCE(-sum(m.quantity_delta) FILTER (WHERE m.business_date BETWEEN $3::date AND $4::date AND m.event_type='issue'),0)::numeric AS sales_quantity,
+                     COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date BETWEEN $3::date AND $4::date AND m.event_type IN ('adjustment','return','reversal')),0)::numeric AS other_quantity,
+                     COALESCE(sum(m.quantity_delta) FILTER (WHERE m.business_date BETWEEN $3::date AND $4::date AND m.event_type IN ('adjustment','return','reversal') AND m.quantity_delta>0),0)::numeric AS positive_other_quantity,
+                     COALESCE(-sum(m.quantity_delta) FILTER (WHERE m.business_date BETWEEN $3::date AND $4::date AND m.event_type IN ('adjustment','return','reversal') AND m.quantity_delta<0),0)::numeric AS negative_other_quantity
                FROM stockroom.stock_movements m
               WHERE m.tenant_id=$1 AND m.warehouse_id=$2 AND m.location_type='warehouse'
               GROUP BY m.product_id
@@ -3448,8 +3449,8 @@ export async function createAuthApi(pool, options = {}) {
                      transfer_out_quantity::numeric<>0 OR sales_quantity::numeric<>0 OR other_quantity::numeric<>0 OR closing_quantity::numeric<>0
             ), filtered_rows AS (
               SELECT * FROM statement_rows
-                WHERE ($6::text='' OR position(lower($6) in lower(name))>0 OR position(lower($6) in lower(sku))>0)
-                 AND ($7::text='all' OR ($7='attention' AND active AND has_reorder_point AND closing_quantity::numeric<=reorder_point) OR ($7='out' AND active AND closing_quantity::numeric<=0))
+                 WHERE ($7::text='' OR position(lower($7) in lower(name))>0 OR position(lower($7) in lower(sku))>0)
+                  AND ($8::text='all' OR ($8='attention' AND active AND has_reorder_point AND closing_quantity::numeric<=reorder_point) OR ($8='out' AND active AND closing_quantity::numeric<=0))
            )
              SELECT (SELECT count(*)::int FROM filtered_rows) AS total,
                   ${canReadCosts ? "CASE WHEN count(*) FILTER (WHERE closing_quantity::numeric>0 AND current_value IS NULL)>0 THEN NULL ELSE COALESCE(sum(current_value::numeric),0)::text END" : "NULL::text"} AS current_value,
@@ -3471,17 +3472,17 @@ export async function createAuthApi(pool, options = {}) {
                    ) value_row)` : "'[]'::jsonb"} AS value_leaders,
                    (SELECT jsonb_agg(to_jsonb(page_row)) FROM (
                      SELECT * FROM filtered_rows ORDER BY
-                       CASE WHEN $8='attention' AND active AND has_reorder_point AND closing_quantity::numeric<=reorder_point THEN 0 ELSE 1 END,
-                       CASE WHEN $8='stock' THEN closing_quantity::numeric END ASC,
-                       CASE WHEN $8='name' THEN lower(name) END ASC,
-                       CASE WHEN $8='attention' THEN closing_quantity::numeric END ASC,
-                       lower(name),lower(sku),product_id LIMIT $4 OFFSET $5
+                        CASE WHEN $9='attention' AND active AND has_reorder_point AND closing_quantity::numeric<=reorder_point THEN 0 ELSE 1 END,
+                        CASE WHEN $9='stock' THEN closing_quantity::numeric END ASC,
+                        CASE WHEN $9='name' THEN lower(name) END ASC,
+                        CASE WHEN $9='attention' THEN closing_quantity::numeric END ASC,
+                        lower(name),lower(sku),product_id LIMIT $5 OFFSET $6
                    ) page_row) AS rows
               FROM product_rows`,
-          [tenantId, warehouseId.toLowerCase(), from, limit, offset, search.trim(), view, sort]
+          [tenantId, warehouseId.toLowerCase(), from, to, limit, offset, search.trim(), view, sort]
         );
         return {
-          warehouseId: warehouseId.toLowerCase(), from, limit, offset, total: data.total, canReadCosts,
+          warehouseId: warehouseId.toLowerCase(), from, to, limit, offset, total: data.total, canReadCosts,
            summary: { currentValue: data.current_value, unvaluedCount: data.unvalued_count, stockedProductCount: data.stocked_product_count,
              lowStockCount: data.low_stock_count, outOfStockCount: data.out_of_stock_count, units: (data.units ?? []).map((unit) => ({
                unit: unit.unit, openingQuantity: unit.opening_quantity, receivedQuantity: unit.received_quantity,

@@ -145,7 +145,7 @@ function isCategoryReport(value) {
 function isStockStatementReport(value) {
   const decimal = (item) => typeof item === "string" && /^-?\d+(?:\.\d+)?$/.test(item);
   const unitSummary = (unit) => typeof unit?.unit === "string" && ["openingQuantity", "receivedQuantity", "transferInQuantity", "transferOutQuantity", "salesQuantity", "otherQuantity", "positiveOtherQuantity", "negativeOtherQuantity", "closingQuantity"].every((field) => decimal(unit[field])) && Number.isSafeInteger(unit.stockedProducts) && unit.stockedProducts >= 0;
-  return value && UUID.test(value.warehouseId) && typeof value.from === "string" && /^\d{4}-\d\d-\d\d$/.test(value.from) &&
+  return value && UUID.test(value.warehouseId) && typeof value.from === "string" && /^\d{4}-\d\d-\d\d$/.test(value.from) && typeof value.to === "string" && /^\d{4}-\d\d-\d\d$/.test(value.to) && value.to >= value.from &&
     Number.isSafeInteger(value.total) && value.total >= 0 && Number.isSafeInteger(value.limit) && value.limit >= 1 && value.limit <= 100 &&
     Number.isSafeInteger(value.offset) && value.offset >= 0 && typeof value.canReadCosts === "boolean" && value.summary &&
     (value.summary.currentValue === null || decimal(value.summary.currentValue)) &&
@@ -554,9 +554,9 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
     },
 
     async stockStatementReport(tenantId, input) {
-      const query = new URLSearchParams({ warehouseId: input.warehouseId, from: input.from, limit: String(input.limit), offset: String(input.offset), search: input.search ?? "", view: input.view ?? "all", sort: input.sort ?? "attention" });
+      const query = new URLSearchParams({ warehouseId: input.warehouseId, from: input.from, to: input.to, limit: String(input.limit), offset: String(input.offset), search: input.search ?? "", view: input.view ?? "all", sort: input.sort ?? "attention" });
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/reports/stock-statement?${query}`, { root: "/api/v1" });
-      if (!isStockStatementReport(result) || result.warehouseId !== input.warehouseId || result.from !== input.from) throw new AuthError(0, "invalid_response");
+      if (!isStockStatementReport(result) || result.warehouseId !== input.warehouseId || result.from !== input.from || result.to !== input.to) throw new AuthError(0, "invalid_response");
       return result;
     },
 

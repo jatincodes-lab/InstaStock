@@ -16,14 +16,14 @@ type UnitSummary = Pick<StockStatementRow, "unit" | "openingQuantity" | "receive
   positiveOtherQuantity: string; negativeOtherQuantity: string; stockedProducts: number;
 };
 export type StockStatementData = {
-  warehouseId: string; from: string; limit: number; offset: number; total: number; canReadCosts: boolean;
+  warehouseId: string; from: string; to: string; limit: number; offset: number; total: number; canReadCosts: boolean;
   summary: {
     currentValue: string | null; unvaluedCount: number; stockedProductCount: number; lowStockCount: number; outOfStockCount: number;
     units: UnitSummary[]; valueLeaders: Array<{ productId: string; name: string; currentValue: string }>;
   };
   rows: StockStatementRow[];
 };
-export type StockStatementInput = { warehouseId: string; from: string; limit: number; offset: number; search?: string; view?: "all" | "attention" | "out"; sort?: "attention" | "name" | "stock" };
+export type StockStatementInput = { warehouseId: string; from: string; to: string; limit: number; offset: number; search?: string; view?: "all" | "attention" | "out"; sort?: "attention" | "name" | "stock" };
 
 type WarehouseOption = { id: string; name: string; branchName: string };
 type View = "all" | "attention" | "out";
@@ -37,6 +37,7 @@ const daysAgo = (date: string, days: number) => {
   value.setUTCDate(value.getUTCDate() - days);
   return value.toISOString().slice(0, 10);
 };
+const formatDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`)) : "Select date";
 
 function formatQuantity(value: string) {
   if (!/^-?\d+(?:\.\d+)?$/.test(value)) return "—";
@@ -85,7 +86,7 @@ function errorMessage(error: unknown) {
   if (error instanceof AuthError) {
     if (error.code === "unauthenticated") return "Your session expired. Sign in again to view this report.";
     if (error.code === "forbidden" || error.code === "not_found") return "You do not have permission to view this report or warehouse.";
-    if (error.code === "validation_failed") return "Choose a valid start date, warehouse, or filter.";
+    if (error.code === "validation_failed") return "Choose a valid date range, warehouse, or filter.";
   }
   return "The stock statement could not be loaded. Check your connection and try again.";
 }
@@ -98,6 +99,7 @@ function csvCell(value: string, protectFormula = false) {
 export default function StockStatementReport({ tenantId, warehouses, currentWarehouseId }: { tenantId: string; warehouses: WarehouseOption[]; currentWarehouseId: string }) {
   const [warehouseId, setWarehouseId] = useState(currentWarehouseId);
   const [from, setFrom] = useState(() => monthStart(today()));
+  const [to, setTo] = useState(today);
   const [preset, setPreset] = useState<Preset>("month");
   const [view, setView] = useState<View>("all");
   const [sort, setSort] = useState<"attention" | "name" | "stock">("attention");
@@ -106,27 +108,31 @@ export default function StockStatementReport({ tenantId, warehouses, currentWare
   const [offset, setOffset] = useState(0);
   const [reload, setReload] = useState(0);
   const [data, setData] = useState<StockStatementData>();
-  const [loading, setLoading] = useState(true);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [tableLoading, setTableLoading] = useState(true);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const warehouse = warehouses.find((item) => item.id === warehouseId);
   const reportToday = today();
+  const validRange = Boolean(warehouseId && from && to && from <= to && to <= reportToday);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { setSearch(searchInput.trim().slice(0, 100)); setOffset(0); }, 250);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
+  useEffect(() => { setSummaryLoading(true); }, [tenantId, warehouseId, from, to, reload]);
+
   useEffect(() => {
     let active = true;
-    if (!warehouseId || !from || from > today()) { setError("Choose a valid start date and warehouse."); setLoading(false); return () => { active = false; }; }
-    setLoading(true); setError("");
-    auth.stockStatementReport(tenantId, { warehouseId, from, limit: LIMIT, offset, search, view, sort }).then((result) => { if (active) setData(result); })
+    if (!validRange) { setError("Choose a valid warehouse and date range ending no later than today."); setTableLoading(false); setSummaryLoading(false); return () => { active = false; }; }
+    setTableLoading(true); setError("");
+    auth.stockStatementReport(tenantId, { warehouseId, from, to, limit: LIMIT, offset, search, view, sort }).then((result) => { if (active) setData(result); })
       .catch((cause: unknown) => { if (active) setError(errorMessage(cause)); })
-      .finally(() => { if (active) setLoading(false); });
+      .finally(() => { if (active) { setTableLoading(false); setSummaryLoading(false); } });
     return () => { active = false; };
-  }, [tenantId, warehouseId, from, offset, search, view, sort, reload]);
+  }, [tenantId, warehouseId, from, to, offset, search, view, sort, reload, validRange]);
 
   const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / LIMIT));
   const page = Math.floor(offset / LIMIT);
@@ -136,18 +142,18 @@ export default function StockStatementReport({ tenantId, warehouses, currentWare
   const valueRemainder = data?.summary.currentValue === null || data?.summary.currentValue === undefined ? "0" : sumQuantities(data.summary.currentValue, ...(data.summary.valueLeaders ?? []).map((item) => `-${item.currentValue}`));
   const dateRange = (selected: Exclude<Preset, "custom">) => {
     const next = selected === "today" ? reportToday : selected === "7days" ? daysAgo(reportToday, 6) : monthStart(reportToday);
-    setPreset(selected); setFrom(next); setOffset(0);
+    setPreset(selected); setFrom(next); setTo(reportToday); setOffset(0);
   };
 
   const exportCsv = async () => {
-    if (!data || exporting || data.total === 0) return;
+    if (!data || exporting || data.total === 0 || !validRange) return;
     // shortcut: browser CSV export caps at 50,000 rows; use server-side streaming for larger exports.
     if (data.total > 50000) { setExportError("This report has more than 50,000 matching products. Narrow the search or filter before exporting."); return; }
     setExporting(true); setExportError("");
     try {
       const rows: StockStatementRow[] = [];
       for (let pageOffset = 0; pageOffset < data.total; pageOffset += LIMIT) {
-        const pageData = await auth.stockStatementReport(tenantId, { warehouseId, from, limit: LIMIT, offset: pageOffset, search, view, sort });
+        const pageData = await auth.stockStatementReport(tenantId, { warehouseId, from, to, limit: LIMIT, offset: pageOffset, search, view, sort });
         if (pageData.total !== data.total) throw new Error("The report changed while it was being exported. Refresh and try again.");
         rows.push(...pageData.rows);
         if (pageData.rows.length < LIMIT && rows.length < data.total) throw new Error("The report changed while it was being exported. Refresh and try again.");
@@ -162,34 +168,34 @@ export default function StockStatementReport({ tenantId, warehouses, currentWare
         return csvCell(String(value ?? ""), key === "name" || key === "sku" || key === "unit");
       }).join(","))].join("\r\n");
       const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
-      const link = document.createElement("a"); link.href = url; link.download = `stock-statement-${from}-to-${reportToday}.csv`; link.click();
+      const link = document.createElement("a"); link.href = url; link.download = `stock-statement-${from}-to-${to}.csv`; link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (cause) { setExportError(cause instanceof Error ? cause.message : "Could not export the stock statement."); }
     finally { setExporting(false); }
   };
 
   return <div className="stock-statement-page">
-    <header className="dash-page-heading stock-statement-heading"><div><p className="dash-eyebrow">REPORTS</p><h1>Stock statement</h1><p>What came in, what went out, and what you have now.</p></div><div className="stock-statement-actions"><Button type="button" variant="ghost" onClick={() => setReload((value) => value + 1)} disabled={loading}><RotateCw size={15} />Refresh</Button><Button type="button" variant="ghost" onClick={exportCsv} disabled={loading || exporting || !data?.total}><Download size={15} />{exporting ? "Exporting…" : "Export CSV"}</Button></div></header>
+    <header className="dash-page-heading stock-statement-heading"><div><p className="dash-eyebrow">REPORTS</p><h1>Stock statement</h1><p>What came in, what went out, and what you have now.</p></div><div className="stock-statement-actions"><Button type="button" variant="ghost" onClick={() => setReload((value) => value + 1)} disabled={tableLoading}><RotateCw size={15} />Refresh</Button><Button type="button" variant="ghost" onClick={exportCsv} disabled={tableLoading || exporting || !data?.total || !validRange}><Download size={15} />{exporting ? "Exporting…" : "Export CSV"}</Button></div></header>
 
     <section className="dash-card stock-statement-filters" aria-label="Stock statement filters">
       <div className="product-field"><Label htmlFor="statement-warehouse">Warehouse</Label><select id="statement-warehouse" value={warehouseId} onChange={(event) => { setWarehouseId(event.target.value); setOffset(0); }} required>{warehouses.map((item) => <option key={item.id} value={item.id}>{item.branchName} · {item.name}</option>)}</select></div>
-      <div className="stock-statement-presets" aria-label="Activity period">{(["today", "7days", "month"] as const).map((item) => <button key={item} type="button" className={preset === item ? "is-active" : ""} onClick={() => dateRange(item)}>{item === "today" ? "Today" : item === "7days" ? "7 days" : "This month"}</button>)}<label className={preset === "custom" ? "is-active" : ""} htmlFor="statement-from">Custom</label></div>
-      <div className="product-field stock-statement-custom"><Label htmlFor="statement-from">Start date</Label><Input id="statement-from" type="date" value={from} max={reportToday} onChange={(event) => { setPreset("custom"); setFrom(event.target.value); setOffset(0); }} /></div>
-      <p>Opening is before this date. Movements run through today; current stock is live.</p>
+      <div className="stock-statement-presets" aria-label="Activity period">{(["today", "7days", "month"] as const).map((item) => <button key={item} type="button" className={preset === item ? "is-active" : ""} onClick={() => dateRange(item)}>{item === "today" ? "Today" : item === "7days" ? "7 days" : "This month"}</button>)}<button type="button" className={preset === "custom" ? "is-active" : ""} onClick={() => setPreset("custom")}>Custom</button></div>
+      {preset === "custom" ? <div className="stock-statement-range-inputs"><div className="product-field"><Label htmlFor="statement-from">From</Label><Input id="statement-from" type="date" value={from} max={to || reportToday} onChange={(event) => { setFrom(event.target.value); setOffset(0); }} /></div><span>to</span><div className="product-field"><Label htmlFor="statement-to">To</Label><Input id="statement-to" type="date" value={to} min={from} max={reportToday} onChange={(event) => { setTo(event.target.value); setOffset(0); }} /></div></div> : <div className="stock-statement-range-display"><span>Date range</span><strong>{formatDate(from)} – {formatDate(to)}</strong></div>}
+      <p>Opening is before the start date. Movements use this range; current stock remains live.</p>
     </section>
 
-    {error ? <section className="dash-card stock-statement-error" role="alert"><strong>Could not load the stock statement</strong><span>{error}</span><Button variant="ghost" onClick={() => setReload((value) => value + 1)}>Try again</Button></section> : <>
-      <section className={`stock-statement-summary${data?.canReadCosts ? " has-costs" : ""}`} aria-label="Stock summary" aria-busy={loading}>
-        {data?.canReadCosts && <article className="is-closing"><span>Value of current stock</span><strong>{loading ? "—" : formatMoney(data.summary.currentValue)}</strong><small>{warehouse ? `${warehouse.branchName} · ${warehouse.name}` : "Selected warehouse"}</small></article>}
-        <article><span>Products in stock</span><strong>{loading ? "—" : (data?.summary.stockedProductCount ?? 0).toLocaleString("en-IN")}</strong><small>Active products with quantity on hand</small></article>
-        <article className="is-attention"><span>Needs attention</span><strong>{loading ? "—" : (data?.summary.lowStockCount ?? 0).toLocaleString("en-IN")}</strong><small>At or below reorder point</small></article>
-        <article><span>Out of stock</span><strong>{loading ? "—" : (data?.summary.outOfStockCount ?? 0).toLocaleString("en-IN")}</strong><small>Active products with no stock</small></article>
+    {error && <section className="dash-card stock-statement-error" role="alert"><strong>Could not load the stock statement</strong><span>{error}</span><Button variant="ghost" onClick={() => setReload((value) => value + 1)}>Try again</Button></section>}
+      <section className={`stock-statement-summary${data?.canReadCosts ? " has-costs" : ""}`} aria-label="Stock summary" aria-busy={summaryLoading}>
+        {data?.canReadCosts && <article className="is-closing"><span>Value of current stock</span><strong>{summaryLoading ? "—" : formatMoney(data.summary.currentValue)}</strong><small>{warehouse ? `${warehouse.branchName} · ${warehouse.name}` : "Selected warehouse"}</small></article>}
+        <article><span>Products in stock</span><strong>{summaryLoading || !data ? "—" : data.summary.stockedProductCount.toLocaleString("en-IN")}</strong><small>Active products with quantity on hand</small></article>
+        <article className="is-attention"><span>Needs attention</span><strong>{summaryLoading || !data ? "—" : data.summary.lowStockCount.toLocaleString("en-IN")}</strong><small>At or below reorder point</small></article>
+        <article><span>Out of stock</span><strong>{summaryLoading || !data ? "—" : data.summary.outOfStockCount.toLocaleString("en-IN")}</strong><small>Active products with no stock</small></article>
       </section>
-      {data?.canReadCosts && !loading && data.summary.unvaluedCount > 0 && <p className="stock-statement-cost-note" role="status">Value is incomplete: {data.summary.unvaluedCount} stocked {data.summary.unvaluedCount === 1 ? "product has" : "products have"} no recorded cost.</p>}
+      {data?.canReadCosts && !summaryLoading && data.summary.unvaluedCount > 0 && <p className="stock-statement-cost-note" role="status">Value is incomplete: {data.summary.unvaluedCount} stocked {data.summary.unvaluedCount === 1 ? "product has" : "products have"} no recorded cost.</p>}
 
       <div className="stock-statement-overview-grid">
-        <section className="dash-card stock-statement-movements"><header><div><h2>How your stock changed</h2><p>{from} through {reportToday} · grouped by unit</p></div></header>
-          {loading ? <div className="stock-statement-loading" role="status">Loading movement totals…</div> : unitRows.length === 0 ? <div className="stock-statement-no-movements">No stock movement in this period.</div> : <div className="stock-statement-unit-list">{unitRows.map((unit) => {
+        <section className="dash-card stock-statement-movements"><header><div><h2>How your stock changed</h2><p>{formatDate(from)} to {formatDate(to)} · grouped by unit</p></div></header>
+          {summaryLoading ? <div className="stock-statement-loading" role="status">Loading movement totals…</div> : unitRows.length === 0 ? <div className="stock-statement-no-movements">No stock movement in this period.</div> : <div className="stock-statement-unit-list">{unitRows.map((unit) => {
             const added = sumQuantities(unit.receivedQuantity, unit.transferInQuantity, unit.positiveOtherQuantity);
             const removed = sumQuantities(unit.transferOutQuantity, unit.salesQuantity, unit.negativeOtherQuantity);
             return <div className="stock-statement-unit-row" key={unit.unit}><strong>{unit.unit}</strong><span>Opening <b>{formatQuantity(unit.openingQuantity)}</b></span><span>Added <b className="is-positive">+{formatQuantity(added)}</b></span><span>Removed <b className="is-negative">−{formatQuantity(removed)}</b></span><span>In stock <b>{formatQuantity(unit.closingQuantity)}</b></span></div>;
@@ -197,23 +203,22 @@ export default function StockStatementReport({ tenantId, warehouses, currentWare
           <p className="stock-statement-equation">Added includes receipts, transfers in, and positive adjustments. Removed includes sales, transfers out, and negative adjustments.</p>
         </section>
         {data?.canReadCosts && <section className="dash-card stock-statement-value-share"><header><div><h2>Where your stock value sits</h2><p>Top products by current value</p></div>{data.summary.currentValue !== null && <span>{formatMoney(data.summary.currentValue)}</span>}</header>
-          {loading ? <div className="stock-statement-loading" role="status">Loading stock values…</div> : data.summary.currentValue === null ? <div className="stock-statement-no-movements">Value breakdown is incomplete while stocked products have no recorded cost.</div> : !/[1-9]/.test(data.summary.currentValue) ? <div className="stock-statement-no-movements">No valued stock on hand.</div> : <div className="stock-statement-value-list">{data.summary.valueLeaders.map((item) => {
+          {summaryLoading ? <div className="stock-statement-loading" role="status">Loading stock values…</div> : data.summary.currentValue === null ? <div className="stock-statement-no-movements">Value breakdown is incomplete while stocked products have no recorded cost.</div> : !/[1-9]/.test(data.summary.currentValue) ? <div className="stock-statement-no-movements">No valued stock on hand.</div> : <div className="stock-statement-value-list">{data.summary.valueLeaders.map((item) => {
             const percent = Math.min(100, percentage(item.currentValue, data.summary.currentValue ?? "0"));
             return <div className="stock-statement-value-item" key={item.productId}><div><span>{item.name}</span><b>{formatMoney(item.currentValue)}</b></div><div className="stock-statement-value-track"><i style={{ width: `${percent}%` }} /></div></div>;
           })}{/[1-9]/.test(valueRemainder) && <div className="stock-statement-value-item" key="other"><div><span>Other products</span><b>{formatMoney(valueRemainder)}</b></div><div className="stock-statement-value-track"><i className="is-other" style={{ width: `${Math.min(100, percentage(valueRemainder, data.summary.currentValue ?? "0"))}%` }} /></div></div>}</div>}
         </section>}
       </div>
 
-      <section className="dash-card stock-statement-table-card" aria-busy={loading}>
-        <header><div><h2>Product-by-product statement</h2><p>{warehouse ? `${warehouse.branchName} · ${warehouse.name}` : "Choose an accessible warehouse"} · Activity from {from} through today</p></div><span>{loading ? "Loading…" : `${(data?.total ?? 0).toLocaleString("en-IN")} products`}</span></header>
+      <section className="dash-card stock-statement-table-card" aria-busy={tableLoading}>
+        <header><div><h2>Product-by-product statement</h2><p>{warehouse ? `${warehouse.branchName} · ${warehouse.name}` : "Choose an accessible warehouse"} · Activity from {formatDate(from)} to {formatDate(to)} · stock on hand is live</p></div><span>{tableLoading ? "Updating…" : `${(data?.total ?? 0).toLocaleString("en-IN")} products`}</span></header>
         <div className="stock-statement-table-tools">
-          <nav aria-label="Product stock filter"><button type="button" className={view === "all" ? "is-active" : ""} onClick={() => { setView("all"); setOffset(0); }}>All products</button><button type="button" className={view === "attention" ? "is-active" : ""} onClick={() => { setView("attention"); setOffset(0); }}>Needs attention <i>{loading ? "—" : data?.summary.lowStockCount ?? 0}</i></button><button type="button" className={view === "out" ? "is-active" : ""} onClick={() => { setView("out"); setOffset(0); }}>Out of stock <i>{loading ? "—" : data?.summary.outOfStockCount ?? 0}</i></button></nav>
+          <nav aria-label="Product stock filter"><button type="button" className={view === "all" ? "is-active" : ""} onClick={() => { setView("all"); setOffset(0); }}>All products</button><button type="button" className={view === "attention" ? "is-active" : ""} onClick={() => { setView("attention"); setOffset(0); }}>Needs attention <i>{summaryLoading || !data ? "—" : data.summary.lowStockCount}</i></button><button type="button" className={view === "out" ? "is-active" : ""} onClick={() => { setView("out"); setOffset(0); }}>Out of stock <i>{summaryLoading || !data ? "—" : data.summary.outOfStockCount}</i></button></nav>
           <div className="stock-statement-table-controls"><div className="stock-statement-search"><Search size={15} aria-hidden="true" /><Input aria-label="Search product or SKU" placeholder="Search product or SKU" value={searchInput} onChange={(event) => setSearchInput(event.target.value.slice(0, 100))} /></div><Label className="stock-statement-sort-label" htmlFor="statement-sort">Sort</Label><select id="statement-sort" value={sort} onChange={(event) => { setSort(event.target.value as "attention" | "name" | "stock"); setOffset(0); }}><option value="attention">Needs attention first</option><option value="name">Product name</option><option value="stock">Lowest stock</option></select></div>
         </div>
         {exportError && <p className="stock-statement-export-error" role="alert">{exportError}</p>}
-        {loading ? <div className="stock-statement-loading" role="status">Loading stock statement…</div> : !data?.rows.length ? <div className="stock-statement-empty"><BarChart3 size={25} /><strong>{search ? "No matching products" : view === "attention" ? "Nothing needs attention" : view === "out" ? "No active products are out of stock" : "No stock activity to show"}</strong><span>{search ? "Try another product name or SKU." : "Try another period or warehouse."}</span></div> : <div className="stock-statement-table-scroll"><table><thead><tr><th>Product</th><th>Opening</th><th>Received</th><th>Transfer in</th><th>Transfer out</th><th>Sold</th><th>Other changes</th><th>In stock</th>{data.canReadCosts && <th>Cost / value</th>}</tr></thead><tbody>{data.rows.map((row) => <tr key={row.productId}><td><strong>{row.name}</strong><small>{row.sku}{/[1-9]/.test(row.reorderPoint) && ` · Reorder at ${formatQuantity(row.reorderPoint)} ${row.unit}`}</small></td>{[row.openingQuantity, row.receivedQuantity, row.transferInQuantity, row.transferOutQuantity, row.salesQuantity, row.otherQuantity, row.closingQuantity].map((quantity, index) => <td key={index}>{formatQuantity(quantity)} <small>{row.unit}</small></td>)}{data.canReadCosts && <td>{formatMoney(row.currentValue ?? null)}</td>}</tr>)}</tbody></table></div>}
-        {!loading && data && data.total > LIMIT && <footer className="stock-statement-pagination"><span>{offset + 1}–{Math.min(offset + data.rows.length, data.total)} of {data.total}</span><div><Button variant="ghost" disabled={offset === 0} onClick={() => setOffset((value) => Math.max(0, value - LIMIT))}><ChevronLeft size={14} />Previous</Button><span>Page {page + 1} of {pageCount}</span><Button variant="ghost" disabled={offset + LIMIT >= data.total} onClick={() => setOffset((value) => value + LIMIT)}>Next<ChevronRight size={14} /></Button></div></footer>}
+        {tableLoading ? <div className="stock-statement-loading" role="status">Updating products…</div> : error ? <div className="stock-statement-empty" role="alert"><strong>Could not update products</strong><span>Use Try again above to reload this list.</span></div> : !data?.rows.length ? <div className="stock-statement-empty"><BarChart3 size={25} /><strong>{search ? "No matching products" : view === "attention" ? "Nothing needs attention" : view === "out" ? "No active products are out of stock" : "No stock activity to show"}</strong><span>{search ? "Try another product name or SKU." : "Try another period or warehouse."}</span></div> : <div className="stock-statement-table-scroll"><table><thead><tr><th>Product</th><th>Opening</th><th>Received</th><th>Transfer in</th><th>Transfer out</th><th>Sold</th><th>Other changes</th><th>In stock</th>{data.canReadCosts && <th>Cost / value</th>}</tr></thead><tbody>{data.rows.map((row) => <tr key={row.productId}><td><strong>{row.name}</strong><small>{row.sku}{/[1-9]/.test(row.reorderPoint) && ` · Reorder at ${formatQuantity(row.reorderPoint)} ${row.unit}`}</small></td>{[row.openingQuantity, row.receivedQuantity, row.transferInQuantity, row.transferOutQuantity, row.salesQuantity, row.otherQuantity, row.closingQuantity].map((quantity, index) => <td key={index}>{formatQuantity(quantity)} <small>{row.unit}</small></td>)}{data.canReadCosts && <td>{formatMoney(row.currentValue ?? null)}</td>}</tr>)}</tbody></table></div>}
+        {!tableLoading && !error && data && data.total > LIMIT && <footer className="stock-statement-pagination"><span>{offset + 1}–{Math.min(offset + data.rows.length, data.total)} of {data.total}</span><div><Button variant="ghost" disabled={offset === 0} onClick={() => setOffset((value) => Math.max(0, value - LIMIT))}><ChevronLeft size={14} />Previous</Button><span>Page {page + 1} of {pageCount}</span><Button variant="ghost" disabled={offset + LIMIT >= data.total} onClick={() => setOffset((value) => value + LIMIT)}>Next<ChevronRight size={14} /></Button></div></footer>}
       </section>
-    </>}
   </div>;
 }
