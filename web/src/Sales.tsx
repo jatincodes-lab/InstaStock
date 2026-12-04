@@ -11,7 +11,7 @@ import type { StockOnHandSnapshot } from "./StockOnHand";
 import "./sales.css";
 
 export type SalesStatus = "draft" | "confirmed" | "partially_dispatched" | "closed" | "cancelled";
-export type SalesFilters = { status: "all" | "open" | SalesStatus; limit: number; offset: number };
+export type SalesFilters = { status: "all" | "open" | SalesStatus; q: string; limit: number; offset: number };
 export type SalesLineInput = { productId: string; quantity: string; unitPrice?: string | null; batchId?: string | null };
 export type SalesOrderInput = { idempotencyKey?: string; customerId: string; warehouseId: string; orderedOn: string; lines: SalesLineInput[] };
 export type SalesDispatchInput = { idempotencyKey: string; businessDate: string; lines: { salesOrderLineId: string; quantity: string }[] };
@@ -150,11 +150,12 @@ function SalesProductPicker({ index, product, products, usedProductIds, invalid,
   </div>;
 }
 
-export default function Sales({ orders, total, filters, loading, loadError, products, warehouses, defaultDiscountPercent = "0", invoiceProfile, onLoadStock, canReadPrices, canCreate, canConfirm, canDispatch, onFilter, onReload, onLoadOrder, onLoadInvoices, onSetLinePrices, onIssueInvoice, onLoadInvoice, onRecordPayment, onReversePayment, onSearchCustomers, onSaveOrder, onSetStatus, onDispatch }: {
+export default function Sales({ orders, total, filters, loading, loadError, products, warehouses, defaultDiscountPercent = "0", invoiceProfile, onLoadStock, canReadPrices, canReadInvoices, canCreate, canConfirm, canDispatch, initialOrderId, onInitialOrderOpened, onFilter, onReload, onLoadOrder, onLoadInvoices, onSetLinePrices, onIssueInvoice, onLoadInvoice, onRecordPayment, onReversePayment, onSearchCustomers, onSaveOrder, onSetStatus, onDispatch }: {
   orders: SalesSummary[]; total: number; filters: SalesFilters; loading: boolean; loadError: string; products: Product[]; warehouses: WarehouseOption[];
   defaultDiscountPercent?: string;
   invoiceProfile: InvoiceProfile | null; onLoadStock: (warehouseId: string) => Promise<StockOnHandSnapshot>;
-  canReadPrices: boolean; canCreate: boolean; canConfirm: boolean; canDispatch: boolean;
+  canReadPrices: boolean; canReadInvoices: boolean; canCreate: boolean; canConfirm: boolean; canDispatch: boolean;
+  initialOrderId?: string | null; onInitialOrderOpened?: () => void;
   onFilter: (filters: SalesFilters) => void; onReload: () => void; onLoadOrder: (id: string) => Promise<SalesOrder>;
   onLoadInvoices: (orderId: string) => Promise<{ dispatches: DispatchInvoiceRow[]; canIssue: boolean; canRecordPayments: boolean }>;
   onSetLinePrices: (orderId: string, input: SalesLinePriceInput) => Promise<{ updated: number }>;
@@ -182,6 +183,7 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
   const summaryDetailsRef = useRef<HTMLDetailsElement>(null);
   const [removedLine, setRemovedLine] = useState<{ line: SalesLineInput; index: number } | null>(null); const undoTimer = useRef<number | undefined>(undefined); const initialOrderRef = useRef("");
   const [statusConfirmation, setStatusConfirmation] = useState<"cancelled" | "closed">(); const [statusConfirmationError, setStatusConfirmationError] = useState(""); const statusConfirmationRef = useRef<HTMLDialogElement>(null);
+  const initialOrderHandledRef = useRef(""); const [searchQuery, setSearchQuery] = useState(filters.q);
 
   useEffect(() => { const dialog = dialogRef.current; if (dialogMode && dialog && !dialog.open) { dialog.showModal(); if (dialogMode === "edit") dialog.querySelector<HTMLElement>("[data-dialog-initial-focus]")?.focus({ preventScroll: true }); } if (!dialogMode && dialog?.open) dialog.close(); }, [dialogMode]);
   useEffect(() => { if (dialogMode === "invoice" && selectedInvoice && printInvoiceAfterLoad) { setPrintInvoiceAfterLoad(false); window.requestAnimationFrame(() => window.print()); } }, [dialogMode, selectedInvoice, printInvoiceAfterLoad]);
@@ -194,6 +196,13 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
   }, [dialogMode]);
   useEffect(() => { const dialog = statusConfirmationRef.current; if (statusConfirmation && dialog && !dialog.open) dialog.showModal(); if (!statusConfirmation && dialog?.open) dialog.close(); }, [statusConfirmation]);
   useEffect(() => () => window.clearTimeout(undoTimer.current), []);
+  useEffect(() => { setSearchQuery(filters.q); }, [filters.q]);
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q === filters.q) return;
+    const timer = window.setTimeout(() => onFilter({ ...filters, q, offset: 0 }), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, filters.q, filters.status, filters.limit, onFilter]);
   useEffect(() => {
     if (dialogMode !== "edit" || !customerListOpen) return;
     let current = true; setCustomerError(""); setCustomerLoading(true);
@@ -226,6 +235,12 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
     onLoadInvoices(selectedId).then((result) => { if (current) { setDispatchInvoices(result.dispatches); setInvoiceActions({ canIssue: result.canIssue, canRecordPayments: result.canRecordPayments }); } }).catch(() => { if (current) { setDispatchInvoices([]); setInvoiceActions({ canIssue: false, canRecordPayments: false }); } }).finally(() => { if (current) setInvoicesLoading(false); });
     return () => { current = false; };
   }, [dialogMode, selectedId, onLoadOrder, onLoadInvoices]);
+  useEffect(() => {
+    if (!initialOrderId || initialOrderHandledRef.current === initialOrderId) return;
+    initialOrderHandledRef.current = initialOrderId;
+    setSelectedId(initialOrderId); setSelectedOrder(undefined); setFormError(""); setDialogMode("detail");
+    onInitialOrderOpened?.();
+  }, [initialOrderId, onInitialOrderOpened]);
 
   function openNew() {
     setEditingId(undefined); setCustomerSearch(""); setCustomerListOpen(false); setCustomerActiveIndex(-1); setCustomerError(""); setFormError("");
@@ -398,12 +413,13 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
   const start = total ? filters.offset + 1 : 0; const end = Math.min(filters.offset + filters.limit, total);
   const selectedCustomer = customers.find((customer) => customer.id === orderInput.customerId);
   const orderTotals = salesTotalsPreview(orderInput.lines, products, discountPreview?.percent || "0", selectedCustomer?.address?.stateCode, invoiceProfile);
+  const hasSalesFilters = Boolean(filters.q) || filters.status !== "all";
   const statuses: Exclude<SalesFilters["status"], "all">[] = ["open", "draft", "confirmed", "partially_dispatched", "closed", "cancelled"];
 
   return <>
     <div className="dash-page-heading sales-heading"><div><p className="dash-eyebrow">CUSTOMER WORKFLOW</p><h1>Sales</h1><p>Reserve stock for customer orders and record each dispatch.</p></div>{canCreate && <Button onClick={openNew} disabled={!products.length || !warehouses.length}><Plus size={15} />New sales order</Button>}</div>
-    <div className="sales-filters"><label><span>Status</span><select value={filters.status} onChange={(event) => onFilter({ ...filters, status: event.target.value as SalesFilters["status"], offset: 0 })}><option value="all">All orders</option>{statuses.map((status) => <option key={status} value={status}>{status === "open" ? "Open orders" : displayStatus(status)}</option>)}</select></label><span className="sales-count">{total} {total === 1 ? "order" : "orders"}</span></div>
-    {loadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load sales</h2><p>{loadError}</p><Button variant="ghost" onClick={onReload}>Try again</Button></section> : loading ? <p className="auth-working" role="status">Loading sales orders…</p> : orders.length === 0 ? <section className="dash-card sales-empty"><Truck size={29} /><h2>No sales orders yet</h2><p>Start a customer order to reserve stock and prepare dispatches.</p>{canCreate && <Button onClick={openNew} disabled={!products.length || !warehouses.length}><Plus size={15} />Create sales order</Button>}</section> : <>
+    <div className="sales-filters"><label><span>Status</span><select value={filters.status} onChange={(event) => onFilter({ ...filters, status: event.target.value as SalesFilters["status"], offset: 0 })}><option value="all">All orders</option>{statuses.map((status) => <option key={status} value={status}>{status === "open" ? "Open orders" : displayStatus(status)}</option>)}</select></label><div className="sales-search"><Search size={15} aria-hidden="true" /><Input id="sales-search" maxLength={100} aria-label={canReadInvoices ? "Search invoices, orders, or customers" : "Search orders or customers"} autoComplete="off" placeholder={canReadInvoices ? "Search invoice, order number, or customer" : "Search order number or customer"} value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} />{searchQuery && <button type="button" aria-label="Clear sales search" onClick={() => setSearchQuery("")}><X size={14} /></button>}</div><span className="sales-count">{total} {total === 1 ? "order" : "orders"}</span></div>
+    {loadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load sales</h2><p>{loadError}</p><Button variant="ghost" onClick={onReload}>Try again</Button></section> : loading ? <p className="auth-working" role="status">Loading sales orders…</p> : orders.length === 0 ? <section className="dash-card sales-empty"><Truck size={29} /><h2>{hasSalesFilters ? "No matching sales orders" : "No sales orders yet"}</h2><p>{hasSalesFilters ? "Try another search term or status filter." : "Start a customer order to reserve stock and prepare dispatches."}</p>{canCreate && !hasSalesFilters && <Button onClick={openNew} disabled={!products.length || !warehouses.length}><Plus size={15} />Create sales order</Button>}</section> : <>
       <section className="sales-list" aria-label="Sales orders">{orders.map((order) => <article className="dash-card sales-card" key={order.id}>
         <div className="sales-card-icon"><Package size={17} /></div><div className="sales-card-main"><strong>{order.orderNumber}</strong><span>{order.customer.name}</span></div>
         <div className="sales-card-location"><span>{order.warehouse.name}</span><small>{order.lineCount} {order.lineCount === 1 ? "line" : "lines"} · {order.orderedOn}</small></div>

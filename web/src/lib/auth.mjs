@@ -444,7 +444,7 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
     },
 
     async sales(tenantId, filters = {}) {
-      const query = new URLSearchParams({ status: filters.status || "all", limit: String(filters.limit || 50), offset: String(filters.offset || 0) });
+      const query = new URLSearchParams({ status: filters.status || "all", limit: String(filters.limit || 50), offset: String(filters.offset || 0), ...(filters.q?.trim() ? { q: filters.q.trim() } : {}) });
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/sales?${query}`, { root: "/api/v1" });
       if (!Array.isArray(result?.orders) || !result.orders.every(isSalesSummary) || !Number.isInteger(result.total) || result.total < 0 || !Number.isInteger(result.limit) || !Number.isInteger(result.offset) ||
         typeof result.canReadPrices !== "boolean" || typeof result.canCreate !== "boolean" || typeof result.canConfirm !== "boolean" || typeof result.canDispatch !== "boolean") throw new AuthError(0, "invalid_response");

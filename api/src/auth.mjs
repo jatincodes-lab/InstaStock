@@ -2013,20 +2013,25 @@ export async function createAuthApi(pool, options = {}) {
     if (method === "GET" && salesCollectionMatch) {
       const session = await currentSession(req, false);
       if (!session) throw new HttpError(401, "unauthenticated");
-      const allowed = new Set(["status", "limit", "offset"]);
+      const allowed = new Set(["status", "limit", "offset", "q"]);
       for (const key of url.searchParams.keys()) if (!allowed.has(key) || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
       const status = url.searchParams.get("status") || "all"; const limitText = url.searchParams.get("limit") || "50"; const offsetText = url.searchParams.get("offset") || "0";
       if (!["all", "open", "draft", "confirmed", "partially_dispatched", "closed", "cancelled"].includes(status) || !/^\d{1,3}$/.test(limitText) || !/^\d{1,7}$/.test(offsetText)) throw new HttpError(400, "validation_failed");
+      const searchText = (url.searchParams.get("q") || "").trim();
+      if ([...searchText].length > 100 || /[\u0000-\u001f\u007f]/u.test(searchText)) throw new HttpError(400, "validation_failed");
+      const searchPattern = searchText ? `%${searchText.replace(/[\\%_]/g, "\\$&")}%` : null;
       const limit = Number(limitText); const offset = Number(offsetText);
       if (limit < 1 || limit > 100 || offset > 1000000) throw new HttpError(400, "validation_failed");
       const result = await transaction(async (client) => {
         const tenantId = salesCollectionMatch[1].toLowerCase(); const actor = await tenantAccess(client, session, tenantId, "sales.read");
-        const all = ["tenant_owner", "administrator"].includes(actor.role); const params = [tenantId, status, all, actor.membership_id];
+        const all = ["tenant_owner", "administrator"].includes(actor.role); const canSearchInvoices = actor.permissions.has("invoices.read"); const params = [tenantId, status, all, actor.membership_id, searchPattern, canSearchInvoices];
         const [{ rows: [count] }, { rows }] = await Promise.all([
           client.query(`SELECT count(*)::int AS total FROM stockroom.sales_orders so JOIN stockroom.warehouses w ON w.tenant_id=so.tenant_id AND w.id=so.warehouse_id
+            JOIN stockroom.contacts c ON c.tenant_id=so.tenant_id AND c.id=so.customer_id
             WHERE so.tenant_id=$1 AND ($2='all' OR ($2='open' AND so.status IN ('confirmed','partially_dispatched')) OR so.status=$2) AND ($3::boolean OR
               EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes bs WHERE bs.tenant_id=w.tenant_id AND bs.membership_id=$4 AND bs.branch_id=w.branch_id) OR
-              EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ws WHERE ws.tenant_id=w.tenant_id AND ws.membership_id=$4 AND ws.warehouse_id=w.id))`, params),
+              EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ws WHERE ws.tenant_id=w.tenant_id AND ws.membership_id=$4 AND ws.warehouse_id=w.id))
+              AND ($5::text IS NULL OR so.order_number ILIKE $5 ESCAPE chr(92) OR c.name ILIKE $5 ESCAPE chr(92) OR ($6::boolean AND EXISTS(SELECT 1 FROM stockroom.sales_invoices i WHERE i.tenant_id=so.tenant_id AND i.sales_order_id=so.id AND i.invoice_number ILIKE $5 ESCAPE chr(92))))`, params),
           client.query(`SELECT so.id,so.order_number,so.status,so.ordered_on::text,c.id AS customer_id,c.name AS customer_name,w.id AS warehouse_id,w.name AS warehouse_name,count(sol.id)::int AS line_count
             FROM stockroom.sales_orders so JOIN stockroom.contacts c ON c.tenant_id=so.tenant_id AND c.id=so.customer_id
             JOIN stockroom.warehouses w ON w.tenant_id=so.tenant_id AND w.id=so.warehouse_id
@@ -2034,7 +2039,8 @@ export async function createAuthApi(pool, options = {}) {
             WHERE so.tenant_id=$1 AND ($2='all' OR ($2='open' AND so.status IN ('confirmed','partially_dispatched')) OR so.status=$2) AND ($3::boolean OR
               EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes bs WHERE bs.tenant_id=so.tenant_id AND bs.membership_id=$4 AND bs.branch_id=w.branch_id) OR
               EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ws WHERE ws.tenant_id=so.tenant_id AND ws.membership_id=$4 AND ws.warehouse_id=w.id))
-            GROUP BY so.id,c.id,w.id ORDER BY so.created_at DESC,so.id DESC LIMIT $5 OFFSET $6`, [...params, limit, offset]),
+              AND ($5::text IS NULL OR so.order_number ILIKE $5 ESCAPE chr(92) OR c.name ILIKE $5 ESCAPE chr(92) OR ($6::boolean AND EXISTS(SELECT 1 FROM stockroom.sales_invoices i WHERE i.tenant_id=so.tenant_id AND i.sales_order_id=so.id AND i.invoice_number ILIKE $5 ESCAPE chr(92))))
+            GROUP BY so.id,c.id,w.id ORDER BY so.created_at DESC,so.id DESC LIMIT $7 OFFSET $8`, [...params, limit, offset]),
         ]);
         return { orders: rows.map((row) => ({ id: row.id, orderNumber: row.order_number, status: row.status, customer: { id: row.customer_id, name: row.customer_name }, warehouse: { id: row.warehouse_id, name: row.warehouse_name }, orderedOn: row.ordered_on, lineCount: row.line_count })), total: count.total, limit, offset, canReadPrices: actor.permissions.has("sales.create") || actor.permissions.has("sales.confirm"), canCreate: actor.permissions.has("sales.create"), canConfirm: actor.permissions.has("sales.confirm"), canDispatch: actor.permissions.has("dispatches.post") };
       });
