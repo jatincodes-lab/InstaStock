@@ -114,6 +114,42 @@ function invoiceErrorMessage(error: unknown) {
   return errorMessage(error).replace("sales action", "invoice action");
 }
 
+function productOptionLabel(product: Product) {
+  return `${product.categoryName ? `${product.parentCategoryName ? `${product.parentCategoryName} › ` : ""}${product.categoryName} · ` : ""}${product.name} · ${product.sku}`;
+}
+
+function SalesProductPicker({ index, product, products, usedProductIds, invalid, onChoose }: { index: number; product?: Product; products: Product[]; usedProductIds: string[]; invalid: boolean; onChoose: (product: Product) => void }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [typing, setTyping] = useState(false);
+  const [activeId, setActiveId] = useState("");
+  const term = open && typing ? query.trim().toLocaleLowerCase() : "";
+  const matching = products.filter((item) => !term || `${item.name} ${item.sku} ${item.categoryName || ""} ${item.parentCategoryName || ""}`.toLocaleLowerCase().includes(term));
+  const options = matching.filter((item) => !usedProductIds.includes(item.id));
+  const optionId = (id: string) => `sales-product-option-${index}-${id}`;
+  useEffect(() => { if (open && activeId) document.getElementById(optionId(activeId))?.scrollIntoView?.({ block: "nearest" }); }, [open, activeId, index]);
+  function close() { setOpen(false); setQuery(""); setTyping(false); setActiveId(""); }
+  function keyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault(); setOpen(true);
+      const current = options.findIndex((item) => item.id === activeId);
+      if (!options.length) return setActiveId("");
+      const next = event.key === "ArrowDown" ? (current + 1 + options.length) % options.length : (current <= 0 ? options.length : current) - 1;
+      setActiveId(options[next].id);
+    } else if (event.key === "Enter" && open) {
+      event.preventDefault();
+      const selected = options.find((item) => item.id === activeId);
+      if (selected) { onChoose(selected); close(); }
+    } else if (event.key === "Escape" && open) {
+      event.preventDefault(); close();
+    }
+  }
+  return <div className="sales-product-combobox" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) close(); }}>
+    <div className="sales-product-control"><Search size={15} aria-hidden="true" /><Input id={`sales-product-${index}`} autoComplete="off" placeholder="Search products by name, category, or SKU" value={typing ? query : product ? productOptionLabel(product) : ""} role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={open} aria-controls={`sales-product-list-${index}`} aria-activedescendant={open && options.some((item) => item.id === activeId) ? optionId(activeId) : undefined} aria-invalid={invalid} onFocus={(event) => { setOpen(true); setQuery(""); setTyping(false); setActiveId(product?.id || ""); if (product) event.currentTarget.select(); }} onKeyDown={keyDown} onChange={(event) => { setOpen(true); setQuery(event.target.value); setTyping(true); setActiveId(""); }} /></div>
+    <div id={`sales-product-list-${index}`} className="sales-product-menu" hidden={!open}>{open && (options.length ? <div role="listbox" aria-label="Matching products">{options.map((item) => <div id={optionId(item.id)} key={item.id} role="option" aria-selected={product?.id === item.id} className={`sales-product-option${activeId === item.id ? " is-active" : ""}`} onPointerDown={(event) => event.preventDefault()} onMouseEnter={() => setActiveId(item.id)} onClick={() => { onChoose(item); close(); }}><strong>{productOptionLabel(item)}</strong><small>{item.unit}{item.trackBatches ? " · Batch tracked" : ""}</small></div>)}</div> : <div className="sales-product-message" role="status">{matching.length ? "This product is already added to the order." : "No matching products."}</div>)}</div>
+  </div>;
+}
+
 export default function Sales({ orders, total, filters, loading, loadError, products, warehouses, defaultDiscountPercent = "0", invoiceProfile, onLoadStock, canReadPrices, canCreate, canConfirm, canDispatch, onFilter, onReload, onLoadOrder, onLoadInvoices, onSetLinePrices, onIssueInvoice, onLoadInvoice, onRecordPayment, onReversePayment, onSearchCustomers, onSaveOrder, onSetStatus, onDispatch }: {
   orders: SalesSummary[]; total: number; filters: SalesFilters; loading: boolean; loadError: string; products: Product[]; warehouses: WarehouseOption[];
   defaultDiscountPercent?: string;
@@ -422,10 +458,11 @@ export default function Sales({ orders, total, filters, loading, loadError, prod
                 const listPrice = selectedBatch?.mrp ?? simpleStock?.mrp;
                 const lineTotal = parseScaled(line.quantity, 3) !== null && parseScaled(line.unitPrice || "", 4) !== null ? roundedDivide(parseScaled(line.quantity, 3)! * parseScaled(line.unitPrice || "", 4)!, 100_000n) : null;
                 const wholeUnits = product ? !["Kg", "Gram", "Litre", "Meter"].includes(product.unit) : false;
-                return <article className="sales-order-line" key={index}>
+                const usedProductIds = orderInput.lines.filter((_, row) => row !== index).map((item) => item.productId).filter(Boolean);
+                return <article className="sales-order-line" key={`${index}:${line.productId}`}>
                   <div className="sales-line-number">{String(index + 1).padStart(2, "0")}</div>
                   <div className={`sales-line-fields${product?.trackBatches ? " has-batch" : ""}`}>
-                    <div className="product-field sales-product-choice"><Label htmlFor={`sales-product-${index}`}>Product</Label><select id={`sales-product-${index}`} value={line.productId} onChange={(event) => updateLine(index, { productId: event.target.value, quantity: "", unitPrice: "", batchId: "" })}><option value="">Choose a product</option>{products.map((item) => <option key={item.id} value={item.id} disabled={orderInput.lines.some((other, row) => row !== index && other.productId === item.id)}>{item.categoryName ? `${item.parentCategoryName ? `${item.parentCategoryName} › ` : ""}${item.categoryName} · ` : ""}{item.name} · {item.sku}</option>)}</select>{product && <small className="sales-product-unit">{product.categoryName ? `${product.parentCategoryName ? `${product.parentCategoryName} › ` : ""}${product.categoryName} · ` : ""}SKU {product.sku} · {product.unit}{product.taxTreatment === "taxable" && product.gstRate !== undefined ? ` · GST ${product.gstRate}%` : ""}</small>}</div>
+                    <div className="product-field sales-product-choice"><Label htmlFor={`sales-product-${index}`}>Product</Label><SalesProductPicker index={index} product={product} products={products} usedProductIds={usedProductIds} invalid={Boolean(formError && !line.productId)} onChoose={(item) => updateLine(index, { productId: item.id, quantity: "", unitPrice: "", batchId: "" })} />{product && <small className="sales-product-unit">{product.categoryName ? `${product.parentCategoryName ? `${product.parentCategoryName} › ` : ""}${product.categoryName} · ` : ""}SKU {product.sku} · {product.unit}{product.taxTreatment === "taxable" && product.gstRate !== undefined ? ` · GST ${product.gstRate}%` : ""}</small>}</div>
                     {product?.trackBatches && <div className="product-field sales-batch-choice"><Label htmlFor={`sales-batch-${index}`}>Batch</Label><select id={`sales-batch-${index}`} value={line.batchId || ""} disabled={salesStockLoading} onChange={(event) => updateLine(index, { batchId: event.target.value })}><option value="">{salesStockLoading ? "Loading batches…" : salesStockError ? "Automatic FEFO (stock unavailable)" : "Automatic FEFO allocation"}</option>{batches.map((batch) => <option key={batch.batchId} value={batch.batchId} disabled={available(batch) <= 0 || batch.batchActive === false || isDateExpired(batch.expiresAt)}>{batch.batchNumber || "Unnamed batch"} · {quantityText(available(batch))} {product.unit} available{batch.expiresAt ? ` · exp ${batch.expiresAt}` : ""}</option>)}</select>{!salesStockLoading && stockSnapshot && batches.length === 0 && <small className="sales-stock-warning">No active, unexpired batches here. Stock is checked when confirming.</small>}</div>}
                     <div className="product-field sales-quantity-field"><Label htmlFor={`sales-quantity-${index}`}>Quantity</Label><div className="sales-input-with-unit"><Input id={`sales-quantity-${index}`} type="number" inputMode={wholeUnits ? "numeric" : "decimal"} min={wholeUnits ? "1" : "0.001"} step={wholeUnits ? "1" : "0.001"} value={line.quantity} onKeyDown={!canReadPrices ? (event) => addNextLine(event, index) : undefined} onChange={(event) => updateLine(index, { quantity: event.target.value })} placeholder="0" /><span>{product?.unit || "unit"}</span></div>{product && <small className={`sales-quantity-stock${requestedQuantity > availableQuantity && stockSnapshot ? " is-warning" : ""}`} role={requestedQuantity > availableQuantity && stockSnapshot ? "alert" : undefined}>{salesStockLoading ? "Checking stock…" : stockSnapshot ? `${quantityText(availableQuantity)} ${product.unit} available${requestedQuantity > availableQuantity ? ` · short by ${quantityText(requestedQuantity - availableQuantity)}` : ""}` : "Stock availability is checked when confirming."}</small>}</div>
                     {canReadPrices && <div className="product-field sales-price-field"><Label htmlFor={`sales-price-${index}`}>Unit price</Label><div className="sales-input-with-unit"><span>₹</span><Input id={`sales-price-${index}`} type="number" min="0" max="9999999999.9999" step="0.0001" value={line.unitPrice || ""} onKeyDown={(event) => addNextLine(event, index)} onChange={(event) => updateLine(index, { unitPrice: event.target.value })} placeholder="0.00" /></div>{listPrice !== undefined && Number(line.unitPrice) !== listPrice && <small className="sales-list-price-hint">List price {money(listPrice)}</small>}</div>}
