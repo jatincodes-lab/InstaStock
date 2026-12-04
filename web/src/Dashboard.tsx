@@ -39,6 +39,29 @@ function pageAllowed(page: string, permissions: string[]) {
   if (page === "Category reports") return permissions.includes("reports.read") && ["stock.read", "sales.read", "purchases.read"].some((key) => permissions.includes(key));
   return Boolean(required[page] && permissions.includes(required[page]));
 }
+type OverviewMode = "owner" | "manager" | "warehouse" | "sales" | "purchasing" | "viewer" | "workspace";
+function getOverviewMode(permissions: string[]): OverviewMode {
+  const has = (permission: string) => permissions.includes(permission);
+  if (has("members.manage")) return "owner";
+  const canWrite = ["catalog.manage", "contacts.manage", "purchases.create", "purchases.confirm", "receipts.post", "sales.create", "sales.confirm", "invoices.issue", "payments.record", "dispatches.post", "adjustments.post", "transfers.create", "transfers.ship", "transfers.receive", "counts.create", "counts.enter", "counts.approve"].some(has);
+  const hasStock = has("stock.read");
+  const hasSales = has("sales.read");
+  const hasPurchases = has("purchases.read");
+  if (hasStock && hasSales && hasPurchases) return canWrite ? "manager" : "viewer";
+  if (hasStock && (has("transfers.create") || has("transfers.ship") || has("transfers.receive") || has("counts.create") || has("counts.enter"))) return "warehouse";
+  if (hasPurchases && !hasSales) return "purchasing";
+  if (hasSales && !hasPurchases) return "sales";
+  return "workspace";
+}
+const overviewCopy: Record<OverviewMode, { eyebrow: string; title: string; description: string }> = {
+  owner: { eyebrow: "BUSINESS PULSE", title: "Your business, at a glance.", description: "Sales, stock, and orders that need attention." },
+  manager: { eyebrow: "LOCATION PULSE", title: "Your operations, at a glance.", description: "Sales, stock, and deliveries across your assigned locations." },
+  warehouse: { eyebrow: "WAREHOUSE PULSE", title: "Stock and movement, at a glance.", description: "Inventory tasks and transfers for your assigned locations." },
+  sales: { eyebrow: "SALES PULSE", title: "Your sales, at a glance.", description: "Customer orders, dispatches, and collections that need attention." },
+  purchasing: { eyebrow: "PURCHASING PULSE", title: "Your purchasing, at a glance.", description: "Incoming orders and stock receipts that need attention." },
+  viewer: { eyebrow: "WORKSPACE PULSE", title: "Your workspace, at a glance.", description: "Recent sales, stock, and purchase activity you can access." },
+  workspace: { eyebrow: "WORKSPACE PULSE", title: "Your workspace, at a glance.", description: "The latest activity available to your account." },
+};
 function formatMoney(value: string | null) {
   return value === null ? "—" : new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", notation: "compact", maximumFractionDigits: 1 }).format(Number(value));
 }
@@ -410,18 +433,58 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
 
   const openingStockPage = productsLoading ? <p className="auth-working" role="status">Loading product catalogâ€¦</p> : productsLoadError ? <section className="dash-card product-no-results" role="alert"><h2>Product catalog unavailable</h2><p>Load the catalog before recording opening stock.</p><Button variant="ghost" onClick={() => setProductsReload((version) => version + 1)}>Try again</Button></section> : openingStockLoading || openingStockLoadedWarehouse !== currentWarehouse.id ? <p className="auth-working" role="status">Loading stock for {currentWarehouse.name}â€¦</p> : openingStockLoadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load stock</h2><p>{openingStockLoadError}</p><Button variant="ghost" onClick={() => setOpeningStockReload((version) => version + 1)}>Try again</Button></section> : openingStockSnapshot ? <OpeningStock key={currentWarehouse.id} products={products} snapshot={openingStockSnapshot} warehouseId={currentWarehouse.id} branchName={currentBranch.name} warehouseName={currentWarehouse.name} onSave={saveOpeningStock} onAddProducts={() => navigate("Products")} onReload={() => setOpeningStockReload((version) => version + 1)} onDirtyChange={setOpeningStockDirty} /> : null;
 
+  const overviewMode = getOverviewMode(permissionKeys || []);
+  const currentOverviewCopy = overviewCopy[overviewMode];
+  const overviewCardOrder: Record<OverviewMode, string[]> = {
+    owner: ["Sales invoiced", "Collected", "Unpaid balance", "Stock value", "Active products"],
+    manager: ["Sales invoiced", "Collected", "Unpaid balance", "Stock value", "Active products"],
+    warehouse: ["Active products", "Stock value", "Sales invoiced", "Collected", "Unpaid balance"],
+    sales: ["Sales invoiced", "Collected", "Unpaid balance", "Active products", "Stock value"],
+    purchasing: ["Active products", "Stock value", "Sales invoiced", "Collected", "Unpaid balance"],
+    viewer: ["Active products", "Sales invoiced", "Collected", "Stock value", "Unpaid balance"],
+    workspace: ["Active products", "Sales invoiced", "Collected", "Stock value", "Unpaid balance"],
+  };
   const overviewCards = [
     { title: "Sales invoiced", detail: "This month", icon: ArrowUpRight, destination: "Sales", permission: "invoices.read", value: formatMoney(overviewMetrics?.salesThisMonth ?? null) },
     { title: "Collected", detail: "Payments this month", icon: Check, destination: "Sales", permission: "invoices.read", value: formatMoney(overviewMetrics?.paymentsThisMonth ?? null) },
     { title: "Unpaid balance", detail: "Outstanding on issued invoices", icon: CircleHelp, destination: "Sales", permission: "invoices.read", value: formatMoney(overviewMetrics?.outstandingInvoices ?? null) },
     { title: "Stock value", detail: "On-hand inventory cost", icon: Package, destination: "Stock statement", permission: "reports.cost.read", value: formatMoney(overviewMetrics?.stockValue ?? null) },
-  ].filter(({ destination, permission }) => pageAllowed(destination, permissionKeys || []) && permissionKeys?.includes(permission));
+    { title: "Active products", detail: "Products in the catalog", icon: Package, destination: "Products", permission: "catalog.read", value: overviewMetrics?.productsCount?.toLocaleString("en-IN") ?? "—" },
+  ].filter(({ destination, permission }) => pageAllowed(destination, permissionKeys || []) && permissionKeys?.includes(permission))
+    .sort((left, right) => overviewCardOrder[overviewMode].indexOf(left.title) - overviewCardOrder[overviewMode].indexOf(right.title));
+  const overviewAlertOrder: Record<OverviewMode, string[]> = {
+    owner: ["To dispatch", "To receive", "Low stock", "Outstanding invoices"],
+    manager: ["To dispatch", "To receive", "Low stock", "Outstanding invoices"],
+    warehouse: ["Low stock", "To dispatch", "To receive", "Outstanding invoices"],
+    sales: ["To dispatch", "Outstanding invoices", "Low stock", "To receive"],
+    purchasing: ["To receive", "Low stock", "To dispatch", "Outstanding invoices"],
+    viewer: ["Low stock", "To dispatch", "To receive", "Outstanding invoices"],
+    workspace: ["Low stock", "To dispatch", "To receive", "Outstanding invoices"],
+  };
   const overviewAlerts = [
     { title: "To dispatch", detail: "Sales orders with goods due", icon: ArrowUpRight, destination: "Sales", permission: "sales.read", value: overviewMetrics?.toDispatchCount?.toLocaleString("en-IN") ?? "—" },
     { title: "To receive", detail: "Purchase orders with goods due", icon: ArrowDownLeft, destination: "Purchases", permission: "purchases.read", value: overviewMetrics?.toReceiveCount?.toLocaleString("en-IN") ?? "—" },
     { title: "Low stock", detail: "At or below reorder point", icon: BarChart3, destination: "Stock on hand", permission: "stock.read", value: overviewMetrics?.lowStockCount?.toLocaleString("en-IN") ?? "—" },
     { title: "Outstanding invoices", detail: "Balance still to collect", icon: CircleHelp, destination: "Sales", permission: "invoices.read", value: formatMoney(overviewMetrics?.outstandingInvoices ?? null) },
-  ].filter(({ destination, permission }) => pageAllowed(destination, permissionKeys || []) && permissionKeys?.includes(permission));
+  ].filter(({ destination, permission }) => pageAllowed(destination, permissionKeys || []) && permissionKeys?.includes(permission))
+    .sort((left, right) => overviewAlertOrder[overviewMode].indexOf(left.title) - overviewAlertOrder[overviewMode].indexOf(right.title));
+  const overviewActionOrder: Record<OverviewMode, Array<{ label: string; permission: string; destination: string }>> = {
+    owner: [{ label: "+ New sales order", permission: "sales.create", destination: "Sales" }, { label: "+ New transfer", permission: "transfers.create", destination: "Transfers" }, { label: "+ New purchase order", permission: "purchases.create", destination: "Purchases" }],
+    manager: [{ label: "+ New sales order", permission: "sales.create", destination: "Sales" }, { label: "+ New transfer", permission: "transfers.create", destination: "Transfers" }, { label: "+ New purchase order", permission: "purchases.create", destination: "Purchases" }],
+    warehouse: [{ label: "+ New transfer", permission: "transfers.create", destination: "Transfers" }, { label: "Adjust stock", permission: "adjustments.post", destination: "Stock on hand" }],
+    sales: [{ label: "+ New sales order", permission: "sales.create", destination: "Sales" }, { label: "Issue invoice", permission: "invoices.issue", destination: "Sales" }, { label: "Record payment", permission: "payments.record", destination: "Sales" }],
+    purchasing: [{ label: "+ New purchase order", permission: "purchases.create", destination: "Purchases" }, { label: "Receive stock", permission: "receipts.post", destination: "Purchases" }],
+    viewer: [],
+    workspace: [
+      { label: "+ New sales order", permission: "sales.create", destination: "Sales" },
+      { label: "+ New purchase order", permission: "purchases.create", destination: "Purchases" },
+      { label: "+ New transfer", permission: "transfers.create", destination: "Transfers" },
+      { label: "Adjust stock", permission: "adjustments.post", destination: "Stock on hand" },
+    ],
+  };
+  const overviewActions = overviewActionOrder[overviewMode]
+    .filter(({ permission, destination }) => permissionKeys?.includes(permission) && pageAllowed(destination, permissionKeys || []))
+    .slice(0, 2);
   const overviewInitialLoading = overviewMetricsLoading && !overviewMetrics;
   const trendMaximum = Math.max(1, ...overviewTrend.flatMap((day) => [Number(day.sales), Number(day.payments)]));
   const trendAxisMaximum = Math.max(3, Math.ceil(trendMaximum / 3) * 3);
@@ -449,7 +512,7 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
         <section className="dash-content" id="dashboard-content" tabIndex={-1}>
           {permissionsError && <p className="team-feedback is-error" role="alert">Workspace access could not be loaded. Only account settings are available until you refresh.</p>}
           {page === "Transfers" ? <Transfers tenantId={workspace.tenantId} warehouses={branches.flatMap((branch) => branch.active ? branch.warehouses.filter((warehouse) => warehouse.active).map((warehouse) => ({ id: warehouse.id, name: warehouse.name, branchName: branch.name })) : [])} /> : page === "Overview" ? <>
-            <div className="overview-heading"><div className="dash-page-heading"><div><p className="dash-eyebrow">BUSINESS PULSE</p><h1>Your business, at a glance.</h1><p>Sales, stock, and orders that need attention.</p></div></div><div className="overview-actions">{permissionKeys?.includes("members.manage") && <label className="overview-scope-control"><span className="sr-only">Dashboard location scope</span><select value={overviewAllLocations ? "all" : "selected"} onChange={(event) => setOverviewAllLocations(event.target.value === "all")} aria-label="Dashboard location scope"><option value="all">All locations</option><option value="selected">Selected warehouse</option></select></label>}<span className="overview-period">This month</span>{permissionKeys?.includes("stock.read") && <Button variant="ghost" onClick={() => navigate("Transfers")}>+ New transfer</Button>}{permissionKeys?.includes("sales.read") && <Button onClick={() => navigate("Sales")}>+ New sales order</Button>}</div></div>
+            <div className="overview-heading"><div className="dash-page-heading"><div><p className="dash-eyebrow">{currentOverviewCopy.eyebrow}</p><h1>{currentOverviewCopy.title}</h1><p>{currentOverviewCopy.description}</p></div></div><div className="overview-actions">{permissionKeys?.includes("members.manage") && <label className="overview-scope-control"><span className="sr-only">Dashboard location scope</span><select value={overviewAllLocations ? "all" : "selected"} onChange={(event) => setOverviewAllLocations(event.target.value === "all")} aria-label="Dashboard location scope"><option value="all">All locations</option><option value="selected">Selected warehouse</option></select></label>}<span className="overview-period">This month</span>{overviewActions.map(({ label, destination }, index) => index === 0 ? <Button key={label} onClick={() => navigate(destination)}>{label}</Button> : <Button key={label} variant="ghost" onClick={() => navigate(destination)}>{label}</Button>)}</div></div>
             <div className="dash-scope"><Warehouse size={14} /><span>{overviewAllLocations ? `${branches.filter((branch) => branch.active).length} branches · all authorized locations` : `${currentBranch.name} · ${currentWarehouse.name}`}</span></div>
             {overviewMetricsError && <div className="overview-metrics-error" role="alert"><span>{overviewMetricsError}</span><Button variant="ghost" onClick={() => setOverviewMetricsReload((version) => version + 1)}>Try again</Button></div>}
             <div className="overview-alerts">
