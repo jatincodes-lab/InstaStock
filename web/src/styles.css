@@ -89,3 +89,4 @@ body{font-family:"Schibsted Grotesk",sans-serif}
 @media(max-width:520px){.welcome-panel{min-height:305px;padding:18px 18px 20px;border-radius:22px}.brand{font-size:18px}.brand-mark{width:32px;height:32px}.desk-wrap{margin:8px 0 11px}.desk-metric{min-height:61px;padding:8px}.desk-metric>span{font-size:8px}.desk-metric strong{font-size:13px}.welcome-copy h1{font-size:clamp(38px,11vw,52px);letter-spacing:-2.5px}.login-layout>.form-panel{min-height:540px;padding:30px 14px 22px}.form-intro h1{font-size:30px}.login-divider{margin:17px 0}.signin-form.login-form{gap:13px}}
 
 @media(prefers-reduced-motion:reduce){.login-spinner{animation:none}.login-field>.label,.login-submit,.google-button{transition:none}}
+@media(hover:none) and (pointer:coarse){input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:16px!important}}
