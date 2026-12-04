@@ -465,6 +465,47 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { description: Session is absent, expired, or revoked. }
         '404': { description: Tenant, membership, location scope, or all-locations role access not found. }
+  /api/v1/tenants/{tenantId}/overview/trend:
+    get:
+      summary: Read sales and collections trend only
+      description: Requires invoices.read and an authorized warehouse scope, or an all-locations scope for a tenant owner or administrator. This endpoint supports refreshing only the dashboard chart when its date range changes.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: warehouseId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: scope
+          in: query
+          required: false
+          description: Use all only for a tenant owner or administrator; mutually exclusive with warehouseId.
+          schema: { type: string, enum: [all] }
+        - name: trendDays
+          in: query
+          required: false
+          schema: { type: integer, enum: [14, 30, 90], default: 14 }
+      responses:
+        '200':
+          description: Daily issued invoice and posted payment totals.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [salesTrend]
+                properties:
+                  salesTrend:
+                    type: array
+                    items:
+                      type: object
+                      required: [date, sales, payments]
+                      properties:
+                        date: { type: string, format: date }
+                        sales: { type: string, pattern: '^\d+(?:\.\d+)?$' }
+                        payments: { type: string, pattern: '^\d+(?:\.\d+)?$' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Tenant, permission, location scope, or all-locations role access not found. }
   /api/v1/tenants/{tenantId}/products:
     get:
       summary: List active products for the authorized tenant

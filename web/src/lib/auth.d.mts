@@ -154,6 +154,7 @@ export function createAuthClient(options?: {
     branches: Array<{ id: string; name: string; sales: string; lowStock: number; toReceive: number; toDispatch: number }>;
     recentActivity: Array<{ id: string; event: string; quantity: string; product: string; warehouse: string; branch: string; actor: string; at: string }>;
   }>;
+  overviewTrend(tenantId: string, warehouseId?: string, trendDays?: 14 | 30 | 90): Promise<Array<{ date: string; sales: string; payments: string }>>;
   updateProductTax(tenantId: string, productId: string, input: { taxTreatment: "taxable" | "exempt" | "nil-rated" | "non-gst"; hsnCode?: string; gstRate?: number; cess?: number }): Promise<Product>;
   openingStock(tenantId: string, warehouseId: string): Promise<OpeningStockSnapshot>;
   postOpeningStock(tenantId: string, warehouseId: string, input: OpeningStockRequest): Promise<OpeningStockSnapshot & { documentId: string; documentNumber: string }>;

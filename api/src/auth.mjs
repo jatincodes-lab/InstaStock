@@ -71,6 +71,17 @@ async function createTenantUnit(client, tenantId, name, allowsFraction) {
   throw new HttpError(400, "validation_failed", { unitDefinitions: `The ${normalizedName} unit was created with a different fractional-quantity setting. Refresh the import and retry.` });
 }
 
+async function overviewSalesTrend(client, tenantId, locationId, trendDays) {
+  const { rows } = await client.query(
+    `WITH days AS (SELECT generate_series(current_date-($3::int-1),current_date,interval '1 day')::date AS day),
+     sales AS (SELECT i.issued_on AS day,sum(i.total)::numeric(18,2) AS total FROM stockroom.sales_invoices i JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id WHERE i.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND i.status='issued' AND i.issued_on BETWEEN current_date-($3::int-1) AND current_date GROUP BY i.issued_on),
+     payments AS (SELECT p.paid_on AS day,sum(p.amount)::numeric(18,2) AS total FROM stockroom.sales_invoice_payments p JOIN stockroom.sales_invoices i ON i.tenant_id=p.tenant_id AND i.id=p.invoice_id AND i.status='issued' JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id WHERE p.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND p.status='posted' AND p.paid_on BETWEEN current_date-($3::int-1) AND current_date GROUP BY p.paid_on)
+     SELECT days.day::text AS date,COALESCE(sales.total,0)::text AS sales,COALESCE(payments.total,0)::text AS payments FROM days LEFT JOIN sales USING(day) LEFT JOIN payments USING(day) ORDER BY days.day`,
+    [tenantId, locationId, trendDays]
+  );
+  return rows;
+}
+
 function parseConfig(env) {
   const production = env.NODE_ENV === "production";
   const appOrigin = env.APP_ORIGIN || (!production ? "http://localhost:5173" : "");
@@ -2575,6 +2586,27 @@ export async function createAuthApi(pool, options = {}) {
       json(res,200,{invoice}); return true;
     }
 
+    const overviewTrendMatch = new RegExp(`^${API}/tenants/(${UUID})/overview/trend$`, "i").exec(path);
+    if (method === "GET" && overviewTrendMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      for (const key of url.searchParams.keys()) if (!["warehouseId", "scope", "trendDays"].includes(key) || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
+      const warehouseId = url.searchParams.get("warehouseId");
+      const trendDays = url.searchParams.get("trendDays") ?? "14";
+      const allLocations = url.searchParams.get("scope") === "all";
+      if (!["14", "30", "90"].includes(trendDays) || (allLocations ? warehouseId !== null || url.searchParams.getAll("scope").length !== 1 : !warehouseId || !new RegExp(`^${UUID}$`, "i").test(warehouseId) || url.searchParams.has("scope"))) throw new HttpError(400, "validation_failed");
+      const tenantId = overviewTrendMatch[1].toLowerCase();
+      const salesTrend = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "invoices.read");
+        if (allLocations) {
+          if (!["tenant_owner", "administrator"].includes(actor.role)) throw new HttpError(404, "not_found");
+        } else await warehouseAccess(client, tenantId, actor, warehouseId.toLowerCase());
+        return overviewSalesTrend(client, tenantId, warehouseId?.toLowerCase() ?? null, Number(trendDays));
+      });
+      json(res, 200, { salesTrend });
+      return true;
+    }
+
     const overviewMatch = new RegExp(`^${API}/tenants/(${UUID})/overview$`, "i").exec(path);
     if (method === "GET" && overviewMatch) {
       const session = await currentSession(req, false);
@@ -2642,14 +2674,7 @@ export async function createAuthApi(pool, options = {}) {
             [tenantId, locationId]
           );
           result.outstandingInvoices = receivable.total;
-          const { rows: trend } = await client.query(
-            `WITH days AS (SELECT generate_series(current_date-($3::int-1),current_date,interval '1 day')::date AS day),
-             sales AS (SELECT i.issued_on AS day,sum(i.total)::numeric(18,2) AS total FROM stockroom.sales_invoices i JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id WHERE i.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND i.status='issued' AND i.issued_on BETWEEN current_date-($3::int-1) AND current_date GROUP BY i.issued_on),
-             payments AS (SELECT p.paid_on AS day,sum(p.amount)::numeric(18,2) AS total FROM stockroom.sales_invoice_payments p JOIN stockroom.sales_invoices i ON i.tenant_id=p.tenant_id AND i.id=p.invoice_id AND i.status='issued' JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id WHERE p.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND p.status='posted' AND p.paid_on BETWEEN current_date-($3::int-1) AND current_date GROUP BY p.paid_on)
-             SELECT days.day::text AS date,COALESCE(sales.total,0)::text AS sales,COALESCE(payments.total,0)::text AS payments FROM days LEFT JOIN sales USING(day) LEFT JOIN payments USING(day) ORDER BY days.day`,
-            [tenantId, locationId, Number(trendDays)]
-          );
-          result.salesTrend = trend;
+          result.salesTrend = await overviewSalesTrend(client, tenantId, locationId, Number(trendDays));
         }
         if (actor.permissions.has("reports.cost.read")) {
           const { rows: [valuation] } = await client.query(`SELECT COALESCE(sum(inventory_value),0)::numeric(18,2)::text AS total FROM stockroom.stock_valuations WHERE tenant_id=$1 AND ($2::uuid IS NULL OR warehouse_id=$2)`, [tenantId, locationId]);

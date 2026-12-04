@@ -32,6 +32,16 @@ test("overview metrics accepts all-location totals and signed stock movements", 
   assert.match(requestUrl, /scope=all&trendDays=14$/);
 });
 
+test("overview chart range fetches and validates only the sales trend", async () => {
+  const salesTrend = [{ date: "2026-12-04", sales: "1200.00", payments: "900.00" }];
+  let requestUrl;
+  const client = createAuthClient({ fetchImpl: async (url) => { requestUrl = url; return response(200, { salesTrend }); } });
+  assert.deepEqual(await client.overviewTrend("tenant-1", undefined, 30), salesTrend);
+  assert.match(requestUrl, /overview\/trend\?scope=all&trendDays=30$/);
+  const malformed = createAuthClient({ fetchImpl: async () => response(200, { salesTrend: [{ date: "bad", sales: "0", payments: "0" }] }) });
+  await assert.rejects(malformed.overviewTrend("tenant-1", "warehouse-1", 14), (error) => error instanceof AuthError && error.code === "invalid_response");
+});
+
 test("session restore treats an expired or absent session as signed out", async () => {
   let options;
   const client = createAuthClient({ fetchImpl: async (_url, init) => { options = init; return response(401, { error: "unauthenticated" }); } });

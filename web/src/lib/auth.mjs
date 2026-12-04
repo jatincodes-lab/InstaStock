@@ -607,6 +607,14 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       return metrics;
     },
 
+    async overviewTrend(tenantId, warehouseId, trendDays = 14) {
+      const query = warehouseId ? new URLSearchParams({ warehouseId }) : new URLSearchParams({ scope: "all" });
+      query.set("trendDays", String(trendDays));
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/overview/trend?${query}`, { root: "/api/v1" });
+      if (!Array.isArray(result?.salesTrend) || !result.salesTrend.every((row) => row && /^\d{4}-\d{2}-\d{2}$/.test(row.date) && typeof row.sales === "string" && /^\d+(?:\.\d+)?$/.test(row.sales) && typeof row.payments === "string" && /^\d+(?:\.\d+)?$/.test(row.payments))) throw new AuthError(0, "invalid_response");
+      return result.salesTrend;
+    },
+
     async deleteProduct(tenantId, productId) {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/products/${encodeURIComponent(productId)}`, { root: "/api/v1", method: "DELETE", csrfToken: await csrfToken() });
       if (result?.productId !== productId || result?.archived !== true) throw new AuthError(0, "invalid_response");
