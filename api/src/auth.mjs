@@ -3086,7 +3086,7 @@ export async function createAuthApi(pool, options = {}) {
         if (!name || [...name].length > 150 || /[\u0000-\u001f\u007f]/u.test(name)) errors[`${prefix}name`] = "Enter a product name between 1 and 150 characters.";
         if (typeof unit !== "string" || !unitCodes[unit]) errors[`${prefix}unit`] = "Choose a supported base unit.";
         if (typeof value.trackBatches !== "boolean") errors[`${prefix}trackBatches`] = "Choose whether this product tracks batches.";
-        if (skuInput && !/^SKU-[A-F0-9]{16}$/.test(skuInput)) errors[`${prefix}sku`] = "SKU must use the format SKU- followed by 16 letters or digits (A-F). Leave it blank to generate one.";
+        if (skuInput && !/^[A-Z0-9][A-Z0-9._/-]{0,79}$/.test(skuInput)) errors[`${prefix}sku`] = "Use 1 to 80 letters, numbers, dots, dashes, underscores, or slashes for a SKU. Leave it blank to generate one.";
         if (categoryName === "!invalid!" || subcategoryName === "!invalid!" || [...categoryName].length > 200 || [...subcategoryName].length > 200 || /[\u0000-\u001f\u007f]/u.test(categoryName) || /[\u0000-\u001f\u007f]/u.test(subcategoryName)) errors[`${prefix}categoryName`] = "Enter valid category names up to 200 characters.";
         if (subcategoryName && !categoryName) errors[`${prefix}subcategoryName`] = "Choose a top-level category for this subcategory.";
         if (taxTreatment !== null && !treatments.has(taxTreatment)) errors[`${prefix}taxTreatment`] = "Choose a supported tax treatment.";

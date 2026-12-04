@@ -160,7 +160,7 @@ export default function ProductImport({ open, categories, products, onImport, on
         if (!name || [...name].length > 150 || /[\u0000-\u001f\u007f]/u.test(name)) errors.push("Enter a product name up to 150 characters.");
         if (!unit) errors.push("Choose Piece, Box, Kg, Gram, Litre, or Meter as the base unit.");
         if (trackBatches === null) errors.push("Track batches must be Yes or No.");
-        if (sku && !/^SKU-[A-F0-9]{16}$/.test(sku)) errors.push("SKU must be SKU- plus 16 hexadecimal characters, or leave it blank to generate one.");
+        if (sku && !/^[A-Z0-9][A-Z0-9._/-]{0,79}$/.test(sku)) errors.push("Use 1 to 80 letters, numbers, dots, dashes, underscores, or slashes for a SKU, or leave it blank to generate one.");
         if (sku && existingSkus.has(normalize(sku))) errors.push("This SKU already exists in the catalog.");
         if (sku && seenSkus.has(normalize(sku))) errors.push("This SKU appears more than once in the file.");
         if (sku) seenSkus.add(normalize(sku));
