@@ -2623,7 +2623,7 @@ export async function createAuthApi(pool, options = {}) {
           if (!['tenant_owner', 'administrator'].includes(actor.role)) throw new HttpError(404, "not_found");
         } else await warehouseAccess(client, tenantId, actor, warehouseId.toLowerCase());
         const locationId = warehouseId?.toLowerCase() ?? null;
-        const result = { salesThisMonth: null, paymentsThisMonth: null, outstandingInvoices: null, stockValue: null, productsCount: null, lowStockCount: null, toReceiveCount: null, toDispatchCount: null, salesTrend: [], branches: [], recentActivity: [] };
+        const result = { salesThisMonth: null, paymentsThisMonth: null, outstandingInvoices: null, stockValue: null, productsCount: null, lowStockCount: null, toReceiveCount: null, toDispatchCount: null, salesTrend: [], branches: [], recentActivity: [], attention: { lowStock: [], toReceive: [], toDispatch: [], unpaidInvoices: [] } };
         if (actor.permissions.has("catalog.read")) {
           const { rows: [row] } = await client.query("SELECT count(*)::int AS total FROM stockroom.products WHERE tenant_id=$1 AND status='active'", [tenantId]);
           result.productsCount = row.total;
@@ -2642,6 +2642,17 @@ export async function createAuthApi(pool, options = {}) {
             [tenantId, locationId]
           );
           result.lowStockCount = row.total;
+          const { rows: items } = await client.query(
+            `SELECT p.id,p.name,w.name AS warehouse_name,b.name AS branch_name,COALESCE(q.quantity,0)::text AS quantity,s.reorder_point::text AS reorder_point
+               FROM stockroom.product_warehouse_settings s
+               JOIN stockroom.warehouses w ON w.tenant_id=s.tenant_id AND w.id=s.warehouse_id AND w.status='active'
+               JOIN stockroom.branches b ON b.tenant_id=w.tenant_id AND b.id=w.branch_id AND b.status='active'
+               JOIN stockroom.products p ON p.tenant_id=s.tenant_id AND p.id=s.product_id AND p.status='active'
+               LEFT JOIN (SELECT warehouse_id,product_id,sum(quantity_on_hand) AS quantity FROM stockroom.stock_balances WHERE tenant_id=$1 GROUP BY warehouse_id,product_id) q ON q.warehouse_id=s.warehouse_id AND q.product_id=s.product_id
+              WHERE s.tenant_id=$1 AND ($2::uuid IS NULL OR s.warehouse_id=$2) AND COALESCE(q.quantity,0)<=s.reorder_point
+              ORDER BY COALESCE(q.quantity,0)-s.reorder_point,p.name,w.name LIMIT 4`, [tenantId, locationId]
+          );
+          result.attention.lowStock = items.map((item) => ({ id: item.id, name: item.name, warehouse: item.warehouse_name, branch: item.branch_name, quantity: item.quantity, reorderPoint: item.reorder_point }));
         }
         if (actor.permissions.has("invoices.read")) {
           const { rows: [row] } = await client.query(
@@ -2697,6 +2708,20 @@ export async function createAuthApi(pool, options = {}) {
             [tenantId, locationId]
           );
           result.toReceiveCount = row.total;
+          const { rows: items } = await client.query(
+            `SELECT po.id,po.order_number,c.name AS party_name,w.name AS warehouse_name,po.expected_on::text AS expected_on
+               FROM stockroom.purchase_orders po
+               JOIN stockroom.contacts c ON c.tenant_id=po.tenant_id AND c.id=po.supplier_id
+               JOIN stockroom.warehouses w ON w.tenant_id=po.tenant_id AND w.id=po.warehouse_id AND w.status='active'
+              WHERE po.tenant_id=$1 AND ($2::uuid IS NULL OR po.warehouse_id=$2) AND po.status IN ('confirmed','partially_received')
+                AND EXISTS (SELECT 1 FROM stockroom.purchase_order_lines pol WHERE pol.tenant_id=po.tenant_id AND pol.purchase_order_id=po.id
+                  AND pol.ordered_quantity>COALESCE((SELECT sum(sdl.quantity) FROM stockroom.purchase_receipt_lines prl
+                    JOIN stockroom.stock_document_lines sdl ON sdl.tenant_id=prl.tenant_id AND sdl.id=prl.stock_document_line_id
+                    JOIN stockroom.stock_documents sd ON sd.tenant_id=sdl.tenant_id AND sd.id=sdl.document_id
+                    WHERE prl.tenant_id=pol.tenant_id AND prl.purchase_order_line_id=pol.id AND sd.document_type='purchase_receipt' AND sd.status='posted'),0))
+              ORDER BY po.expected_on NULLS FIRST,po.created_at LIMIT 4`, [tenantId, locationId]
+          );
+          result.attention.toReceive = items.map((item) => ({ id: item.id, number: item.order_number, party: item.party_name, warehouse: item.warehouse_name, date: item.expected_on }));
         }
         if (actor.permissions.has("sales.read")) {
           const { rows: [row] } = await client.query(
@@ -2715,6 +2740,35 @@ export async function createAuthApi(pool, options = {}) {
             [tenantId, locationId]
           );
           result.toDispatchCount = row.total;
+          const { rows: items } = await client.query(
+            `SELECT so.id,so.order_number,c.name AS party_name,w.name AS warehouse_name,so.ordered_on::text AS ordered_on
+               FROM stockroom.sales_orders so
+               JOIN stockroom.contacts c ON c.tenant_id=so.tenant_id AND c.id=so.customer_id
+               JOIN stockroom.warehouses w ON w.tenant_id=so.tenant_id AND w.id=so.warehouse_id AND w.status='active'
+              WHERE so.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND so.status IN ('confirmed','partially_dispatched')
+                AND EXISTS (SELECT 1 FROM stockroom.sales_order_lines sol WHERE sol.tenant_id=so.tenant_id AND sol.sales_order_id=so.id
+                  AND sol.ordered_quantity>COALESCE((SELECT sum(sdl.quantity) FROM stockroom.dispatch_lines dl
+                    JOIN stockroom.stock_document_lines sdl ON sdl.tenant_id=dl.tenant_id AND sdl.id=dl.stock_document_line_id
+                    JOIN stockroom.stock_documents sd ON sd.tenant_id=sdl.tenant_id AND sd.id=sdl.document_id
+                    WHERE dl.tenant_id=sol.tenant_id AND dl.sales_order_line_id=sol.id AND sd.document_type='dispatch' AND sd.status='posted'),0))
+              ORDER BY so.ordered_on,so.created_at LIMIT 4`, [tenantId, locationId]
+          );
+          result.attention.toDispatch = items.map((item) => ({ id: item.id, number: item.order_number, party: item.party_name, warehouse: item.warehouse_name, date: item.ordered_on }));
+        }
+        if (actor.permissions.has("invoices.read")) {
+          const { rows: items } = await client.query(
+            `SELECT i.id,i.invoice_number,c.name AS party_name,i.due_on::text AS due_on,
+                    greatest(i.total-COALESCE(p.paid,0),0)::numeric(18,2)::text AS balance_due,
+                    COALESCE(i.due_on < (now() AT TIME ZONE 'Asia/Kolkata')::date,false) AS overdue
+               FROM stockroom.sales_invoices i
+               JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
+               JOIN stockroom.contacts c ON c.tenant_id=so.tenant_id AND c.id=so.customer_id
+               LEFT JOIN LATERAL (SELECT sum(amount) AS paid FROM stockroom.sales_invoice_payments WHERE tenant_id=i.tenant_id AND invoice_id=i.id AND status='posted') p ON true
+              WHERE i.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND i.status='issued'
+                AND i.total>COALESCE(p.paid,0)
+              ORDER BY COALESCE(i.due_on < (now() AT TIME ZONE 'Asia/Kolkata')::date,false) DESC,i.due_on NULLS LAST,i.issued_on LIMIT 4`, [tenantId, locationId]
+          );
+          result.attention.unpaidInvoices = items.map((item) => ({ id: item.id, number: item.invoice_number, party: item.party_name, balanceDue: item.balance_due, date: item.due_on, overdue: item.overdue }));
         }
         if (allLocations && actor.permissions.has("sales.read")) {
           const { rows } = await client.query(

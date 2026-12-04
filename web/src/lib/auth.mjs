@@ -600,10 +600,15 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const quantity = (value) => typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value);
       const validCount = (value) => value === null || Number.isInteger(value) && value >= 0;
       const validAmount = (value) => value === null || amount(value);
+      const attention = metrics?.attention;
+      const validAttention = attention &&
+        Array.isArray(attention.lowStock) && attention.lowStock.every((row) => row && typeof row.id === "string" && typeof row.name === "string" && typeof row.warehouse === "string" && typeof row.branch === "string" && quantity(row.quantity) && amount(row.reorderPoint)) &&
+        [attention.toReceive, attention.toDispatch].every((items) => Array.isArray(items) && items.every((row) => row && typeof row.id === "string" && typeof row.number === "string" && typeof row.party === "string" && typeof row.warehouse === "string" && (row.date === null || /^\d{4}-\d{2}-\d{2}$/.test(row.date)))) &&
+        Array.isArray(attention.unpaidInvoices) && attention.unpaidInvoices.every((row) => row && typeof row.id === "string" && typeof row.number === "string" && typeof row.party === "string" && amount(row.balanceDue) && (row.date === null || /^\d{4}-\d{2}-\d{2}$/.test(row.date)) && typeof row.overdue === "boolean");
       if (!metrics || !validAmount(metrics.salesThisMonth) || !validAmount(metrics.paymentsThisMonth) || !validAmount(metrics.outstandingInvoices) || !validAmount(metrics.stockValue) || !validCount(metrics.productsCount) || !validCount(metrics.lowStockCount) || !validCount(metrics.toReceiveCount) || !validCount(metrics.toDispatchCount) ||
         !Array.isArray(metrics.salesTrend) || !metrics.salesTrend.every((row) => row && /^\d{4}-\d{2}-\d{2}$/.test(row.date) && amount(row.sales) && amount(row.payments)) ||
         !Array.isArray(metrics.branches) || !metrics.branches.every((row) => row && typeof row.id === "string" && typeof row.name === "string" && amount(row.sales) && Number.isSafeInteger(row.lowStock) && row.lowStock >= 0 && Number.isSafeInteger(row.toReceive) && row.toReceive >= 0 && Number.isSafeInteger(row.toDispatch) && row.toDispatch >= 0) ||
-        !Array.isArray(metrics.recentActivity) || !metrics.recentActivity.every((row) => row && typeof row.id === "string" && typeof row.event === "string" && quantity(row.quantity) && typeof row.product === "string" && typeof row.warehouse === "string" && typeof row.branch === "string" && typeof row.actor === "string" && typeof row.at === "string" && Number.isFinite(Date.parse(row.at)))) throw new AuthError(0, "invalid_response");
+        !Array.isArray(metrics.recentActivity) || !metrics.recentActivity.every((row) => row && typeof row.id === "string" && typeof row.event === "string" && quantity(row.quantity) && typeof row.product === "string" && typeof row.warehouse === "string" && typeof row.branch === "string" && typeof row.actor === "string" && typeof row.at === "string" && Number.isFinite(Date.parse(row.at))) || !validAttention) throw new AuthError(0, "invalid_response");
       return metrics;
     },
 

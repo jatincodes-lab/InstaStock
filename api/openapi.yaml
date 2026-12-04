@@ -1918,7 +1918,7 @@ components:
         metrics: { $ref: '#/components/schemas/OverviewMetrics' }
     OverviewMetrics:
       type: object
-      required: [salesThisMonth, paymentsThisMonth, outstandingInvoices, stockValue, productsCount, lowStockCount, toReceiveCount, toDispatchCount, salesTrend, branches, recentActivity]
+      required: [salesThisMonth, paymentsThisMonth, outstandingInvoices, stockValue, productsCount, lowStockCount, toReceiveCount, toDispatchCount, salesTrend, branches, recentActivity, attention]
       properties:
         salesThisMonth: { type: [string, 'null'], pattern: '^\d+(\.\d+)?$' }
         paymentsThisMonth: { type: [string, 'null'], pattern: '^\d+(\.\d+)?$' }
@@ -1963,6 +1963,43 @@ components:
               branch: { type: string }
               actor: { type: string }
               at: { type: string, format: date-time }
+        attention:
+          type: object
+          required: [lowStock, toReceive, toDispatch, unpaidInvoices]
+          properties:
+            lowStock: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/OverviewLowStockItem' } }
+            toReceive: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/OverviewOrderAttentionItem' } }
+            toDispatch: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/OverviewOrderAttentionItem' } }
+            unpaidInvoices: { type: array, maxItems: 4, items: { $ref: '#/components/schemas/OverviewInvoiceAttentionItem' } }
+    OverviewLowStockItem:
+      type: object
+      required: [id, name, warehouse, branch, quantity, reorderPoint]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        warehouse: { type: string }
+        branch: { type: string }
+        quantity: { type: string, pattern: '^-?\d+(?:\.\d+)?$' }
+        reorderPoint: { type: string, pattern: '^\d+(?:\.\d+)?$' }
+    OverviewOrderAttentionItem:
+      type: object
+      required: [id, number, party, warehouse, date]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string }
+        party: { type: string }
+        warehouse: { type: string }
+        date: { type: [string, 'null'], format: date }
+    OverviewInvoiceAttentionItem:
+      type: object
+      required: [id, number, party, balanceDue, date, overdue]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string }
+        party: { type: string }
+        balanceDue: { type: string, pattern: '^\d+(?:\.\d+)?$' }
+        date: { type: [string, 'null'], format: date }
+        overdue: { type: boolean }
     Error:
       type: object
       required: [error]
