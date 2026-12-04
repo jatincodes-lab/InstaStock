@@ -2660,7 +2660,7 @@ export async function createAuthApi(pool, options = {}) {
         }
         if (actor.permissions.has("stock.read")) {
           const { rows } = await client.query(
-            `SELECT m.id,m.event_type,m.quantity_delta::text,m.posted_at,p.name AS product_name,w.name AS warehouse_name,b.name AS branch_name,u.name AS actor_name
+            `SELECT m.id,m.event_type,m.quantity_delta::text,m.posted_at,p.name AS product_name,w.name AS warehouse_name,b.name AS branch_name,COALESCE(u.display_name,'Team member') AS actor_name
                FROM stockroom.stock_movements m JOIN stockroom.products p ON p.tenant_id=m.tenant_id AND p.id=m.product_id
                JOIN stockroom.warehouses w ON w.tenant_id=m.tenant_id AND w.id=m.warehouse_id JOIN stockroom.branches b ON b.tenant_id=w.tenant_id AND b.id=w.branch_id
                LEFT JOIN stockroom.users u ON u.id=m.actor_id
