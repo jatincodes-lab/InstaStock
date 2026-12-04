@@ -451,6 +451,11 @@ paths:
           required: false
           description: Use all only for a tenant owner or administrator; mutually exclusive with warehouseId.
           schema: { type: string, enum: [all] }
+        - name: trendDays
+          in: query
+          required: false
+          description: Number of days in the sales and payments trend. Defaults to 14.
+          schema: { type: integer, enum: [14, 30, 90], default: 14 }
       responses:
         '200':
           description: Permission-filtered business summary, recent trend, branch comparison, and stock activity.

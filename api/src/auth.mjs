@@ -2534,10 +2534,11 @@ export async function createAuthApi(pool, options = {}) {
     if (method === "GET" && overviewMatch) {
       const session = await currentSession(req, false);
       if (!session) throw new HttpError(401, "unauthenticated");
-      for (const key of url.searchParams.keys()) if (!["warehouseId", "scope"].includes(key) || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
+      for (const key of url.searchParams.keys()) if (!["warehouseId", "scope", "trendDays"].includes(key) || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
       const warehouseId = url.searchParams.get("warehouseId");
+      const trendDays = url.searchParams.get("trendDays") ?? "14";
       const allLocations = url.searchParams.get("scope") === "all";
-      if (allLocations ? warehouseId !== null || url.searchParams.getAll("scope").length !== 1 : !warehouseId || !new RegExp(`^${UUID}$`, "i").test(warehouseId) || url.searchParams.has("scope")) throw new HttpError(400, "validation_failed");
+      if (!["14", "30", "90"].includes(trendDays) || (allLocations ? warehouseId !== null || url.searchParams.getAll("scope").length !== 1 : !warehouseId || !new RegExp(`^${UUID}$`, "i").test(warehouseId) || url.searchParams.has("scope"))) throw new HttpError(400, "validation_failed");
       const tenantId = overviewMatch[1].toLowerCase();
       const metrics = await transaction(async (client) => {
         const actor = await tenantAccess(client, session, tenantId);
@@ -2597,11 +2598,11 @@ export async function createAuthApi(pool, options = {}) {
           );
           result.outstandingInvoices = receivable.total;
           const { rows: trend } = await client.query(
-            `WITH days AS (SELECT generate_series(current_date-13,current_date,interval '1 day')::date AS day),
-             sales AS (SELECT i.issued_on AS day,sum(i.total)::numeric(18,2) AS total FROM stockroom.sales_invoices i JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id WHERE i.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND i.status='issued' AND i.issued_on BETWEEN current_date-13 AND current_date GROUP BY i.issued_on),
-             payments AS (SELECT p.paid_on AS day,sum(p.amount)::numeric(18,2) AS total FROM stockroom.sales_invoice_payments p JOIN stockroom.sales_invoices i ON i.tenant_id=p.tenant_id AND i.id=p.invoice_id AND i.status='issued' JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id WHERE p.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND p.status='posted' AND p.paid_on BETWEEN current_date-13 AND current_date GROUP BY p.paid_on)
+            `WITH days AS (SELECT generate_series(current_date-($3::int-1),current_date,interval '1 day')::date AS day),
+             sales AS (SELECT i.issued_on AS day,sum(i.total)::numeric(18,2) AS total FROM stockroom.sales_invoices i JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id WHERE i.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND i.status='issued' AND i.issued_on BETWEEN current_date-($3::int-1) AND current_date GROUP BY i.issued_on),
+             payments AS (SELECT p.paid_on AS day,sum(p.amount)::numeric(18,2) AS total FROM stockroom.sales_invoice_payments p JOIN stockroom.sales_invoices i ON i.tenant_id=p.tenant_id AND i.id=p.invoice_id AND i.status='issued' JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id WHERE p.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND p.status='posted' AND p.paid_on BETWEEN current_date-($3::int-1) AND current_date GROUP BY p.paid_on)
              SELECT days.day::text AS date,COALESCE(sales.total,0)::text AS sales,COALESCE(payments.total,0)::text AS payments FROM days LEFT JOIN sales USING(day) LEFT JOIN payments USING(day) ORDER BY days.day`,
-            [tenantId, locationId]
+            [tenantId, locationId, Number(trendDays)]
           );
           result.salesTrend = trend;
         }

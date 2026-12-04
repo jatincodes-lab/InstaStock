@@ -591,8 +591,9 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       return result.product;
     },
 
-    async overviewMetrics(tenantId, warehouseId) {
+    async overviewMetrics(tenantId, warehouseId, trendDays = 14) {
       const query = warehouseId ? new URLSearchParams({ warehouseId }) : new URLSearchParams({ scope: "all" });
+      query.set("trendDays", String(trendDays));
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/overview?${query}`, { root: "/api/v1" });
       const metrics = result?.metrics;
       const amount = (value) => typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value);

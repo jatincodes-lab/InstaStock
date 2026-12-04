@@ -29,7 +29,7 @@ test("overview metrics accepts all-location totals and signed stock movements", 
   const client = createAuthClient({ fetchImpl: async (url) => { requestUrl = url; return response(200, { metrics }); } });
 
   assert.deepEqual(await client.overviewMetrics("tenant-1"), metrics);
-  assert.match(requestUrl, /scope=all$/);
+  assert.match(requestUrl, /scope=all&trendDays=14$/);
 });
 
 test("session restore treats an expired or absent session as signed out", async () => {
