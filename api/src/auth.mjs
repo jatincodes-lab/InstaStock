@@ -2541,11 +2541,7 @@ export async function createAuthApi(pool, options = {}) {
       const metrics = await transaction(async (client) => {
         const actor = await tenantAccess(client, session, tenantId);
         await warehouseAccess(client, tenantId, actor, warehouseId.toLowerCase());
-        const result = { productsCount: null, lowStockCount: null, toReceiveCount: null, toDispatchCount: null };
-        if (actor.permissions.has("catalog.read")) {
-          const { rows: [row] } = await client.query("SELECT count(*)::int AS total FROM stockroom.products WHERE tenant_id=$1 AND status='active'", [tenantId]);
-          result.productsCount = row.total;
-        }
+        const result = { salesThisMonth: null, lowStockCount: null, toReceiveCount: null, toDispatchCount: null };
         if (actor.permissions.has("stock.read")) {
           const { rows: [row] } = await client.query(
             `SELECT count(*)::int AS total
@@ -2559,6 +2555,18 @@ export async function createAuthApi(pool, options = {}) {
             [tenantId, warehouseId.toLowerCase()]
           );
           result.lowStockCount = row.total;
+        }
+        if (actor.permissions.has("invoices.read")) {
+          const { rows: [row] } = await client.query(
+            `SELECT COALESCE(sum(i.total),0)::numeric(18,2)::text AS total
+               FROM stockroom.sales_invoices i
+               JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
+              WHERE i.tenant_id=$1 AND so.warehouse_id=$2 AND i.status='issued'
+                AND i.issued_on>=date_trunc('month',current_date)::date
+                AND i.issued_on<(date_trunc('month',current_date)+interval '1 month')::date`,
+            [tenantId, warehouseId.toLowerCase()]
+          );
+          result.salesThisMonth = row.total;
         }
         if (actor.permissions.has("purchases.read")) {
           const { rows: [row] } = await client.query(

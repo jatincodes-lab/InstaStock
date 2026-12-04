@@ -142,7 +142,7 @@ export function createAuthClient(options?: {
   }): Promise<Product>;
   deleteProduct(tenantId: string, productId: string): Promise<void>;
   overviewMetrics(tenantId: string, warehouseId: string): Promise<{
-    productsCount: number | null;
+    salesThisMonth: string | null;
     lowStockCount: number | null;
     toReceiveCount: number | null;
     toDispatchCount: number | null;

@@ -596,7 +596,7 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/overview?${query}`, { root: "/api/v1" });
       const metrics = result?.metrics;
       const validCount = (value) => value === null || Number.isInteger(value) && value >= 0;
-      if (!metrics || !validCount(metrics.productsCount) || !validCount(metrics.lowStockCount) || !validCount(metrics.toReceiveCount) || !validCount(metrics.toDispatchCount)) throw new AuthError(0, "invalid_response");
+      if (!metrics || (metrics.salesThisMonth !== null && !decimal(metrics.salesThisMonth)) || !validCount(metrics.lowStockCount) || !validCount(metrics.toReceiveCount) || !validCount(metrics.toDispatchCount)) throw new AuthError(0, "invalid_response");
       return metrics;
     },
 
