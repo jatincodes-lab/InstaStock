@@ -3613,6 +3613,230 @@ export async function createAuthApi(pool, options = {}) {
       json(res, 200, report); return true;
     }
 
+    const stockCountsMatch = new RegExp(`^${API}/tenants/(${UUID})/stock-counts$`, "i").exec(path);
+    const stockCountActionMatch = new RegExp(`^${API}/tenants/(${UUID})/stock-counts/(${UUID})/(lines|submit|approve|reopen|cancel)$`, "i").exec(path);
+    const stockCountDetailMatch = new RegExp(`^${API}/tenants/(${UUID})/stock-counts/(${UUID})$`, "i").exec(path);
+    if ((method === "GET" && stockCountsMatch) || (method === "GET" && stockCountDetailMatch)) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const tenantId = (stockCountsMatch?.[1] || stockCountDetailMatch?.[1]).toLowerCase();
+      const countId = stockCountDetailMatch?.[2]?.toLowerCase();
+      const result = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "stock.read");
+        let sql = `SELECT d.id,d.document_number,d.status,d.business_date::text,d.warehouse_id,w.name AS warehouse_name,
+                          c.count_status,c.blind_count,c.started_at,c.submitted_at,c.approved_at,c.cancelled_at,d.version,
+                          (SELECT count(*)::int FROM stockroom.stock_document_lines l WHERE l.tenant_id=d.tenant_id AND l.document_id=d.id) AS line_count,
+                          (SELECT count(*)::int FROM stockroom.stock_count_lines cl JOIN stockroom.stock_document_lines l ON l.tenant_id=cl.tenant_id AND l.id=cl.stock_document_line_id WHERE l.tenant_id=d.tenant_id AND l.document_id=d.id AND cl.counted_quantity IS NOT NULL) AS counted_count,
+                          (EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes s JOIN stockroom.warehouses sw ON sw.tenant_id=s.tenant_id AND sw.branch_id=s.branch_id WHERE s.membership_id=$2 AND sw.id=d.warehouse_id) OR EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes s WHERE s.membership_id=$2 AND s.warehouse_id=d.warehouse_id)) AS scoped
+                     FROM stockroom.stock_documents d JOIN stockroom.stock_counts c ON c.tenant_id=d.tenant_id AND c.stock_document_id=d.id
+                     JOIN stockroom.warehouses w ON w.tenant_id=d.tenant_id AND w.id=d.warehouse_id
+                    WHERE d.tenant_id=$1 AND d.document_type='count_adjustment'`;
+        const args = [tenantId, actor.membership_id];
+        if (!["tenant_owner", "administrator"].includes(actor.role)) sql += " AND (EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes s JOIN stockroom.warehouses sw ON sw.tenant_id=s.tenant_id AND sw.branch_id=s.branch_id WHERE s.membership_id=$2 AND sw.id=d.warehouse_id) OR EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes s WHERE s.membership_id=$2 AND s.warehouse_id=d.warehouse_id))";
+        if (countId) { sql += " AND d.id=$3"; args.push(countId); }
+        sql += " ORDER BY d.created_at DESC,d.id DESC";
+        if (!countId) sql += " LIMIT 201";
+        const { rows } = await client.query(sql, args);
+        const allowed = (row) => ["tenant_owner", "administrator"].includes(actor.role) || row.scoped;
+        const visible = rows.filter(allowed);
+        if (countId && !visible[0]) throw new HttpError(404, "not_found");
+        const mapSummary = (row) => ({ id: row.id, number: row.document_number, status: row.count_status, businessDate: row.business_date, warehouseId: row.warehouse_id, warehouse: row.warehouse_name, blindCount: row.blind_count, startedAt: row.started_at, submittedAt: row.submitted_at, approvedAt: row.approved_at, cancelledAt: row.cancelled_at, version: row.version, lineCount: row.line_count, countedCount: row.counted_count });
+        if (!countId) return { counts: visible.slice(0, 200).map(mapSummary), hasMore: visible.length > 200 };
+        const count = visible[0];
+        const { rows: lines } = await client.query(
+          `SELECT l.id,l.product_id,p.name AS product,p.sku,u.name AS unit,u.allows_fraction,l.product_batch_id,pb.batch_number,
+                  cl.expected_quantity::text,cl.counted_system_quantity::text,cl.counted_quantity::text,cl.note,cl.counted_at,
+                  EXISTS(SELECT 1 FROM stockroom.stock_movements m WHERE m.tenant_id=l.tenant_id AND m.warehouse_id=$3 AND m.product_id=l.product_id AND m.product_batch_id IS NOT DISTINCT FROM l.product_batch_id AND m.location_type='warehouse' AND cl.counted_at IS NOT NULL AND m.posted_at>=$4 AND m.posted_at<=cl.counted_at) AS had_movement
+             FROM stockroom.stock_document_lines l
+             JOIN stockroom.stock_count_lines cl ON cl.tenant_id=l.tenant_id AND cl.stock_document_line_id=l.id
+             JOIN stockroom.products p ON p.tenant_id=l.tenant_id AND p.id=l.product_id
+             JOIN stockroom.units u ON u.id=p.unit_id
+             LEFT JOIN stockroom.product_batches pb ON pb.tenant_id=l.tenant_id AND pb.id=l.product_batch_id
+            WHERE l.tenant_id=$1 AND l.document_id=$2 ORDER BY p.name,l.product_batch_id NULLS FIRST,l.line_number`, [tenantId, countId, count.warehouse_id, count.started_at]
+        );
+        return { ...mapSummary(count), lines: lines.map((line) => ({ id: line.id, productId: line.product_id, product: line.product, sku: line.sku, unit: line.unit, allowsFraction: line.allows_fraction, batchId: line.product_batch_id, batch: line.batch_number, expectedQuantity: count.count_status === "in_progress" && count.blind_count ? null : (line.counted_system_quantity ?? line.expected_quantity), countedQuantity: line.counted_quantity, note: line.note, countedAt: line.counted_at, hadMovement: line.had_movement })) };
+      });
+      json(res, 200, result); return true;
+    }
+    if (method === "POST" && stockCountsMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const body = await readJson(req, false, 64 * 1024);
+      requireKeys(body, ["idempotencyKey", "warehouseId", "businessDate", "productIds", "blindCount"]);
+      const tenantId = stockCountsMatch[1].toLowerCase();
+      const isUuid = (value) => typeof value === "string" && new RegExp(`^${UUID}$`, "i").test(value);
+      if (!isUuid(body.idempotencyKey) || !isUuid(body.warehouseId) || !validDate(body.businessDate) || !Array.isArray(body.productIds) || body.productIds.length < 1 || body.productIds.length > 500 || body.productIds.some((id) => !isUuid(id)) || new Set(body.productIds.map((id) => id.toLowerCase())).size !== body.productIds.length || typeof body.blindCount !== "boolean") throw new HttpError(400, "validation_failed");
+      const productIds = body.productIds.map((id) => id.toLowerCase()).sort();
+      const warehouseId = body.warehouseId.toLowerCase();
+      const fingerprint = createHash("sha256").update(JSON.stringify([warehouseId, body.businessDate, productIds, body.blindCount])).digest("hex");
+      const result = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "counts.create");
+        await warehouseAccess(client, tenantId, actor, warehouseId, true);
+        await client.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", [tenantId, warehouseId]);
+        const { rows: [existing] } = await client.query(`SELECT d.id,d.document_type,c.request_fingerprint FROM stockroom.stock_documents d LEFT JOIN stockroom.stock_counts c ON c.tenant_id=d.tenant_id AND c.stock_document_id=d.id WHERE d.tenant_id=$1 AND d.idempotency_key=$2`, [tenantId, body.idempotencyKey.toLowerCase()]);
+        if (existing) {
+          if (existing.document_type !== "count_adjustment" || existing.request_fingerprint !== fingerprint) throw new HttpError(409, "idempotency_conflict");
+          return { id: existing.id, replay: true };
+        }
+        const { rows: products } = await client.query(`SELECT p.id,p.track_batches,u.allows_fraction FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id WHERE p.tenant_id=$1 AND p.status='active' AND p.id=ANY($2::uuid[]) ORDER BY p.id`, [tenantId, productIds]);
+        if (products.length !== productIds.length) throw new HttpError(404, "not_found");
+        const { rows: overlap } = await client.query(`SELECT 1 FROM stockroom.stock_documents d JOIN stockroom.stock_counts c ON c.tenant_id=d.tenant_id AND c.stock_document_id=d.id JOIN stockroom.stock_document_lines l ON l.tenant_id=d.tenant_id AND l.document_id=d.id WHERE d.tenant_id=$1 AND d.warehouse_id=$2 AND c.count_status IN ('in_progress','submitted') AND l.product_id=ANY($3::uuid[]) LIMIT 1`, [tenantId, warehouseId, productIds]);
+        if (overlap.length) throw new HttpError(409, "count_scope_conflict");
+        const { rows: [sequence] } = await client.query(`INSERT INTO stockroom.document_number_sequences(tenant_id,document_type,series,next_value,prefix) VALUES($1,'count_adjustment','default',2,'CNT-') ON CONFLICT(tenant_id,document_type,series) DO UPDATE SET next_value=stockroom.document_number_sequences.next_value+1,updated_at=now() RETURNING prefix,next_value-1 AS allocated`, [tenantId]);
+        const number = `${sequence.prefix}${String(sequence.allocated).padStart(6, "0")}`;
+        const { rows: [doc] } = await client.query(`INSERT INTO stockroom.stock_documents(tenant_id,document_type,document_number,status,business_date,warehouse_id,idempotency_key,created_by) VALUES($1,'count_adjustment',$2,'draft',$3,$4,$5,$6) RETURNING id`, [tenantId, number, body.businessDate, warehouseId, body.idempotencyKey.toLowerCase(), session.user_id]);
+        await client.query(`INSERT INTO stockroom.stock_counts(stock_document_id,tenant_id,count_status,blind_count,request_fingerprint) VALUES($1,$2,'in_progress',$3,$4)`, [doc.id, tenantId, body.blindCount, fingerprint]);
+        const { rows: slots } = await client.query(`SELECT p.id AS product_id,p.track_batches,s.batch_id,s.expected_quantity FROM stockroom.products p LEFT JOIN LATERAL (
+          SELECT pb.id AS batch_id,COALESCE(b.quantity_on_hand,0)::text AS expected_quantity FROM stockroom.product_batches pb
+          LEFT JOIN stockroom.stock_balances b ON b.tenant_id=pb.tenant_id AND b.warehouse_id=$2 AND b.product_id=pb.product_id AND b.product_batch_id=pb.id
+          WHERE p.track_batches AND pb.tenant_id=p.tenant_id AND pb.product_id=p.id AND (pb.status='active' OR COALESCE(b.quantity_on_hand,0)>0)
+          UNION ALL
+          SELECT NULL::uuid AS batch_id,COALESCE(b.quantity_on_hand,0)::text AS expected_quantity FROM stockroom.stock_balances b
+          WHERE NOT p.track_batches AND b.tenant_id=p.tenant_id AND b.warehouse_id=$2 AND b.product_id=p.id AND b.product_batch_id IS NULL
+          UNION ALL
+          SELECT NULL::uuid AS batch_id,'0'::text AS expected_quantity WHERE NOT p.track_batches AND NOT EXISTS(SELECT 1 FROM stockroom.stock_balances b WHERE b.tenant_id=p.tenant_id AND b.warehouse_id=$2 AND b.product_id=p.id AND b.product_batch_id IS NULL)
+        ) s ON true WHERE p.tenant_id=$1 AND p.id=ANY($3::uuid[]) ORDER BY p.id,s.batch_id NULLS FIRST`, [tenantId, warehouseId, productIds]);
+        if (slots.some((slot) => slot.track_batches && !slot.batch_id) || slots.length !== slots.filter((slot) => slot.product_id).length || slots.length > 1000) throw new HttpError(slots.length > 1000 ? 400 : 409, slots.length > 1000 ? "validation_failed" : "batch_setup_required", slots.length > 1000 ? { productIds: "This count exceeds 1,000 product or batch rows. Split it into smaller counts." } : undefined);
+        const inputLines = slots.map((slot, index) => ({ lineNumber: index + 1, productId: slot.product_id, batchId: slot.batch_id, expectedQuantity: slot.expected_quantity }));
+        await client.query(`WITH input AS MATERIALIZED (SELECT * FROM jsonb_to_recordset($3::jsonb) AS x(line_number integer,product_id uuid,product_batch_id uuid,expected_quantity numeric)),
+          new_lines AS (INSERT INTO stockroom.stock_document_lines(tenant_id,document_id,line_number,product_id,product_batch_id,quantity)
+            SELECT $1,$2,i.line_number,i.product_id,i.product_batch_id,0 FROM input i RETURNING id,line_number)
+          INSERT INTO stockroom.stock_count_lines(stock_document_line_id,tenant_id,expected_quantity)
+          SELECT n.id,$4,i.expected_quantity FROM new_lines n JOIN input i USING(line_number)`, [tenantId, doc.id, JSON.stringify(inputLines.map((line) => ({ line_number: line.lineNumber, product_id: line.productId, product_batch_id: line.batchId, expected_quantity: line.expectedQuantity }))), tenantId]);
+        const lineNumber = inputLines.length;
+        await auditLocation(client, req, tenantId, session.user_id, "stock.count_created", "stock_document", doc.id, { documentNumber: number, warehouseId, productCount: products.length, lineCount: lineNumber, blindCount: body.blindCount });
+        return { id: doc.id, replay: false };
+      });
+      json(res, result.replay ? 200 : 201, { id: result.id, replay: result.replay }); return true;
+    }
+    if (stockCountActionMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const tenantId = stockCountActionMatch[1].toLowerCase();
+      const countId = stockCountActionMatch[2].toLowerCase();
+      const action = stockCountActionMatch[3].toLowerCase();
+      const body = method === "PUT" ? await readJson(req, false, 128 * 1024) : method === "POST" ? await readJson(req, false, 16 * 1024) : null;
+      if (action === "lines" && method !== "PUT" || action !== "lines" && method !== "POST") throw new HttpError(404, "not_found");
+      if (action === "lines") {
+        requireKeys(body, ["expectedVersion", "entries"]);
+        if (!Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 1 || !Array.isArray(body.entries) || body.entries.length < 1 || body.entries.length > 1000) throw new HttpError(400, "validation_failed");
+      }
+      const permission = action === "approve" || action === "reopen" ? "counts.approve" : action === "cancel" ? "counts.create" : "counts.enter";
+      const output = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, permission);
+        const { rows: [doc] } = await client.query(`SELECT d.id,d.document_number,d.status,d.business_date,d.warehouse_id,d.version,c.count_status,c.started_at,c.submitted_at FROM stockroom.stock_documents d JOIN stockroom.stock_counts c ON c.tenant_id=d.tenant_id AND c.stock_document_id=d.id WHERE d.tenant_id=$1 AND d.id=$2 AND d.document_type='count_adjustment' FOR UPDATE OF d,c`, [tenantId, countId]);
+        if (!doc) throw new HttpError(404, "not_found");
+        await warehouseAccess(client, tenantId, actor, doc.warehouse_id, true);
+        if (action === "lines") {
+          if (doc.count_status !== "in_progress") throw new HttpError(409, "count_not_editable");
+          if (doc.version !== body.expectedVersion) throw new HttpError(409, "stale_count");
+          if (body.entries.some((entry) => !entry || typeof entry !== "object" || typeof entry.lineId !== "string" || !new RegExp(`^${UUID}$`, "i").test(entry.lineId) || !Object.hasOwn(entry, "countedQuantity") || (entry.countedQuantity !== null && (typeof entry.countedQuantity !== "string" || !/^\d+(?:\.\d{1,3})?$/.test(entry.countedQuantity) || entry.countedQuantity.split(".")[0].length > 15)) || (entry.note !== null && entry.note !== undefined && (typeof entry.note !== "string" || entry.note.trim().length > 500)))) throw new HttpError(400, "validation_failed");
+          const ids = body.entries.map((entry) => entry.lineId.toLowerCase());
+          if (new Set(ids).size !== ids.length) throw new HttpError(400, "validation_failed");
+          const { rows: current } = await client.query(`SELECT l.id,l.product_id,l.product_batch_id,u.allows_fraction,p.track_batches,cl.expected_quantity::text FROM stockroom.stock_document_lines l JOIN stockroom.stock_count_lines cl ON cl.tenant_id=l.tenant_id AND cl.stock_document_line_id=l.id JOIN stockroom.products p ON p.tenant_id=l.tenant_id AND p.id=l.product_id JOIN stockroom.units u ON u.id=p.unit_id WHERE l.tenant_id=$1 AND l.document_id=$2 AND l.id=ANY($3::uuid[]) ORDER BY l.id FOR UPDATE OF cl`, [tenantId, countId, ids]);
+          if (current.length !== ids.length) throw new HttpError(404, "not_found");
+          const byId = new Map(current.map((row) => [row.id, row]));
+          for (const entry of body.entries) {
+            const row = byId.get(entry.lineId.toLowerCase());
+            if (entry.countedQuantity !== null && !row.allows_fraction && scaledDecimal(entry.countedQuantity, 3) % 1000n !== 0n) throw new HttpError(400, "whole_quantity_required");
+          }
+          const updates = body.entries.map((entry) => ({ line_id: entry.lineId.toLowerCase(), counted_quantity: entry.countedQuantity, note: entry.note?.trim() || null }));
+          const saved = await client.query(`WITH input AS MATERIALIZED (SELECT * FROM jsonb_to_recordset($3::jsonb) AS x(line_id uuid,counted_quantity numeric,note text)),
+            changed AS (UPDATE stockroom.stock_count_lines cl SET counted_quantity=i.counted_quantity,
+              counted_at=CASE WHEN i.counted_quantity IS NULL THEN NULL ELSE now() END,
+              counted_system_quantity=CASE WHEN i.counted_quantity IS NULL THEN NULL ELSE cl.expected_quantity+COALESCE((
+                SELECT sum(m.quantity_delta) FROM stockroom.stock_movements m WHERE m.tenant_id=cl.tenant_id AND m.warehouse_id=$4 AND m.product_id=l.product_id AND m.product_batch_id IS NOT DISTINCT FROM l.product_batch_id AND m.location_type='warehouse' AND m.posted_at>$5 AND m.posted_at<=now()),0) END,
+              note=NULLIF(btrim(i.note),'') FROM input i JOIN stockroom.stock_document_lines l ON l.tenant_id=$1 AND l.document_id=$2 AND l.id=i.line_id
+              WHERE cl.tenant_id=$1 AND cl.stock_document_line_id=l.id RETURNING cl.stock_document_line_id,cl.counted_system_quantity)
+            SELECT count(*)::int AS changed_count,count(*) FILTER(WHERE counted_system_quantity<0)::int AS invalid_expected FROM changed`, [tenantId, countId, JSON.stringify(updates), doc.warehouse_id, doc.started_at]);
+          if (saved.rows[0].changed_count !== body.entries.length) throw new HttpError(404, "not_found");
+          if (saved.rows[0].invalid_expected) throw new HttpError(409, "count_reconciliation_conflict");
+          await client.query(`UPDATE stockroom.stock_documents SET version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2`, [tenantId, countId]);
+          await auditLocation(client, req, tenantId, session.user_id, "stock.count_progress_saved", "stock_document", countId, { updatedLines: body.entries.length });
+          return { id: countId, version: doc.version + 1 };
+        }
+        if (action === "submit") {
+          if (doc.count_status === "submitted") return { id: countId, status: "submitted", replay: true };
+          if (doc.count_status !== "in_progress") throw new HttpError(409, "count_not_submittable");
+          const { rows: [progress] } = await client.query(`SELECT count(*)::int AS total,count(*) FILTER(WHERE counted_quantity IS NOT NULL)::int AS counted FROM stockroom.stock_count_lines cl JOIN stockroom.stock_document_lines l ON l.tenant_id=cl.tenant_id AND l.id=cl.stock_document_line_id WHERE l.tenant_id=$1 AND l.document_id=$2`, [tenantId, countId]);
+          if (!progress.total || progress.total !== progress.counted) throw new HttpError(409, "count_incomplete");
+          await client.query(`UPDATE stockroom.stock_counts SET count_status='submitted',submitted_at=now() WHERE tenant_id=$1 AND stock_document_id=$2`, [tenantId, countId]);
+          await client.query(`UPDATE stockroom.stock_documents SET version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2`, [tenantId, countId]);
+          await auditLocation(client, req, tenantId, session.user_id, "stock.count_submitted", "stock_document", countId, { documentNumber: doc.document_number, lines: progress.total });
+          return { id: countId, status: "submitted", replay: false };
+        }
+        if (action === "cancel") {
+          if (doc.count_status === "cancelled") return { id: countId, status: "cancelled", replay: true };
+          if (doc.count_status !== "in_progress") throw new HttpError(409, "count_not_cancellable");
+          await client.query(`UPDATE stockroom.stock_counts SET count_status='cancelled',cancelled_at=now() WHERE tenant_id=$1 AND stock_document_id=$2`, [tenantId, countId]);
+          await client.query(`UPDATE stockroom.stock_documents SET status='cancelled',version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2`, [tenantId, countId]);
+          await auditLocation(client, req, tenantId, session.user_id, "stock.count_cancelled", "stock_document", countId, { documentNumber: doc.document_number });
+          return { id: countId, status: "cancelled", replay: false };
+        }
+        if (action === "reopen") {
+          if (doc.count_status !== "submitted") throw new HttpError(409, "count_not_reopenable");
+          await client.query(`UPDATE stockroom.stock_count_lines SET counted_quantity=NULL,counted_system_quantity=NULL,counted_at=NULL,note=NULL WHERE tenant_id=$1 AND stock_document_line_id IN (SELECT id FROM stockroom.stock_document_lines WHERE tenant_id=$1 AND document_id=$2)`, [tenantId, countId]);
+          await client.query(`UPDATE stockroom.stock_counts SET count_status='in_progress',submitted_at=NULL WHERE tenant_id=$1 AND stock_document_id=$2`, [tenantId, countId]);
+          await client.query(`UPDATE stockroom.stock_documents SET version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2`, [tenantId, countId]);
+          await auditLocation(client, req, tenantId, session.user_id, "stock.count_reopened", "stock_document", countId, { documentNumber: doc.document_number });
+          return { id: countId, status: "in_progress", replay: false };
+        }
+        if (doc.count_status === "approved") return { id: countId, status: "approved", documentNumber: doc.document_number, replay: true };
+        if (doc.count_status !== "submitted") throw new HttpError(409, "count_not_approvable");
+        const { rows: [posting] } = await client.query("SELECT current_date::text AS business_date");
+        const { rows: lines } = await client.query(`SELECT l.id,l.product_id,l.product_batch_id,l.quantity::text,cl.expected_quantity::text,cl.counted_system_quantity::text,cl.counted_quantity::text,cl.counted_at,p.track_batches,u.allows_fraction FROM stockroom.stock_document_lines l JOIN stockroom.stock_count_lines cl ON cl.tenant_id=l.tenant_id AND cl.stock_document_line_id=l.id JOIN stockroom.products p ON p.tenant_id=l.tenant_id AND p.id=l.product_id JOIN stockroom.units u ON u.id=p.unit_id WHERE l.tenant_id=$1 AND l.document_id=$2 ORDER BY l.product_id,l.product_batch_id NULLS FIRST,l.id FOR UPDATE OF l,cl`, [tenantId, countId]);
+        let postedLines = 0;
+        for (const line of lines) {
+          if (!line.counted_system_quantity) throw new HttpError(409, "count_incomplete");
+          const expectedAtCount = scaledDecimal(line.counted_system_quantity, 3);
+          const delta = scaledDecimal(line.counted_quantity, 3) - expectedAtCount;
+          if (delta < 0n && line.track_batches && !line.product_batch_id) throw new HttpError(409, "batch_selection_required");
+          const quantity = `${(delta < 0n ? -delta : delta) / 1000n}.${String((delta < 0n ? -delta : delta) % 1000n).padStart(3, "0")}`;
+          await client.query(`UPDATE stockroom.stock_document_lines SET quantity=$3::numeric WHERE tenant_id=$1 AND id=$2`, [tenantId, line.id, quantity]);
+          if (delta === 0n) continue;
+          const { rows: [balance] } = await client.query(`SELECT quantity_on_hand::text FROM stockroom.stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3 AND product_batch_id IS NOT DISTINCT FROM $4::uuid FOR UPDATE`, [tenantId, doc.warehouse_id, line.product_id, line.product_batch_id]);
+          const current = balance ? scaledDecimal(balance.quantity_on_hand, 3) : 0n;
+          const { rows: [reserved] } = delta < 0n ? await client.query(`SELECT COALESCE(sum(quantity),0)::text AS quantity FROM stockroom.stock_reservations WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3 AND product_batch_id IS NOT DISTINCT FROM $4::uuid AND status='active'`, [tenantId, doc.warehouse_id, line.product_id, line.product_batch_id]) : { rows: [{ quantity: "0" }] };
+          if (current + delta < 0n) throw new HttpError(409, "count_reconciliation_conflict");
+          if (delta < 0n && current + delta < scaledDecimal(reserved.quantity, 3)) throw new HttpError(409, "stock_reserved");
+          const { rows: [valuation] } = await client.query(`SELECT quantity_on_hand::text,inventory_value::text,average_unit_cost::text FROM stockroom.stock_valuations WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3 FOR UPDATE`, [tenantId, doc.warehouse_id, line.product_id]);
+          let cost = valuation ? scaledDecimal(valuation.average_unit_cost, 4) : 0n;
+          const rawValue = delta * cost;
+          let valueDelta = (rawValue + (rawValue < 0n ? -500n : 500n)) / 1000n;
+          if (delta < 0n && valuation && scaledDecimal(valuation.quantity_on_hand, 3) === -delta) valueDelta = -scaledDecimal(valuation.inventory_value, 4);
+          if (valuation && (scaledDecimal(valuation.quantity_on_hand, 3) + delta < 0n || scaledDecimal(valuation.inventory_value, 4) + valueDelta < 0n)) throw new HttpError(409, "stock_balance_conflict");
+          if (valuation) {
+            const qtyText = `${delta < 0n ? "-" : ""}${(delta < 0n ? -delta : delta) / 1000n}.${String((delta < 0n ? -delta : delta) % 1000n).padStart(3, "0")}`;
+            const valueText = `${valueDelta < 0n ? "-" : ""}${(valueDelta < 0n ? -valueDelta : valueDelta) / 10000n}.${String((valueDelta < 0n ? -valueDelta : valueDelta) % 10000n).padStart(4, "0")}`;
+            await client.query(`UPDATE stockroom.stock_valuations SET quantity_on_hand=quantity_on_hand+$4::numeric,inventory_value=inventory_value+$5::numeric,average_unit_cost=CASE WHEN quantity_on_hand+$4::numeric=0 THEN 0 ELSE round((inventory_value+$5::numeric)/(quantity_on_hand+$4::numeric),4) END,updated_at=now() WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3`, [tenantId, doc.warehouse_id, line.product_id, qtyText, valueText]);
+          }
+          const deltaText = `${delta < 0n ? "-" : ""}${(delta < 0n ? -delta : delta) / 1000n}.${String((delta < 0n ? -delta : delta) % 1000n).padStart(3, "0")}`;
+          const costText = `${cost / 10000n}.${String(cost % 10000n).padStart(4, "0")}`;
+          const valueText = `${valueDelta < 0n ? "-" : ""}${(valueDelta < 0n ? -valueDelta : valueDelta) / 10000n}.${String((valueDelta < 0n ? -valueDelta : valueDelta) % 10000n).padStart(4, "0")}`;
+          if (!valuation && delta > 0n) await client.query(`INSERT INTO stockroom.stock_valuations(tenant_id,warehouse_id,product_id,quantity_on_hand,inventory_value,average_unit_cost) VALUES($1,$2,$3,$4,0,0) ON CONFLICT(tenant_id,warehouse_id,product_id) DO UPDATE SET quantity_on_hand=stockroom.stock_valuations.quantity_on_hand+EXCLUDED.quantity_on_hand,updated_at=now()`, [tenantId, doc.warehouse_id, line.product_id, quantity]);
+          await client.query(`INSERT INTO stockroom.stock_movements(tenant_id,document_line_id,warehouse_id,product_id,product_batch_id,event_type,quantity_delta,unit_cost,value_delta,business_date,actor_id,posting_key) VALUES($1,$2,$3,$4,$5,'adjustment',$6,$7,$8,$9,$10,$11)`, [tenantId, line.id, doc.warehouse_id, line.product_id, line.product_batch_id, deltaText, valuation ? costText : null, valueText, posting.business_date, session.user_id, `count:${countId}:${line.id}`]);
+          if (delta > 0n) {
+            const upsert = line.product_batch_id
+              ? `INSERT INTO stockroom.stock_balances(tenant_id,warehouse_id,product_id,product_batch_id,quantity_on_hand) VALUES($1,$2,$3,$4,$5) ON CONFLICT(tenant_id,warehouse_id,product_id,product_batch_id) WHERE product_batch_id IS NOT NULL DO UPDATE SET quantity_on_hand=stockroom.stock_balances.quantity_on_hand+EXCLUDED.quantity_on_hand,updated_at=now()`
+              : `INSERT INTO stockroom.stock_balances(tenant_id,warehouse_id,product_id,product_batch_id,quantity_on_hand) VALUES($1,$2,$3,NULL,$5) ON CONFLICT(tenant_id,warehouse_id,product_id) WHERE product_batch_id IS NULL DO UPDATE SET quantity_on_hand=stockroom.stock_balances.quantity_on_hand+EXCLUDED.quantity_on_hand,updated_at=now()`;
+            await client.query(upsert, [tenantId, doc.warehouse_id, line.product_id, line.product_batch_id, quantity]);
+          }
+          else {
+            const updated = await client.query(`UPDATE stockroom.stock_balances SET quantity_on_hand=quantity_on_hand+$5::numeric,updated_at=now() WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3 AND product_batch_id IS NOT DISTINCT FROM $4::uuid AND quantity_on_hand+$5::numeric>=0`, [tenantId, doc.warehouse_id, line.product_id, line.product_batch_id, deltaText]);
+            if (!updated.rowCount) throw new HttpError(409, "count_reconciliation_conflict");
+          }
+          postedLines++;
+        }
+        await client.query(`UPDATE stockroom.stock_counts SET count_status='approved',approved_at=now(),approved_by=$3 WHERE tenant_id=$1 AND stock_document_id=$2`, [tenantId, countId, session.user_id]);
+        await client.query(`UPDATE stockroom.stock_documents SET status='posted',business_date=$4,posted_by=$3,posted_at=now(),version=version+1,updated_at=now() WHERE tenant_id=$1 AND id=$2`, [tenantId, countId, session.user_id, posting.business_date]);
+        await auditLocation(client, req, tenantId, session.user_id, "stock.count_approved", "stock_document", countId, { documentNumber: doc.document_number, adjustmentLines: postedLines, warehouseId: doc.warehouse_id });
+        return { id: countId, status: "approved", documentNumber: doc.document_number, adjustmentLines: postedLines, replay: false };
+      });
+      json(res, output.replay ? 200 : 200, output); return true;
+    }
+
     const transfersMatch = new RegExp(`^${API}/tenants/(${UUID})/transfers$`, "i").exec(path);
     const transferActionMatch = new RegExp(`^${API}/tenants/(${UUID})/transfers/(${UUID})/(ship|receive|cancel|discrepancy)$`, "i").exec(path);
     const transferDetailMatch = new RegExp(`^${API}/tenants/(${UUID})/transfers/(${UUID})$`, "i").exec(path);

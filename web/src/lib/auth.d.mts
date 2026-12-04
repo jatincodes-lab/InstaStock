@@ -10,6 +10,8 @@ export type StockTransfer = {
   lines: Array<{ id: string; productId: string; product: string; sku: string; unit: string; allowsFraction: boolean; batchId: string | null; batch: string | null; quantity: number; shipped: number; received: number; cancelled: number; lost: number; inTransit: number }>;
   events?: Array<{ id: string; action: string; occurredAt: string; actor: string | null; summary: { reason?: string; lines?: Array<{ lineId: string; quantity: string }> } }>;
 };
+export type StockCountSummary = { id: string; number: string; status: "in_progress" | "submitted" | "approved" | "cancelled"; businessDate: string; warehouseId: string; warehouse: string; blindCount: boolean; startedAt: string; submittedAt: string | null; approvedAt: string | null; cancelledAt: string | null; version: number; lineCount: number; countedCount: number };
+export type StockCount = StockCountSummary & { lines: Array<{ id: string; productId: string; product: string; sku: string; unit: string; allowsFraction: boolean; batchId: string | null; batch: string | null; expectedQuantity: string | null; countedQuantity: string | null; note: string | null; countedAt: string | null; hadMovement: boolean }> };
 import type { Contact, ContactFilters, ContactInput } from "../Contacts";
 import type { ProductCategory } from "../Categories";
 import type { ProductImportPayloadRow, ProductImportUnitDefinition } from "../ProductImport";
@@ -170,6 +172,11 @@ export function createAuthClient(options?: {
   transfer(tenantId: string, transferId: string): Promise<StockTransfer>;
   createTransfer(tenantId: string, input: { sourceWarehouseId: string; destinationWarehouseId: string; businessDate: string; lines: Array<{ productId: string; batchId: string | null; quantity: string }>; idempotencyKey: string }): Promise<{ id: string; replay: boolean }>;
   transferAction(tenantId: string, transferId: string, action: "ship" | "receive" | "cancel" | "discrepancy", input: Record<string, unknown>): Promise<{ id: string; status: string }>;
+  stockCounts(tenantId: string): Promise<{ counts: StockCountSummary[]; hasMore: boolean }>;
+  stockCount(tenantId: string, countId: string): Promise<StockCount>;
+  createStockCount(tenantId: string, input: { idempotencyKey: string; warehouseId: string; businessDate: string; productIds: string[]; blindCount: boolean }): Promise<{ id: string; replay: boolean }>;
+  saveStockCount(tenantId: string, countId: string, input: { expectedVersion: number; entries: Array<{ lineId: string; countedQuantity: string | null; note: string | null }> }): Promise<{ id: string; version: number }>;
+  stockCountAction(tenantId: string, countId: string, action: "submit" | "approve" | "reopen" | "cancel"): Promise<{ id: string; status: string; replay?: boolean }>;
   postStockAdjustment(tenantId: string, warehouseId: string, input: StockAdjustmentRequest): Promise<{ documentId: string; documentNumber: string; reason: string }>;
   logout(): Promise<void>;
   requestPasswordReset(email: string): Promise<void>;

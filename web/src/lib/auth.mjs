@@ -685,6 +685,26 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       return request(`/tenants/${encodeURIComponent(tenantId)}/transfers/${encodeURIComponent(transferId)}/${action}`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
     },
 
+    async stockCounts(tenantId) {
+      return request(`/tenants/${encodeURIComponent(tenantId)}/stock-counts`, { root: "/api/v1" });
+    },
+
+    async stockCount(tenantId, countId) {
+      return request(`/tenants/${encodeURIComponent(tenantId)}/stock-counts/${encodeURIComponent(countId)}`, { root: "/api/v1" });
+    },
+
+    async createStockCount(tenantId, input) {
+      return request(`/tenants/${encodeURIComponent(tenantId)}/stock-counts`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+    },
+
+    async saveStockCount(tenantId, countId, input) {
+      return request(`/tenants/${encodeURIComponent(tenantId)}/stock-counts/${encodeURIComponent(countId)}/lines`, { root: "/api/v1", method: "PUT", body: input, csrfToken: await csrfToken() });
+    },
+
+    async stockCountAction(tenantId, countId, action) {
+      return request(`/tenants/${encodeURIComponent(tenantId)}/stock-counts/${encodeURIComponent(countId)}/${action}`, { root: "/api/v1", method: "POST", body: {}, csrfToken: await csrfToken() });
+    },
+
     async postStockAdjustment(tenantId, warehouseId, input) {
       const csrf = await csrfToken();
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/warehouses/${encodeURIComponent(warehouseId)}/stock-adjustments`, { root: "/api/v1", method: "POST", body: input, csrfToken: csrf });
