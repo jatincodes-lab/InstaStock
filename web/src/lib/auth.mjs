@@ -157,6 +157,28 @@ function isStockStatementReport(value) {
       ["openingQuantity", "receivedQuantity", "transferInQuantity", "transferOutQuantity", "salesQuantity", "otherQuantity", "closingQuantity", "reorderPoint"].every((field) => decimal(row[field])) && typeof row.active === "boolean" && (row.currentValue === undefined || decimal(row.currentValue)));
 }
 
+function isCustomerAnalysisReport(value) {
+  const decimal = (item) => typeof item === "string" && /^\d+(?:\.\d+)?$/.test(item);
+  return value && UUID.test(value.warehouseId) && /^\d{4}-\d\d-\d\d$/.test(value.from) && /^\d{4}-\d\d-\d\d$/.test(value.to) && value.to >= value.from &&
+    Number.isSafeInteger(value.total) && value.total >= 0 && Number.isSafeInteger(value.limit) && value.limit >= 1 && value.limit <= 100 && Number.isSafeInteger(value.offset) && value.offset >= 0 &&
+    value.summary && ["periodSales", "periodCollected", "outstanding"].every((field) => decimal(value.summary[field])) &&
+    ["purchasingCustomers", "repeatCustomers"].every((field) => Number.isSafeInteger(value.summary[field]) && value.summary[field] >= 0) && Array.isArray(value.rows) && value.rows.length <= value.limit &&
+    value.rows.every((row) => UUID.test(row.id) && typeof row.name === "string" && (row.email === null || typeof row.email === "string") && (row.mobile === null || typeof row.mobile === "string") &&
+      ["active", "archived"].includes(row.status) && ["invoiceCount", "orderCount"].every((field) => Number.isSafeInteger(row[field]) && row[field] >= 0) &&
+      ["sales", "collected", "outstanding", "averageInvoice"].every((field) => decimal(row[field])) && (row.lastPurchase === null || /^\d{4}-\d\d-\d\d$/.test(row.lastPurchase)));
+}
+
+function isCustomerAnalysisDetail(value) {
+  const decimal = (item) => typeof item === "string" && /^\d+(?:\.\d+)?$/.test(item);
+  return value && UUID.test(value.warehouseId) && /^\d{4}-\d\d-\d\d$/.test(value.from) && /^\d{4}-\d\d-\d\d$/.test(value.to) &&
+    value.customer && UUID.test(value.customer.id) && typeof value.customer.name === "string" && (value.customer.email === null || typeof value.customer.email === "string") &&
+    (value.customer.mobile === null || typeof value.customer.mobile === "string") && ["active", "archived"].includes(value.customer.status) && Array.isArray(value.invoices) && value.invoices.length <= 100 &&
+    value.invoices.every((invoice) => UUID.test(invoice.id) && typeof invoice.number === "string" && /^\d{4}-\d\d-\d\d$/.test(invoice.issuedOn) && [invoice.total, invoice.paidAsOf, invoice.outstanding].every(decimal)) &&
+    Array.isArray(value.products) && value.products.length <= 20 && value.products.every((product) => typeof product.sku === "string" && typeof product.name === "string" && typeof product.unit === "string" && decimal(product.quantity) && decimal(product.sales)) &&
+    Array.isArray(value.payments) && value.payments.length <= 100 && value.payments.every((payment) => UUID.test(payment.id) && UUID.test(payment.invoiceId) && typeof payment.invoiceNumber === "string" && decimal(payment.amount) &&
+      ["cash", "bank_transfer", "upi", "card", "cheque", "other"].includes(payment.method) && /^\d{4}-\d\d-\d\d$/.test(payment.paidOn) && (payment.reference === null || typeof payment.reference === "string") && ["posted", "reversed"].includes(payment.status));
+}
+
 function isStock(value) {
   return value && typeof value.id === "string" && typeof value.productId === "string" && typeof value.warehouseId === "string" &&
     typeof value.quantity === "number" && Number.isFinite(value.quantity) && value.quantity > 0 &&
@@ -595,6 +617,20 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const query = new URLSearchParams({ warehouseId: input.warehouseId, from: input.from, to: input.to, limit: String(input.limit), offset: String(input.offset), search: input.search ?? "", view: input.view ?? "all", sort: input.sort ?? "attention" });
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/reports/stock-statement?${query}`, { root: "/api/v1" });
       if (!isStockStatementReport(result) || result.warehouseId !== input.warehouseId || result.from !== input.from || result.to !== input.to) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async customerAnalysisReport(tenantId, input) {
+      const query = new URLSearchParams({ warehouseId: input.warehouseId, from: input.from, to: input.to, search: input.search ?? "", limit: String(input.limit), offset: String(input.offset) });
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/reports/customer-analysis?${query}`, { root: "/api/v1" });
+      if (!isCustomerAnalysisReport(result) || result.warehouseId !== input.warehouseId || result.from !== input.from || result.to !== input.to || result.offset !== input.offset) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async customerAnalysisDetail(tenantId, customerId, input) {
+      const query = new URLSearchParams({ warehouseId: input.warehouseId, from: input.from, to: input.to });
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/reports/customer-analysis/${encodeURIComponent(customerId)}?${query}`, { root: "/api/v1" });
+      if (!isCustomerAnalysisDetail(result) || result.customer.id !== customerId || result.warehouseId !== input.warehouseId || result.from !== input.from || result.to !== input.to) throw new AuthError(0, "invalid_response");
       return result;
     },
 

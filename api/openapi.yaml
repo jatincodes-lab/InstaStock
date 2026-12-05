@@ -1521,6 +1521,110 @@ paths:
         '401': { description: Session is absent, expired, or revoked. }
         '404': { description: Count, permission, or warehouse scope not found. }
         '409': { description: Count state or stock reconciliation prevents the action. }
+  /api/v1/tenants/{tenantId}/reports/customer-analysis/{customerId}:
+    get:
+      summary: Read invoice and product detail for a customer
+      description: Requires reports.read, sales.read, invoices.read, and warehouse scope. The customer must have an issued invoice at the selected warehouse through the end date. Invoice and payment history is capped at the latest 100 records; product totals cover the selected period and return the top 20 products. Payment reversal status is shown for reconciliation.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: customerId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: warehouseId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200': { description: Customer identity, recent invoices, period payments, and top invoiced products. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Customer, report permission, invoice permission, sales permission, or warehouse scope not found. }
+  /api/v1/tenants/{tenantId}/reports/customer-analysis:
+    get:
+      summary: Read customer sales and collection analysis for a warehouse
+      description: Requires reports.read, sales.read, invoices.read, and warehouse scope. Sales and invoice counts include issued invoices in the inclusive date range; collections use payment dates and include payments that had not yet been reversed as of the inclusive end date; outstanding is the remaining balance on issued invoices through that date. Voided invoices are excluded. Customer returns do not create financial credits in this system.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: warehouseId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          description: Inclusive end date; cannot be earlier than from, later than today, or more than five years after from.
+          schema: { type: string, format: date }
+        - name: search
+          in: query
+          description: Optional literal, case-insensitive search across customer name, email, and mobile, up to 100 characters.
+          schema: { type: string, maxLength: 100 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 100 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
+      responses:
+        '200':
+          description: Paginated customer sales, payment, and outstanding balances with report-wide totals.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [warehouseId, from, to, limit, offset, total, summary, rows]
+                properties:
+                  warehouseId: { type: string, format: uuid }
+                  from: { type: string, format: date }
+                  to: { type: string, format: date }
+                  limit: { type: integer, minimum: 1, maximum: 100 }
+                  offset: { type: integer, minimum: 0 }
+                  total: { type: integer, minimum: 0 }
+                  summary:
+                    type: object
+                    required: [periodSales, periodCollected, outstanding, purchasingCustomers, repeatCustomers]
+                    properties:
+                      periodSales: { type: string, pattern: '^\\d+(?:\\.\\d+)?$' }
+                      periodCollected: { type: string, pattern: '^\\d+(?:\\.\\d+)?$' }
+                      outstanding: { type: string, pattern: '^\\d+(?:\\.\\d+)?$' }
+                      purchasingCustomers: { type: integer, minimum: 0 }
+                      repeatCustomers: { type: integer, minimum: 0 }
+                  rows:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      required: [id, name, email, mobile, status, invoiceCount, orderCount, sales, collected, outstanding, averageInvoice, lastPurchase]
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string }
+                        email: { type: [string, 'null'] }
+                        mobile: { type: [string, 'null'] }
+                        status: { type: string, enum: [active, archived] }
+                        invoiceCount: { type: integer, minimum: 0 }
+                        orderCount: { type: integer, minimum: 0 }
+                        sales: { type: string, pattern: '^\\d+(?:\\.\\d+)?$' }
+                        collected: { type: string, pattern: '^\\d+(?:\\.\\d+)?$' }
+                        outstanding: { type: string, pattern: '^\\d+(?:\\.\\d+)?$' }
+                        averageInvoice: { type: string, pattern: '^\\d+(?:\\.\\d+)?$' }
+                        lastPurchase: { type: [string, 'null'], format: date }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Tenant, report permission, invoice permission, sales permission, or warehouse scope not found. }
   /api/v1/tenants/{tenantId}/reports/stock-statement:
     get:
       summary: Read a warehouse stock statement

@@ -4049,6 +4049,139 @@ export async function createAuthApi(pool, options = {}) {
       json(res, 201, result); return true;
     }
 
+    const customerAnalysisDetailMatch = new RegExp(`^${API}/tenants/(${UUID})/reports/customer-analysis/(${UUID})$`, "i").exec(path);
+    if (method === "GET" && customerAnalysisDetailMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const params = new URL(req.url, "http://localhost").searchParams;
+      const warehouseId = params.get("warehouseId"); const from = params.get("from"); const to = params.get("to");
+      const keys = [...params.keys()];
+      if (keys.some((key) => !["warehouseId", "from", "to"].includes(key)) || new Set(keys).size !== keys.length || !new RegExp(`^${UUID}$`, "i").test(warehouseId || "") ||
+        !validDate(from) || !validDate(to) || from > to || to > new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()) || Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 5 * 366 * 86400000) throw new HttpError(400, "validation_failed");
+      const tenantId = customerAnalysisDetailMatch[1].toLowerCase(); const customerId = customerAnalysisDetailMatch[2].toLowerCase();
+      const detail = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "reports.read");
+        if (!actor.permissions.has("sales.read") || !actor.permissions.has("invoices.read")) throw new HttpError(404, "not_found");
+        await warehouseAccess(client, tenantId, actor, warehouseId.toLowerCase());
+        const { rows: [customer] } = await client.query(
+          `SELECT c.id,c.name,c.email,c.mobile,c.status FROM stockroom.contacts c JOIN stockroom.contact_roles r ON r.tenant_id=c.tenant_id AND r.contact_id=c.id AND r.role='customer'
+           WHERE c.tenant_id=$1 AND c.id=$2 AND EXISTS (SELECT 1 FROM stockroom.sales_invoices i JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
+             WHERE i.tenant_id=c.tenant_id AND so.customer_id=c.id AND so.warehouse_id=$3 AND i.status='issued' AND i.issued_on<=$4::date)`, [tenantId, customerId, warehouseId.toLowerCase(), to]
+        );
+        if (!customer) throw new HttpError(404, "not_found");
+        // shortcut: customer detail returns the latest 100 invoices and payments; add cursor pagination when older history is needed.
+        const [{ rows: invoices }, { rows: products }, { rows: payments }] = await Promise.all([
+          client.query(`SELECT i.id,i.invoice_number,i.issued_on::text AS issued_on,i.total::text,
+              COALESCE(p.paid,0)::numeric::text AS paid,
+              GREATEST(i.total-COALESCE(p.paid,0),0)::numeric::text AS balance
+            FROM stockroom.sales_invoices i JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
+            LEFT JOIN LATERAL (SELECT sum(amount) AS paid FROM stockroom.sales_invoice_payments
+              WHERE tenant_id=i.tenant_id AND invoice_id=i.id AND (status='posted' OR (status='reversed' AND (reversed_at AT TIME ZONE 'Asia/Kolkata')::date > $4::date)) AND paid_on<=$4::date) p ON true
+            WHERE i.tenant_id=$1 AND so.customer_id=$2 AND so.warehouse_id=$3 AND i.status='issued' AND i.issued_on<=$4::date
+            ORDER BY i.issued_on DESC,i.invoice_number DESC LIMIT 100`, [tenantId, customerId, warehouseId.toLowerCase(), to]),
+          client.query(`SELECT l.sku,l.description,l.unit,sum(l.quantity)::numeric::text AS quantity,sum(l.line_total)::numeric::text AS sales
+            FROM stockroom.sales_invoice_lines l JOIN stockroom.sales_invoices i ON i.tenant_id=l.tenant_id AND i.id=l.invoice_id
+            JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
+            WHERE l.tenant_id=$1 AND so.customer_id=$2 AND so.warehouse_id=$3 AND i.status='issued' AND i.issued_on BETWEEN $4::date AND $5::date
+            GROUP BY l.sku,l.description,l.unit ORDER BY sum(l.line_total) DESC,l.description,l.sku LIMIT 20`, [tenantId, customerId, warehouseId.toLowerCase(), from, to]),
+          client.query(`SELECT p.id,p.invoice_id,i.invoice_number,p.amount::text,p.method,p.paid_on::text,p.reference,p.status
+            FROM stockroom.sales_invoice_payments p JOIN stockroom.sales_invoices i ON i.tenant_id=p.tenant_id AND i.id=p.invoice_id
+            JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
+            WHERE p.tenant_id=$1 AND so.customer_id=$2 AND so.warehouse_id=$3 AND i.status='issued' AND p.paid_on BETWEEN $4::date AND $5::date
+            ORDER BY p.paid_on DESC,p.created_at DESC,p.id DESC LIMIT 100`, [tenantId, customerId, warehouseId.toLowerCase(), from, to]),
+        ]);
+        return { warehouseId: warehouseId.toLowerCase(), from, to,
+          customer: { id: customer.id, name: customer.name, email: customer.email, mobile: customer.mobile, status: customer.status },
+          invoices: invoices.map((row) => ({ id: row.id, number: row.invoice_number, issuedOn: row.issued_on, total: row.total, paidAsOf: row.paid, outstanding: row.balance })),
+          products: products.map((row) => ({ sku: row.sku, name: row.description, unit: row.unit, quantity: row.quantity, sales: row.sales })),
+          payments: payments.map((row) => ({ id: row.id, invoiceId: row.invoice_id, invoiceNumber: row.invoice_number, amount: row.amount, method: row.method, paidOn: row.paid_on, reference: row.reference, status: row.status })) };
+      });
+      json(res, 200, detail);
+      return true;
+    }
+
+    const customerAnalysisMatch = new RegExp(`^${API}/tenants/(${UUID})/reports/customer-analysis$`, "i").exec(path);
+    if (method === "GET" && customerAnalysisMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const params = new URL(req.url, "http://localhost").searchParams;
+      const warehouseId = params.get("warehouseId");
+      const from = params.get("from");
+      const to = params.get("to");
+      const search = params.get("search") ?? "";
+      const requestedLimit = params.get("limit") ?? "100";
+      const requestedOffset = params.get("offset") ?? "0";
+      const keys = [...params.keys()];
+      if (keys.some((key) => !["warehouseId", "from", "to", "search", "limit", "offset"].includes(key)) || new Set(keys).size !== keys.length ||
+        !new RegExp(`^${UUID}$`, "i").test(warehouseId || "") || !validDate(from) || !validDate(to) || from > to || to > new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()) ||
+        Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 5 * 366 * 86400000 || search.length > 100 ||
+        !/^\d{1,3}$/.test(requestedLimit) || Number(requestedLimit) < 1 || Number(requestedLimit) > 100 || !/^\d{1,7}$/.test(requestedOffset) || Number(requestedOffset) > 1000000) throw new HttpError(400, "validation_failed");
+      const tenantId = customerAnalysisMatch[1].toLowerCase();
+      const limit = Number(requestedLimit); const offset = Number(requestedOffset);
+      const report = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "reports.read");
+        if (!actor.permissions.has("sales.read") || !actor.permissions.has("invoices.read")) throw new HttpError(404, "not_found");
+        await warehouseAccess(client, tenantId, actor, warehouseId.toLowerCase());
+        const { rows: [data] } = await client.query(
+          `WITH customer_invoices AS (
+             SELECT i.id, i.sales_order_id, so.customer_id, i.issued_on, i.total,
+                    COALESCE(p.paid_as_of, 0)::numeric AS paid_as_of,
+                    COALESCE(p.paid_in_period, 0)::numeric AS paid_in_period
+             FROM stockroom.sales_invoices i
+             JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
+             LEFT JOIN LATERAL (
+               SELECT sum(amount) FILTER (WHERE (status='posted' OR (status='reversed' AND (reversed_at AT TIME ZONE 'Asia/Kolkata')::date > $4::date)) AND paid_on <= $4::date) AS paid_as_of,
+                      sum(amount) FILTER (WHERE (status='posted' OR (status='reversed' AND (reversed_at AT TIME ZONE 'Asia/Kolkata')::date > $4::date)) AND paid_on BETWEEN $3::date AND $4::date) AS paid_in_period
+               FROM stockroom.sales_invoice_payments WHERE tenant_id=i.tenant_id AND invoice_id=i.id
+             ) p ON true
+             WHERE i.tenant_id=$1 AND i.status='issued' AND i.issued_on <= $4::date AND so.warehouse_id=$2
+           ), customer_totals AS (
+             SELECT customer_id,
+               count(*) FILTER (WHERE issued_on BETWEEN $3::date AND $4::date)::int AS invoice_count,
+               count(DISTINCT sales_order_id) FILTER (WHERE issued_on BETWEEN $3::date AND $4::date)::int AS order_count,
+               COALESCE(sum(total) FILTER (WHERE issued_on BETWEEN $3::date AND $4::date),0)::numeric AS sales,
+               COALESCE(sum(paid_in_period),0)::numeric AS collected,
+               COALESCE(sum(GREATEST(total-paid_as_of,0)),0)::numeric AS outstanding,
+               max(issued_on) AS last_purchase
+             FROM customer_invoices GROUP BY customer_id
+           ), customer_rows AS (
+             SELECT c.id,c.name,c.email,c.mobile,c.status,
+               COALESCE(t.invoice_count,0)::int AS invoice_count,
+               COALESCE(t.order_count,0)::int AS order_count,
+               COALESCE(t.sales,0)::numeric AS sales,
+               COALESCE(t.collected,0)::numeric AS collected,
+               COALESCE(t.outstanding,0)::numeric AS outstanding,
+               t.last_purchase
+             FROM stockroom.contacts c
+             JOIN stockroom.contact_roles cr ON cr.tenant_id=c.tenant_id AND cr.contact_id=c.id AND cr.role='customer'
+             LEFT JOIN customer_totals t ON t.customer_id=c.id
+             WHERE c.tenant_id=$1 AND (COALESCE(t.invoice_count,0)>0 OR COALESCE(t.outstanding,0)>0)
+               AND ($7='' OR strpos(lower(c.name),lower($7))>0 OR strpos(lower(COALESCE(c.email,'')),lower($7))>0 OR strpos(lower(COALESCE(c.mobile,'')),lower($7))>0)
+           )
+           SELECT (SELECT count(*)::int FROM customer_rows) AS total,
+             COALESCE((SELECT sum(sales) FROM customer_rows),0)::text AS period_sales,
+             COALESCE((SELECT sum(collected) FROM customer_rows),0)::text AS period_collected,
+             COALESCE((SELECT sum(outstanding) FROM customer_rows),0)::text AS outstanding,
+             (SELECT count(*)::int FROM customer_rows WHERE invoice_count>0) AS purchasing_customers,
+             (SELECT count(*)::int FROM customer_rows WHERE invoice_count>1) AS repeat_customers,
+             COALESCE((SELECT jsonb_agg(page_row) FROM (
+               SELECT id,name,email,mobile,status,invoice_count,order_count,sales::text,collected::text,outstanding::text,
+                      CASE WHEN invoice_count>0 THEN (sales/invoice_count)::numeric(18,2)::text ELSE '0.00' END AS average_invoice,
+                      last_purchase::text
+               FROM customer_rows ORDER BY sales DESC, outstanding DESC, lower(name), id LIMIT $5 OFFSET $6
+             ) page_row),'[]'::jsonb) AS rows`,
+          [tenantId, warehouseId.toLowerCase(), from, to, limit, offset, search.trim()]
+        );
+        return { warehouseId: warehouseId.toLowerCase(), from, to, limit, offset, total: data.total,
+          summary: { periodSales: data.period_sales, periodCollected: data.period_collected, outstanding: data.outstanding, purchasingCustomers: data.purchasing_customers, repeatCustomers: data.repeat_customers },
+          rows: (data.rows ?? []).map((row) => ({ id: row.id, name: row.name, email: row.email, mobile: row.mobile, status: row.status,
+            invoiceCount: row.invoice_count, orderCount: row.order_count, sales: row.sales, collected: row.collected, outstanding: row.outstanding,
+            averageInvoice: row.average_invoice, lastPurchase: row.last_purchase })) };
+      });
+      json(res, 200, report);
+      return true;
+    }
+
     const stockStatementMatch = new RegExp(`^${API}/tenants/(${UUID})/reports/stock-statement$`, "i").exec(path);
     if (method === "GET" && stockStatementMatch) {
       const session = await currentSession(req, false);
