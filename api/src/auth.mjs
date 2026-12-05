@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { isIP } from "node:net";
 import { createHashGate, cookie, hashPassword, hashToken, keyedHash, normalizeEmail, readCookie, safeEqual, validatePassword, verifyPassword, BusyError, createToken } from "./security.mjs";
 import { transactionalEmail } from "./mailer.mjs";
+import { EXPORT_LIMIT, parseContactCsv, writeCsv } from "./csv.mjs";
 import { exchangeGoogleCode, googleAuthorizationUrl, googleEmailIsAuthoritative, verifyGoogleIdToken } from "./google-oauth.mjs";
 
 const API = "/api/v1";
@@ -180,6 +181,19 @@ function branchPayload(row) {
 
 function warehousePayload(row) {
   return { id: row.id, name: row.name, ...(row.code ? { code: row.code } : {}), ...(row.address ? { address: row.address } : {}), active: row.status === "active" };
+}
+
+function csvRequested(url) {
+  if (!url.searchParams.has("format")) return false;
+  if (url.searchParams.get("format") !== "csv" || url.searchParams.has("limit") || url.searchParams.has("offset")) {
+    throw new HttpError(400, "validation_failed");
+  }
+  return true;
+}
+
+function exportRows(res, filename, headers, rows, map) {
+  if (rows.length > EXPORT_LIMIT) throw new HttpError(422, "export_too_large");
+  writeCsv(res, filename, headers, rows.map(map));
 }
 
 function contactInput(body, update = false) {
@@ -871,6 +885,25 @@ export async function createAuthApi(pool, options = {}) {
     return { ...row, permissions: new Set(permissions.map((item) => item.key)) };
   }
 
+  async function lockContactDirectory(client, tenantId) {
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`contacts:${tenantId}`]);
+  }
+
+  async function insertContact(client, req, tenantId, session, input) {
+    const { rows: [row] } = await client.query(
+      `INSERT INTO stockroom.contacts(tenant_id,name,email,mobile,gstin,customer_discount_percent) VALUES ($1,$2,$3,$4,$5,$6)
+       RETURNING id,name,email,mobile,gstin,status,customer_discount_percent::text`, [tenantId, input.name, input.email, input.mobile, input.gstin, input.customerDiscountPercent ?? null]
+    );
+    for (const role of input.roles) await client.query("INSERT INTO stockroom.contact_roles(tenant_id,contact_id,role) VALUES ($1,$2,$3)", [tenantId, row.id, role]);
+    if (input.address) await client.query(
+      `INSERT INTO stockroom.contact_addresses(tenant_id,contact_id,label,address,city,state,state_code,postal_code,country_code,is_default)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)`,
+      [tenantId, row.id, input.address.label, input.address.address || null, input.address.city || null, input.address.state || null, input.address.stateCode || null, input.address.postalCode || null, input.address.countryCode]
+    );
+    await auditLocation(client, req, tenantId, session.user_id, "contact.created", "contact", row.id, { name: row.name, roles: input.roles, customerDiscountPercent: input.customerDiscountPercent ?? null });
+    return contactPayload({ ...row, roles: input.roles, label: input.address?.label, address: input.address?.address, city: input.address?.city, state: input.address?.state, state_code: input.address?.stateCode, postal_code: input.address?.postalCode, country_code: input.address?.countryCode });
+  }
+
   async function lockLocationTenant(client, tenantId) {
     const { rowCount } = await client.query("SELECT id FROM stockroom.tenants WHERE id=$1 AND status='active' FOR UPDATE", [tenantId]);
     if (!rowCount) throw new HttpError(404, "not_found");
@@ -1555,11 +1588,110 @@ export async function createAuthApi(pool, options = {}) {
       json(res, 200, result); return true;
     }
 
+
+    const contactImport = new RegExp("^" + API + "/tenants/(" + UUID + ")/contacts/import$", "i").exec(path);
+    if (method === "POST" && contactImport) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const body = await readJson(req, false, 800 * 1024);
+      requireKeys(body, ["csv"], ["idempotencyKey"]);
+      const key = body.idempotencyKey;
+      if (typeof body.csv !== "string" || Buffer.byteLength(body.csv) > 128 * 1024 ||
+          (key !== undefined && (typeof key !== "string" || !new RegExp("^" + UUID + "$", "i").test(key)))) {
+        throw new HttpError(400, "validation_failed");
+      }
+      const tenantId = contactImport[1].toLowerCase();
+      const result = await transaction(async (client) => {
+        await tenantAccess(client, session, tenantId, "contacts.manage");
+        let parsed;
+        try { parsed = parseContactCsv(body.csv); }
+        catch (error) { throw new HttpError(400, "validation_failed", { csv: error.message }); }
+
+        const errors = [];
+        const rows = [];
+        for (const { line, values } of parsed) {
+          if (!values) { errors.push({ line, message: "Column count does not match the header." }); continue; }
+          const role = values.role.toLowerCase();
+          if (!values.name || !["customer", "supplier", "both"].includes(role)) {
+            errors.push({ line, message: "Enter a name and use customer, supplier, or both for role." });
+            continue;
+          }
+          const { address = "", city = "", state = "", postal_code = "", state_code = "", country_code = "" } = values;
+          if ((state_code || country_code) && !(address || city || state || postal_code)) {
+            errors.push({ line, message: "Add an address, city, state, or postal code for the supplied address codes." });
+            continue;
+          }
+          try {
+            const contact = contactInput({
+              name: values.name, roles: role === "both" ? ["customer", "supplier"] : [role],
+              email: values.email, mobile: values.mobile, gstin: values.gstin,
+              address: { address, city, state, postalCode: postal_code, stateCode: state_code, countryCode: country_code },
+            });
+            rows.push({ line, contact });
+          } catch (error) {
+            if (!(error instanceof HttpError)) throw error;
+            errors.push({ line, message: "Check the name, email, mobile, GSTIN, and address formats." });
+          }
+        }
+        if (key) await lockContactDirectory(client, tenantId);
+        const hash = createHash("sha256").update(body.csv).digest("hex");
+        if (key) {
+          const { rows: [batch] } = await client.query(
+            "SELECT payload_hash,imported_count FROM stockroom.contact_import_batches WHERE tenant_id=$1 AND idempotency_key=$2",
+            [tenantId, key]
+          );
+          if (batch) {
+            if (batch.payload_hash !== hash) throw new HttpError(409, "idempotency_conflict");
+            return { errors: [], rowCount: parsed.length, importedCount: batch.imported_count, replayed: true };
+          }
+        }
+
+        const identifiers = ({ email, mobile, gstin }) => [
+          ["email", email?.toLowerCase()], ["mobile", mobile?.replace(/\D/g, "")], ["gstin", gstin?.toUpperCase()],
+        ].filter(([, value]) => value);
+        if (rows.length) {
+          const valuesFor = (field) => rows.flatMap(({ contact }) => identifiers(contact).filter(([key]) => key === field).map(([, value]) => value));
+          const { rows: existing } = await client.query(
+            "SELECT email,mobile,gstin FROM stockroom.contacts WHERE tenant_id=$1 AND (lower(email)=ANY($2::text[]) OR regexp_replace(mobile,'[^0-9]','','g')=ANY($3::text[]) OR upper(gstin)=ANY($4::text[]))",
+            [tenantId, valuesFor("email"), valuesFor("mobile"), valuesFor("gstin")]
+          );
+          const counts = new Map();
+          const existingKeys = new Set(existing.flatMap(identifiers).map(([field, value]) => field + ":" + value));
+          for (const { contact } of rows) {
+            for (const [field, value] of identifiers(contact)) {
+              const id = field + ":" + value;
+              counts.set(id, (counts.get(id) || 0) + 1);
+            }
+          }
+          for (const { line, contact } of rows) {
+            const duplicates = identifiers(contact).filter(([field, value]) => {
+              const id = field + ":" + value;
+              return existingKeys.has(id) || counts.get(id) > 1;
+            });
+            if (duplicates.length) errors.push({ line, message: "Possible duplicate " + duplicates.map(([field]) => field).join(", ") + " in this file or workspace." });
+          }
+        }
+        errors.sort((a, b) => a.line - b.line);
+        if (!key || errors.length) return { errors, rowCount: parsed.length, importedCount: 0, replayed: false };
+
+        for (const { contact } of rows) await insertContact(client, req, tenantId, session, contact);
+        await client.query(
+          "INSERT INTO stockroom.contact_import_batches(tenant_id,idempotency_key,payload_hash,imported_count) VALUES ($1,$2,$3,$4)",
+          [tenantId, key, hash, rows.length]
+        );
+        return { errors: [], rowCount: parsed.length, importedCount: rows.length, replayed: false };
+      });
+      json(res, 200, result);
+      return true;
+    }
+
     const contactsMatch = new RegExp(`^${API}/tenants/(${UUID})/contacts$`, "i").exec(path);
     if (method === "GET" && contactsMatch) {
       const session = await currentSession(req, false);
       if (!session) throw new HttpError(401, "unauthenticated");
-      const allowedQuery = new Set(["q", "role", "status", "limit", "offset"]);
+      const allowedQuery = new Set(["q", "role", "status", "limit", "offset", "format"]);
+      const exporting = csvRequested(url);
       for (const key of url.searchParams.keys()) if (!allowedQuery.has(key) || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
       const q = (url.searchParams.get("q") || "").trim();
       const role = url.searchParams.get("role") || "all";
@@ -1572,6 +1704,7 @@ export async function createAuthApi(pool, options = {}) {
       const contacts = await transaction(async (client) => {
         const tenantId = contactsMatch[1].toLowerCase();
         const actor = await tenantAccess(client, session, tenantId, "contacts.read");
+        if (exporting && !actor.permissions.has("exports.create")) throw new HttpError(404, "not_found");
         const canReadDiscounts = actor.permissions.has("contacts.manage") || actor.permissions.has("sales.create") || actor.permissions.has("sales.confirm");
         const escaped = q ? `%${q.replace(/[\\%_]/g, (char) => `\\${char}`)}%` : null;
         const filters = `c.tenant_id=$1 AND ($2='all' OR c.status=$2)
@@ -1585,11 +1718,15 @@ export async function createAuthApi(pool, options = {}) {
                     ca.label,ca.address,ca.city,ca.state,ca.state_code,ca.postal_code,ca.country_code
                FROM stockroom.contacts c JOIN stockroom.contact_roles cr ON cr.tenant_id=c.tenant_id AND cr.contact_id=c.id
               LEFT JOIN stockroom.contact_addresses ca ON ca.tenant_id=c.tenant_id AND ca.contact_id=c.id AND ca.is_default
-              WHERE ${filters} GROUP BY c.id,ca.id ORDER BY c.name,c.id LIMIT $5 OFFSET $6`, [...params, limit, offset]
+              WHERE ${filters} GROUP BY c.id,ca.id ORDER BY c.name,c.id LIMIT $5 OFFSET $6`, [...params, exporting ? EXPORT_LIMIT + 1 : limit, offset]
           ),
         ]);
          return { contacts: rows.map((row) => contactPayload(canReadDiscounts ? row : Object.fromEntries(Object.entries(row).filter(([key]) => key !== "customer_discount_percent")))), total: count.total, limit, offset };
       });
+      if (exporting) {
+        exportRows(res, "contacts", ["Name", "Roles", "Email", "Mobile", "GSTIN", "Status"], contacts.contacts, (row) => [row.name, row.roles.join(", "), row.email, row.mobile, row.gstin, row.active ? "active" : "archived"]);
+        return true;
+      }
       json(res, 200, contacts);
       return true;
     }
@@ -1602,18 +1739,8 @@ export async function createAuthApi(pool, options = {}) {
       const contact = await transaction(async (client) => {
         const tenantId = contactsMatch[1].toLowerCase();
         await tenantAccess(client, session, tenantId, "contacts.manage");
-        const { rows: [row] } = await client.query(
-          `INSERT INTO stockroom.contacts(tenant_id,name,email,mobile,gstin,customer_discount_percent) VALUES ($1,$2,$3,$4,$5,$6)
-           RETURNING id,name,email,mobile,gstin,status,customer_discount_percent::text`, [tenantId, input.name, input.email, input.mobile, input.gstin, input.customerDiscountPercent ?? null]
-        );
-        for (const role of input.roles) await client.query("INSERT INTO stockroom.contact_roles(tenant_id,contact_id,role) VALUES ($1,$2,$3)", [tenantId, row.id, role]);
-        if (input.address) await client.query(
-          `INSERT INTO stockroom.contact_addresses(tenant_id,contact_id,label,address,city,state,state_code,postal_code,country_code,is_default)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)`,
-          [tenantId, row.id, input.address.label, input.address.address || null, input.address.city || null, input.address.state || null, input.address.stateCode || null, input.address.postalCode || null, input.address.countryCode]
-        );
-         await auditLocation(client, req, tenantId, session.user_id, "contact.created", "contact", row.id, { name: row.name, roles: input.roles, customerDiscountPercent: input.customerDiscountPercent ?? null });
-        return contactPayload({ ...row, roles: input.roles, label: input.address?.label, address: input.address?.address, city: input.address?.city, state: input.address?.state, state_code: input.address?.stateCode, postal_code: input.address?.postalCode, country_code: input.address?.countryCode });
+        await lockContactDirectory(client, tenantId);
+        return insertContact(client, req, tenantId, session, input);
       });
       json(res, 201, { contact });
       return true;
@@ -1628,6 +1755,7 @@ export async function createAuthApi(pool, options = {}) {
       const contact = await transaction(async (client) => {
         const tenantId = contactMatch[1].toLowerCase(); const contactId = contactMatch[2].toLowerCase();
         await tenantAccess(client, session, tenantId, "contacts.manage");
+        await lockContactDirectory(client, tenantId);
         const { rows: [current] } = await client.query("SELECT id,status,customer_discount_percent::text FROM stockroom.contacts WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, contactId]);
         if (!current) throw new HttpError(404, "not_found");
         const { rows: [updated] } = await client.query(
@@ -1684,7 +1812,8 @@ export async function createAuthApi(pool, options = {}) {
     if (method === "GET" && purchasesMatch) {
       const session = await currentSession(req, false);
       if (!session) throw new HttpError(401, "unauthenticated");
-      const allowed = new Set(["status", "limit", "offset"]);
+      const allowed = new Set(["status", "limit", "offset", "format"]);
+      const exporting = csvRequested(url);
       for (const key of url.searchParams.keys()) if (!allowed.has(key) || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
       const status = url.searchParams.get("status") || "all";
       const limitText = url.searchParams.get("limit") || "50"; const offsetText = url.searchParams.get("offset") || "0";
@@ -1693,6 +1822,11 @@ export async function createAuthApi(pool, options = {}) {
       if (limit < 1 || limit > 100 || offset > 1000000) throw new HttpError(400, "validation_failed");
       const result = await transaction(async (client) => {
         const tenantId = purchasesMatch[1].toLowerCase(); const actor = await tenantAccess(client, session, tenantId, "purchases.read");
+        if (exporting && !actor.permissions.has("exports.create")) throw new HttpError(404, "not_found");
+        const canManageCosts = actor.permissions.has("purchases.cost.manage");
+        const costColumn = exporting && canManageCosts
+          ? ", CASE WHEN count(pol.id)>0 AND count(pol.unit_cost_estimate)=count(pol.id) THEN sum(pol.ordered_quantity*pol.unit_cost_estimate)::text END AS csv_amount"
+          : "";
         const canSeeAllLocations = ["tenant_owner", "administrator"].includes(actor.role);
         const params = [tenantId, status, canSeeAllLocations, actor.membership_id];
         const [{ rows: [count] }, { rows }] = await Promise.all([
@@ -1705,7 +1839,7 @@ export async function createAuthApi(pool, options = {}) {
           ),
           client.query(
             `SELECT po.id,po.order_number,po.status,po.ordered_on::text,po.expected_on::text,po.created_at,
-                    c.id AS supplier_id,c.name AS supplier_name,w.id AS warehouse_id,w.name AS warehouse_name,count(pol.id)::int AS line_count
+                    c.id AS supplier_id,c.name AS supplier_name,w.id AS warehouse_id,w.name AS warehouse_name,count(pol.id)::int AS line_count${costColumn}
                FROM stockroom.purchase_orders po
                JOIN stockroom.contacts c ON c.tenant_id=po.tenant_id AND c.id=po.supplier_id
                JOIN stockroom.warehouses w ON w.tenant_id=po.tenant_id AND w.id=po.warehouse_id
@@ -1713,15 +1847,21 @@ export async function createAuthApi(pool, options = {}) {
               WHERE po.tenant_id=$1 AND ($2='all' OR po.status=$2)
                 AND ($3::boolean OR EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes bs WHERE bs.tenant_id=po.tenant_id AND bs.membership_id=$4 AND bs.branch_id=w.branch_id)
                   OR EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ws WHERE ws.tenant_id=po.tenant_id AND ws.membership_id=$4 AND ws.warehouse_id=w.id))
-              GROUP BY po.id,c.id,w.id ORDER BY po.created_at DESC,po.id DESC LIMIT $5 OFFSET $6`, [...params, limit, offset]
+              GROUP BY po.id,c.id,w.id ORDER BY po.created_at DESC,po.id DESC LIMIT $5 OFFSET $6`, [...params, exporting ? EXPORT_LIMIT + 1 : limit, offset]
           ),
         ]);
         return { orders: rows.map((row) => ({
           id: row.id, orderNumber: row.order_number, status: row.status,
           supplier: { id: row.supplier_id, name: row.supplier_name }, warehouse: { id: row.warehouse_id, name: row.warehouse_name },
           orderedOn: row.ordered_on, ...(row.expected_on ? { expectedOn: row.expected_on } : {}), lineCount: row.line_count,
-        })), total: count.total, limit, offset, canManageCosts: actor.permissions.has("purchases.cost.manage") };
+          ...(costColumn ? { csvAmount: row.csv_amount } : {}),
+        })), total: count.total, limit, offset, canManageCosts };
       });
+      if (exporting) {
+        exportRows(res, "purchases", ["Order number", "Supplier", "Warehouse", "Status", "Ordered on", "Expected on", "Line count", ...(result.canManageCosts ? ["Estimated total"] : [])],
+          result.orders, (row) => [row.orderNumber, row.supplier.name, row.warehouse.name, row.status, row.orderedOn, row.expectedOn, row.lineCount, ...(result.canManageCosts ? [row.csvAmount] : [])]);
+        return true;
+      }
       json(res, 200, result); return true;
     }
 
@@ -2493,7 +2633,8 @@ export async function createAuthApi(pool, options = {}) {
     if (method === "GET" && salesCollectionMatch) {
       const session = await currentSession(req, false);
       if (!session) throw new HttpError(401, "unauthenticated");
-      const allowed = new Set(["status", "limit", "offset", "q"]);
+      const allowed = new Set(["status", "limit", "offset", "q", "format"]);
+      const exporting = csvRequested(url);
       for (const key of url.searchParams.keys()) if (!allowed.has(key) || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
       const status = url.searchParams.get("status") || "all"; const limitText = url.searchParams.get("limit") || "50"; const offsetText = url.searchParams.get("offset") || "0";
       if (!["all", "open", "draft", "confirmed", "partially_dispatched", "closed", "cancelled"].includes(status) || !/^\d{1,3}$/.test(limitText) || !/^\d{1,7}$/.test(offsetText)) throw new HttpError(400, "validation_failed");
@@ -2504,6 +2645,11 @@ export async function createAuthApi(pool, options = {}) {
       if (limit < 1 || limit > 100 || offset > 1000000) throw new HttpError(400, "validation_failed");
       const result = await transaction(async (client) => {
         const tenantId = salesCollectionMatch[1].toLowerCase(); const actor = await tenantAccess(client, session, tenantId, "sales.read");
+        if (exporting && !actor.permissions.has("exports.create")) throw new HttpError(404, "not_found");
+        const canReadPrices = actor.permissions.has("sales.create") || actor.permissions.has("sales.confirm");
+        const priceColumn = exporting && canReadPrices
+          ? ", CASE WHEN count(sol.id)>0 AND count(sol.unit_price)=count(sol.id) THEN sum(round(sol.ordered_quantity*sol.unit_price,4)-COALESCE(sol.discount_amount,0))::text END AS csv_amount"
+          : "";
         const all = ["tenant_owner", "administrator"].includes(actor.role); const canSearchInvoices = actor.permissions.has("invoices.read"); const params = [tenantId, status, all, actor.membership_id, searchPattern, canSearchInvoices];
         const [{ rows: [count] }, { rows }] = await Promise.all([
           client.query(`SELECT count(*)::int AS total FROM stockroom.sales_orders so JOIN stockroom.warehouses w ON w.tenant_id=so.tenant_id AND w.id=so.warehouse_id
@@ -2512,7 +2658,7 @@ export async function createAuthApi(pool, options = {}) {
               EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes bs WHERE bs.tenant_id=w.tenant_id AND bs.membership_id=$4 AND bs.branch_id=w.branch_id) OR
               EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ws WHERE ws.tenant_id=w.tenant_id AND ws.membership_id=$4 AND ws.warehouse_id=w.id))
               AND ($5::text IS NULL OR so.order_number ILIKE $5 ESCAPE chr(92) OR c.name ILIKE $5 ESCAPE chr(92) OR ($6::boolean AND EXISTS(SELECT 1 FROM stockroom.sales_invoices i WHERE i.tenant_id=so.tenant_id AND i.sales_order_id=so.id AND i.invoice_number ILIKE $5 ESCAPE chr(92))))`, params),
-          client.query(`SELECT so.id,so.order_number,so.status,so.ordered_on::text,c.id AS customer_id,c.name AS customer_name,w.id AS warehouse_id,w.name AS warehouse_name,count(sol.id)::int AS line_count
+          client.query(`SELECT so.id,so.order_number,so.status,so.ordered_on::text,c.id AS customer_id,c.name AS customer_name,w.id AS warehouse_id,w.name AS warehouse_name,count(sol.id)::int AS line_count${priceColumn}
             FROM stockroom.sales_orders so JOIN stockroom.contacts c ON c.tenant_id=so.tenant_id AND c.id=so.customer_id
             JOIN stockroom.warehouses w ON w.tenant_id=so.tenant_id AND w.id=so.warehouse_id
             LEFT JOIN stockroom.sales_order_lines sol ON sol.tenant_id=so.tenant_id AND sol.sales_order_id=so.id
@@ -2520,10 +2666,20 @@ export async function createAuthApi(pool, options = {}) {
               EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes bs WHERE bs.tenant_id=so.tenant_id AND bs.membership_id=$4 AND bs.branch_id=w.branch_id) OR
               EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ws WHERE ws.tenant_id=so.tenant_id AND ws.membership_id=$4 AND ws.warehouse_id=w.id))
               AND ($5::text IS NULL OR so.order_number ILIKE $5 ESCAPE chr(92) OR c.name ILIKE $5 ESCAPE chr(92) OR ($6::boolean AND EXISTS(SELECT 1 FROM stockroom.sales_invoices i WHERE i.tenant_id=so.tenant_id AND i.sales_order_id=so.id AND i.invoice_number ILIKE $5 ESCAPE chr(92))))
-            GROUP BY so.id,c.id,w.id ORDER BY so.created_at DESC,so.id DESC LIMIT $7 OFFSET $8`, [...params, limit, offset]),
+            GROUP BY so.id,c.id,w.id ORDER BY so.created_at DESC,so.id DESC LIMIT $7 OFFSET $8`, [...params, exporting ? EXPORT_LIMIT + 1 : limit, offset]),
         ]);
-        return { orders: rows.map((row) => ({ id: row.id, orderNumber: row.order_number, status: row.status, customer: { id: row.customer_id, name: row.customer_name }, warehouse: { id: row.warehouse_id, name: row.warehouse_name }, orderedOn: row.ordered_on, lineCount: row.line_count })), total: count.total, limit, offset, canReadPrices: actor.permissions.has("sales.create") || actor.permissions.has("sales.confirm"), canCreate: actor.permissions.has("sales.create"), canConfirm: actor.permissions.has("sales.confirm"), canDispatch: actor.permissions.has("dispatches.post") };
+        const orders = rows.map((row) => ({
+          id: row.id, orderNumber: row.order_number, status: row.status, orderedOn: row.ordered_on, lineCount: row.line_count,
+          customer: { id: row.customer_id, name: row.customer_name }, warehouse: { id: row.warehouse_id, name: row.warehouse_name },
+          ...(priceColumn ? { csvAmount: row.csv_amount } : {}),
+        }));
+        return { orders, total: count.total, limit, offset, canReadPrices, canCreate: actor.permissions.has("sales.create"), canConfirm: actor.permissions.has("sales.confirm"), canDispatch: actor.permissions.has("dispatches.post") };
       });
+      if (exporting) {
+        exportRows(res, "sales", ["Order number", "Customer", "Warehouse", "Status", "Ordered on", "Line count", ...(result.canReadPrices ? ["Order net total before tax"] : [])],
+          result.orders, (row) => [row.orderNumber, row.customer.name, row.warehouse.name, row.status, row.orderedOn, row.lineCount, ...(result.canReadPrices ? [row.csvAmount] : [])]);
+        return true;
+      }
       json(res, 200, result); return true;
     }
 
@@ -3541,6 +3697,38 @@ export async function createAuthApi(pool, options = {}) {
       if (!session) throw new HttpError(401, "unauthenticated");
       const tenantId = productsMatch[1];
       if (method === "GET") {
+        const exporting = csvRequested(url);
+        if (exporting) {
+          for (const key of url.searchParams.keys()) {
+            if (!["format", "q", "category"].includes(key) || url.searchParams.getAll(key).length !== 1) {
+              throw new HttpError(400, "validation_failed");
+            }
+          }
+          const q = (url.searchParams.get("q") || "").trim();
+          const category = url.searchParams.get("category") || "all";
+          if ([...q].length > 150 || /[\u0000-\u001f\u007f]/u.test(q) ||
+              (!["all", "uncategorized"].includes(category) && !new RegExp("^" + UUID + "$", "i").test(category))) {
+            throw new HttpError(400, "validation_failed");
+          }
+          const rows = await transaction(async (client) => {
+            const actor = await tenantAccess(client, session, tenantId, "catalog.read");
+            if (!actor.permissions.has("exports.create")) throw new HttpError(404, "not_found");
+            const result = await client.query(
+              `SELECT p.sku,p.name,u.name AS unit,c.name AS category,parent.name AS parent,p.status
+                 FROM stockroom.products p JOIN stockroom.units u ON u.id=p.unit_id
+                 LEFT JOIN stockroom.product_categories c ON c.tenant_id=p.tenant_id AND c.id=p.category_id
+                 LEFT JOIN stockroom.product_categories parent ON parent.tenant_id=c.tenant_id AND parent.id=c.parent_id
+                WHERE p.tenant_id=$1 AND p.status='active'
+                  AND strpos(lower(concat(p.name,' ',p.sku,' ',parent.name,' ',c.name)),lower($2))>0
+                  AND ($3='all' OR ($3='uncategorized' AND p.category_id IS NULL) OR c.id::text=$3 OR c.parent_id::text=$3)
+                ORDER BY p.name,p.id LIMIT $4`, [tenantId, q, category.toLowerCase(), EXPORT_LIMIT + 1]
+            );
+            return result.rows;
+          });
+          exportRows(res, "products", ["SKU", "Name", "Category", "Base unit", "Status"], rows,
+            (row) => [row.sku, row.name, [row.parent, row.category].filter(Boolean).join(" / "), row.unit, row.status]);
+          return true;
+        }
         const catalog = await transaction(async (client) => {
           const actor = await tenantAccess(client, session, tenantId, "catalog.read");
           const { rows } = await client.query(

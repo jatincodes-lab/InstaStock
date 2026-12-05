@@ -509,14 +509,25 @@ paths:
   /api/v1/tenants/{tenantId}/products:
     get:
       summary: List active products for the authorized tenant
-      description: Requires catalog.read. Scoped stockByLocation totals are included only when stock.read is granted.
+      description: Requires catalog.read. Scoped stockByLocation totals are included only when stock.read is granted. CSV requires exports.create and supports up to 5,000 matching rows. Omit pagination parameters for CSV.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/CsvFormat'
+        - in: query
+          name: q
+          description: Search name, SKU, or category for CSV exports.
+          schema: { type: string, maxLength: 150 }
+        - in: query
+          name: category
+          description: CSV category filter. Use all, uncategorized, or a category UUID.
+          schema: { type: string }
       responses:
         '200':
           description: Active products sorted by name.
           content:
+            text/csv:
+              schema: { type: string }
             application/json:
               schema:
                 type: object
@@ -656,10 +667,11 @@ paths:
   /api/v1/tenants/{tenantId}/contacts:
     get:
       summary: List contacts for the authorized tenant
-      description: Requires contacts.read. Archived contacts are excluded by default. Search treats percent and underscore as literal characters.
+      description: Requires contacts.read. Archived contacts are excluded by default. Search treats percent and underscore as literal characters. CSV requires exports.create and supports up to 5,000 matching rows. Omit pagination parameters for CSV.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/CsvFormat'
         - in: query
           name: q
           schema: { type: string, maxLength: 100 }
@@ -679,6 +691,8 @@ paths:
         '200':
           description: Paginated tenant contacts.
           content:
+            text/csv:
+              schema: { type: string }
             application/json:
               schema: { $ref: '#/components/schemas/ContactPage' }
         '400': { $ref: '#/components/responses/ValidationError' }
@@ -702,6 +716,53 @@ paths:
         '401': { description: Session is absent, expired, or revoked. }
         '403': { $ref: '#/components/responses/CsrfError' }
         '404': { description: Tenant or contacts.manage permission not found. }
+  /api/v1/tenants/{tenantId}/contacts/import:
+    post:
+      summary: Preview or confirm a create-only contact CSV import
+      description: Requires contacts.manage and CSRF. Omit idempotencyKey for a preview. To confirm, send the same CSV with a UUID and reuse that UUID and CSV when retrying. Row errors leave the batch unwritten. A successful batch can be replayed.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [csv]
+              properties:
+                csv:
+                  type: string
+                  description: UTF-8 CSV up to 128 KB and 250 contacts. Required headers are name and role, optionally suffixed with an asterisk. Role is customer, supplier, or both. Optional headers are email, mobile, gstin, address, city, state, postal_code, state_code, and country_code.
+                idempotencyKey: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Preview, rejected batch with row issues, or committed import result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rowCount, importedCount, replayed, errors]
+                properties:
+                  rowCount: { type: integer }
+                  importedCount: { type: integer }
+                  replayed: { type: boolean }
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      required: [line, message]
+                      properties:
+                        line: { type: integer, minimum: 2 }
+                        message: { type: string }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Tenant or contacts.manage permission not found. }
+        '409': { description: The idempotency key was previously used with different CSV content. }
+        '413': { description: Request body is too large. }
   /api/v1/tenants/{tenantId}/contacts/{contactId}:
     patch:
       summary: Replace contact details, roles, and primary address
@@ -751,10 +812,11 @@ paths:
   /api/v1/tenants/{tenantId}/purchases:
     get:
       summary: List purchase orders visible to the current member
-      description: Requires purchases.read. Results are restricted to the member's assigned warehouses unless the member is a tenant owner or administrator.
+      description: Requires purchases.read. Results are restricted to the member's assigned warehouses unless the member is a tenant owner or administrator. CSV requires exports.create and supports up to 5,000 matching rows. Omit pagination parameters for CSV.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/CsvFormat'
         - in: query
           name: status
           schema: { type: string, enum: [all, draft, confirmed, partially_received, closed, cancelled], default: all }
@@ -765,7 +827,14 @@ paths:
           name: offset
           schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
       responses:
-        '200': { description: Paginated purchase order summaries and cost permission. }
+        '200':
+          description: Paginated purchase order summaries and cost permission. With format=csv, exports one row per order.
+          content:
+            text/csv:
+              schema: { type: string }
+            application/json:
+              schema: { type: object }
+        '422': { description: More than 5,000 orders match the CSV filters. }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { description: Session is absent, expired, or revoked. }
         '404': { description: Tenant or purchases.read permission not found. }
@@ -943,10 +1012,11 @@ paths:
   /api/v1/tenants/{tenantId}/sales:
     get:
       summary: List sales orders visible to the current member
-      description: Requires sales.read. Results follow assigned warehouse scopes. The open filter includes confirmed and partially dispatched orders. The optional q filter performs a case-insensitive substring search over sales order numbers and customer names; invoice numbers are searched only when the caller also has invoices.read.
+      description: Requires sales.read. Results follow assigned warehouse scopes. The open filter includes confirmed and partially dispatched orders. The optional q filter performs a case-insensitive substring search over sales order numbers and customer names; invoice numbers are searched only when the caller also has invoices.read. CSV requires exports.create and supports up to 5,000 matching rows. Omit pagination parameters for CSV.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/CsvFormat'
         - in: query
           name: status
           schema: { type: string, enum: [all, open, draft, confirmed, partially_dispatched, closed, cancelled], default: all }
@@ -961,7 +1031,14 @@ paths:
           name: offset
           schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
       responses:
-        '200': { description: Paginated sales orders and the caller's sales permissions. }
+        '200':
+          description: Paginated sales orders and the caller's sales permissions. With format=csv, exports one row per order.
+          content:
+            text/csv:
+              schema: { type: string }
+            application/json:
+              schema: { type: object }
+        '422': { description: More than 5,000 orders match the CSV filters. }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { description: Session is absent, expired, or revoked. }
         '404': { description: Tenant, sales.read permission, or location scope not found. }
@@ -1772,6 +1849,11 @@ paths:
         '404': { description: Invitation or permission not found. }
 components:
   parameters:
+    CsvFormat:
+      name: format
+      in: query
+      schema: { type: string, enum: [csv] }
+      description: Download CSV. A result exceeding 5,000 rows returns 422 export_too_large.
     CsrfHeader:
       name: X-CSRF-Token
       in: header

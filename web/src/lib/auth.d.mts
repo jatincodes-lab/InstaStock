@@ -13,6 +13,12 @@ export type StockTransfer = {
 export type StockCountSummary = { id: string; number: string; status: "in_progress" | "submitted" | "approved" | "cancelled"; businessDate: string; warehouseId: string; warehouse: string; blindCount: boolean; startedAt: string; submittedAt: string | null; approvedAt: string | null; cancelledAt: string | null; version: number; lineCount: number; countedCount: number };
 export type StockCount = StockCountSummary & { lines: Array<{ id: string; productId: string; product: string; sku: string; unit: string; allowsFraction: boolean; batchId: string | null; batch: string | null; expectedQuantity: string | null; countedQuantity: string | null; note: string | null; countedAt: string | null; hadMovement: boolean }> };
 import type { Contact, ContactFilters, ContactInput } from "../Contacts";
+export type ContactImportResult = {
+  rowCount: number;
+  importedCount: number;
+  replayed: boolean;
+  errors: Array<{ line: number; message: string }>;
+};
 import type { ProductCategory } from "../Categories";
 import type { ProductImportPayloadRow, ProductImportUnitDefinition } from "../ProductImport";
 import type { CategoryReportData, CategoryReportInput } from "../Reports";
@@ -89,6 +95,7 @@ export function createAuthClient(options?: {
   setBranchActive(tenantId: string, branchId: string, active: boolean): Promise<BranchLocation>;
   setWarehouseActive(tenantId: string, branchId: string, warehouseId: string, active: boolean): Promise<WarehouseLocation>;
   contacts(tenantId: string, filters?: Partial<ContactFilters>): Promise<{ contacts: Contact[]; total: number; limit: number; offset: number }>;
+  importContacts(tenantId: string, csv: string, idempotencyKey?: string): Promise<ContactImportResult>;
   createContact(tenantId: string, input: ContactInput): Promise<Contact>;
   updateContact(tenantId: string, contactId: string, input: ContactInput): Promise<Contact>;
   setContactActive(tenantId: string, contactId: string, active: boolean): Promise<Contact>;

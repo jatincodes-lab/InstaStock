@@ -28,7 +28,8 @@ function errorMessage(error: unknown) {
   return "The contact could not be saved. Check your connection and try again.";
 }
 
-export default function Contacts({ contacts, total, filters, loading, loadError, onSearch, onReload, onSave, onSetActive }: {
+export default function Contacts({ csvActions, contacts, total, filters, loading, loadError, onSearch, onReload, onSave, onSetActive }: {
+  csvActions?: import("react").ReactNode;
   contacts: Contact[]; total: number; filters: ContactFilters; loading: boolean; loadError: string;
   onSearch: (filters: ContactFilters) => void; onReload: () => void;
   onSave: (input: ContactInput, contactId?: string) => Promise<void>;
@@ -99,7 +100,7 @@ export default function Contacts({ contacts, total, filters, loading, loadError,
   const end = Math.min(filters.offset + filters.limit, total);
 
   return <>
-    <div className="dash-page-heading contacts-heading"><div><p className="dash-eyebrow">BUSINESS DIRECTORY</p><h1>Contacts</h1><p>Manage the suppliers and customers your team works with.</p></div><Button disabled={saving} onClick={openNew}><Plus size={15} />Add contact</Button></div>
+    <div className="dash-page-heading contacts-heading"><div><p className="dash-eyebrow">BUSINESS DIRECTORY</p><h1>Contacts</h1><p>Manage the suppliers and customers your team works with.</p></div><div className="product-heading-actions">{csvActions}<Button disabled={saving} onClick={openNew}><Plus size={15} />Add contact</Button></div></div>
     <form className="contacts-filters" onSubmit={(event) => { event.preventDefault(); onSearch({ ...filters, q: queryDraft.trim(), offset: 0 }); }}>
       <label className="contacts-search"><Search size={16} /><Input aria-label="Search contacts" maxLength={100} placeholder="Search name, email, phone, or GSTIN" value={queryDraft} onChange={(event) => setQueryDraft(event.target.value)} /></label>
       <label><span>Type</span><select value={filters.role} onChange={(event) => onSearch({ ...filters, role: event.target.value as ContactFilters["role"], offset: 0 })}><option value="all">All types</option><option value="supplier">Suppliers</option><option value="customer">Customers</option></select></label>

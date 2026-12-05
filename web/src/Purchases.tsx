@@ -37,7 +37,8 @@ function errorMessage(error: unknown) {
   return "The purchase action could not be completed. Check your connection and try again.";
 }
 
-export default function Purchases({ orders, total, filters, loading, loadError, products, warehouses, canManageCosts, onFilter, onReload, onLoadOrder, onSearchSuppliers, onSaveOrder, onSetStatus, onReceive }: {
+export default function Purchases({ csvActions, orders, total, filters, loading, loadError, products, warehouses, canManageCosts, onFilter, onReload, onLoadOrder, onSearchSuppliers, onSaveOrder, onSetStatus, onReceive }: {
+  csvActions?: import("react").ReactNode;
   orders: PurchaseSummary[]; total: number; filters: PurchaseFilters; loading: boolean; loadError: string; products: Product[]; warehouses: WarehouseOption[]; canManageCosts: boolean;
   onFilter: (filters: PurchaseFilters) => void; onReload: () => void; onLoadOrder: (id: string) => Promise<PurchaseOrder>;
   onSearchSuppliers: (filters: Partial<ContactFilters>) => Promise<Contact[]>;
@@ -178,7 +179,7 @@ export default function Purchases({ orders, total, filters, loading, loadError, 
   const statusOptions: PurchaseStatus[] = ["draft", "confirmed", "partially_received", "closed", "cancelled"];
 
   return <>
-    <div className="dash-page-heading purchase-heading"><div><p className="dash-eyebrow">SUPPLIER WORKFLOW</p><h1>Purchases</h1><p>Create supplier orders and record stock as deliveries arrive.</p></div><Button onClick={openNew} disabled={!products.length || !warehouses.length}><Plus size={15} />New purchase order</Button></div>
+    <div className="dash-page-heading purchase-heading"><div><p className="dash-eyebrow">SUPPLIER WORKFLOW</p><h1>Purchases</h1><p>Create supplier orders and record stock as deliveries arrive.</p></div><div className="product-heading-actions">{csvActions}<Button onClick={openNew} disabled={!products.length || !warehouses.length}><Plus size={15} />New purchase order</Button></div></div>
     <div className="purchase-filters"><label><span>Status</span><select value={filters.status} onChange={(event) => onFilter({ ...filters, status: event.target.value as PurchaseFilters["status"], offset: 0 })}><option value="all">All orders</option>{statusOptions.map((status) => <option key={status} value={status}>{displayStatus(status)}</option>)}</select></label><span className="purchase-count">{total} {total === 1 ? "order" : "orders"}</span></div>
     {loadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load purchases</h2><p>{loadError}</p><Button variant="ghost" onClick={onReload}>Try again</Button></section> : loading ? <p className="auth-working" role="status">Loading purchase orders…</p> : orders.length === 0 ? <section className="dash-card purchase-empty"><Truck size={29} /><h2>No purchase orders yet</h2><p>Start a supplier order to track expected and received stock.</p><Button onClick={openNew} disabled={!products.length || !warehouses.length}><Plus size={15} />Create purchase order</Button></section> : <>
       <section className="purchase-list" aria-label="Purchase orders">{orders.map((order) => <article className="dash-card purchase-card" key={order.id}>

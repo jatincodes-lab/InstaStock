@@ -394,6 +394,18 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       return result;
     },
 
+    async importContacts(tenantId, csv, idempotencyKey) {
+      const result = await request("/tenants/" + encodeURIComponent(tenantId) + "/contacts/import", {
+        root: "/api/v1", method: "POST", body: { csv, ...(idempotencyKey ? { idempotencyKey } : {}) }, csrfToken: await csrfToken(),
+      });
+      if (!Number.isInteger(result?.rowCount) || !Number.isInteger(result.importedCount) ||
+          typeof result.replayed !== "boolean" || !Array.isArray(result.errors) ||
+          !result.errors.every((error) => Number.isInteger(error?.line) && typeof error.message === "string")) {
+        throw new AuthError(0, "invalid_response");
+      }
+      return result;
+    },
+
     async createContact(tenantId, input) {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/contacts`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
       if (!isContact(result?.contact)) throw new AuthError(0, "invalid_response");
