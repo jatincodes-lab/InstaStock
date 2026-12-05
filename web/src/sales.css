@@ -415,6 +415,7 @@
 }
 .sales-product-combobox{position:relative;min-width:0}.sales-product-combobox:focus-within{z-index:20}.sales-product-control{position:relative}.sales-product-control>svg{position:absolute;top:50%;left:11px;z-index:1;transform:translateY(-50%);color:#899487;pointer-events:none}.sales-product-control .input{width:100%;padding-left:34px}.sales-product-control .input[aria-invalid=true]{border-color:#b94c3b;box-shadow:0 0 0 3px #b94c3b18}.sales-product-menu{position:absolute;top:calc(100% + 5px);right:0;left:0;z-index:40;max-height:min(260px,35dvh);overflow:auto;border:1px solid #dfe5dc;border-radius:9px;background:#fff;box-shadow:0 12px 28px #20372e1c}.sales-product-option{display:grid;gap:4px;min-height:42px;padding:9px 11px;color:#354139;cursor:pointer}.sales-product-option+.sales-product-option{border-top:1px solid #f0f2ee}.sales-product-option:hover,.sales-product-option.is-active{background:#f0f5ed}.sales-product-option[aria-selected=true]{color:#365b2f}.sales-product-option strong,.sales-product-option small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sales-product-option strong{font-size:11px;font-weight:600}.sales-product-option small{color:#7d897b;font-size:9px}.sales-product-message{padding:12px;color:#758173;font-size:11px;line-height:1.5}
 .sales-entry-form .sales-product-control>.input{padding-left:36px!important}
+.invoice-payment-sheet{display:contents}.invoice-payment-backdrop,.invoice-payment-close,.invoice-mobile-payment-cta{display:none}
 
 @media(max-width:520px){
   .invoice-dialog-form,.invoice-toolbar,.invoice-app-body{width:100%;min-width:0;box-sizing:border-box}
@@ -440,6 +441,14 @@
   .invoice-payment-form,.invoice-payment-history{padding:12px}
   .invoice-payment-history>div{align-items:flex-start;flex-wrap:wrap;gap:8px}
   .invoice-payment-history>div span{flex-basis:100%;min-width:0;overflow-wrap:anywhere}
-  .invoice-actions{padding-inline:14px}
+  .invoice-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding-inline:14px}
   .invoice-actions .button{min-height:42px}
+  .invoice-mobile-payment-cta{display:flex;width:100%;min-height:48px;justify-content:center;order:2}
+  .invoice-payment-sheet{display:none}
+  .invoice-payment-sheet.is-open{position:fixed;inset:0;z-index:100;display:flex;align-items:flex-end;justify-content:center}
+  .invoice-payment-backdrop{position:absolute;inset:0;display:block;width:100%;height:100%;border:0;background:#17251d99;touch-action:none}
+  .invoice-payment-sheet .invoice-payment-form{position:relative;z-index:1;width:min(100%,560px);max-width:100%;max-height:85dvh;overflow:auto;padding:18px 16px max(16px,env(safe-area-inset-bottom));border:1px solid #e5eae4;border-bottom:0;border-radius:18px 18px 0 0;background:#fff;box-shadow:0 -16px 40px #17251d24;overscroll-behavior:contain}
+  .invoice-payment-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .invoice-payment-close{display:grid;place-items:center;width:38px;height:38px;flex:none;padding:0}
+  .invoice-payment-form>.button{width:100%;min-height:46px;justify-content:center}
 }
