@@ -417,11 +417,13 @@
 .sales-entry-form .sales-product-control>.input{padding-left:36px!important}
 
 @media(max-width:520px){
+  .invoice-dialog-form,.invoice-toolbar,.invoice-app-body{width:100%;min-width:0;box-sizing:border-box}
   .invoice-toolbar{align-items:flex-start;gap:10px;padding:16px 14px}
   .invoice-toolbar>div{min-width:0}
   .invoice-toolbar h2{overflow-wrap:anywhere}
   .invoice-toolbar .button{min-height:42px;padding-inline:10px}
-  .invoice-app-body{gap:12px;padding:12px}
+  .invoice-app-body{grid-template-columns:minmax(0,1fr);justify-items:stretch;gap:12px;padding:12px;overflow-x:hidden}
+  .invoice-paper,.invoice-payment-form,.invoice-payment-history{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
   .invoice-paper{padding:16px 12px;border-radius:10px}
   .invoice-seller{align-items:flex-start;width:100%}
   .invoice-seller h1,.invoice-seller p{overflow-wrap:anywhere}
@@ -429,7 +431,10 @@
   .invoice-parties{margin-bottom:18px}
   .invoice-parties p{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
   .invoice-parties p strong{overflow-wrap:anywhere;text-align:right}
-  .invoice-lines-wrap{max-width:100%;overscroll-behavior-inline:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+  .invoice-lines-wrap{width:100%;max-width:100%;min-width:0;overflow-x:auto;overscroll-behavior-inline:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+  .invoice-payment-fields{grid-template-columns:minmax(0,1fr)}
+  .invoice-payment-fields label{min-width:0}
+  .invoice-payment-fields input,.invoice-payment-fields select{width:100%;min-width:0;box-sizing:border-box}
   .invoice-totals{width:100%;align-self:stretch;margin:18px 0}
   .invoice-paper-footer{flex-direction:column;gap:6px;margin-top:12px}
   .invoice-payment-form,.invoice-payment-history{padding:12px}
