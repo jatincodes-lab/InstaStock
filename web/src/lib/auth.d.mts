@@ -19,6 +19,7 @@ import type { CategoryReportData, CategoryReportInput } from "../Reports";
 import type { StockStatementData, StockStatementInput } from "../StockStatementReport";
 import type { PurchaseFilters, PurchaseOrder, PurchaseOrderInput, PurchasePage, PurchaseReceiptInput } from "../Purchases";
 import type { DispatchInvoiceRow, SalesDispatchInput, SalesFilters, SalesInvoice, SalesLinePriceInput, SalesOrder, SalesOrderInput, SalesPage } from "../Sales";
+import type { ReturnKind, ReturnSource, StockReturn, StockReturnInput, StockReturnRecord } from "../Returns";
 
 export type InvoiceProfile = { legalName: string; address: string; city: string; state: string; postalCode: string; stateCode: string; email: string; phone: string; gstin: string; taxRegime: "regular" | "composition" | "unregistered"; invoicePrefix: string; footerNote: string };
 
@@ -97,6 +98,10 @@ export function createAuthClient(options?: {
   updatePurchaseOrder(tenantId: string, orderId: string, input: PurchaseOrderInput): Promise<PurchaseOrder>;
   setPurchaseOrderStatus(tenantId: string, orderId: string, status: "confirmed" | "cancelled" | "closed"): Promise<PurchaseOrder>;
   receivePurchaseOrder(tenantId: string, orderId: string, input: PurchaseReceiptInput): Promise<{ id: string; documentNumber: string; replay: boolean }>;
+  returnSources(tenantId: string, kind: ReturnKind): Promise<ReturnSource[]>;
+  returns(tenantId: string, kind: ReturnKind): Promise<StockReturnRecord[]>;
+  createReturn(tenantId: string, input: StockReturnInput): Promise<StockReturn>;
+  reverseReturn(tenantId: string, returnId: string, input: { idempotencyKey: string; reason: string }): Promise<StockReturn>;
   sales(tenantId: string, filters?: Partial<SalesFilters>): Promise<SalesPage>;
   salesOrder(tenantId: string, orderId: string): Promise<SalesOrder>;
   createSalesOrder(tenantId: string, input: SalesOrderInput & { idempotencyKey: string }): Promise<SalesOrder>;

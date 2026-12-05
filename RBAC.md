@@ -23,10 +23,10 @@ Deny by default. The frontend may hide unavailable actions, but the backend enfo
 | --- | --- |
 | Tenant owner | All tenant data and settings, member/role assignment, ownership transfer, and cost visibility |
 | Administrator | All tenant operations, settings, and member management; cannot transfer ownership |
-| Branch manager | All operational work and reports within assigned branches; can review/post counts and adjustments there; no member/tenant administration by default |
+| Branch manager | All operational work and reports within assigned branches; can review/post counts and adjustments and reverse posted returns there; no member/tenant administration by default |
 | Warehouse operator | Receive, dispatch, count entry, and transfer work in assigned warehouses; read required product and stock data; cannot approve adjustments, administer members, or see cost by default |
-| Sales staff | Customers and sales orders within assigned branch scope; reserve/dispatch only if explicitly enabled for that role policy; no purchasing, counts, adjustments, or administration |
-| Purchasing staff | Suppliers, purchase orders, receipts, and supplier returns within assigned branch scope; no sales administration, adjustments, or member administration |
+| Sales staff | Customers and sales orders within assigned branch scope; customer returns can be posted but not reversed; no purchasing, counts, adjustments, or administration |
+| Purchasing staff | Suppliers, purchase orders, receipts, and supplier returns within assigned branch scope; supplier returns can be posted but not reversed; no sales administration, adjustments, or member administration |
 | Viewer | Read-only data in assigned scope; cost values are hidden by default |
 
 No custom role editor in the first release. Keep seeded role definitions versioned in code/migrations. A future custom-role builder requires audit, permission-combination tests, and a clear support policy before it is added.
@@ -37,8 +37,8 @@ Use a small permission catalog with action-specific names. Proposed groups:
 
 - `catalog.read`, `catalog.manage`
 - `contacts.read`, `contacts.manage`
-- `purchases.read`, `purchases.create`, `purchases.confirm`, `receipts.post`, `supplier_returns.post`
-- `sales.read`, `sales.create`, `sales.confirm`, `dispatches.post`, `customer_returns.post`
+- `purchases.read`, `purchases.create`, `purchases.confirm`, `receipts.post`, `supplier_returns.post`, `supplier_returns.reverse`
+- `sales.read`, `sales.create`, `sales.confirm`, `dispatches.post`, `customer_returns.post`, `customer_returns.reverse`
 - `stock.read`, `transfers.create`, `transfers.ship`, `transfers.receive`, `counts.create`, `counts.enter`, `counts.approve`, `adjustments.post`
 - `reports.read`, `reports.cost.read`, `exports.create`
 - `locations.read`, `locations.manage`, `members.read`, `members.manage`, `settings.manage`, `audit.read`, `ownership.transfer`

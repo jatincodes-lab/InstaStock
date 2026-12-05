@@ -863,6 +863,83 @@ paths:
         '403': { $ref: '#/components/responses/CsrfError' }
         '404': { description: Order, warehouse scope, or permission not found. }
         '409': { description: Order is not receivable, quantity exceeds remaining, batch conflicts, or request key was reused. }
+  /api/v1/tenants/{tenantId}/returns/sources:
+    get:
+      summary: List posted receipts or dispatches with returnable quantities
+      description: Requires the corresponding customer_returns.post or supplier_returns.post permission. Results are limited to assigned warehouse scopes; returned quantities exclude returns that have been reversed.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - in: query
+          name: kind
+          required: true
+          schema: { type: string, enum: [customer, supplier] }
+      responses:
+        '200': { description: Returnable source documents and remaining line quantities. }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Permission not found. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /api/v1/tenants/{tenantId}/returns:
+    get:
+      summary: List recent returns
+      description: Requires the corresponding customer_returns.post or supplier_returns.post permission. Results are limited to assigned warehouse scopes.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - in: query
+          name: kind
+          required: true
+          schema: { type: string, enum: [customer, supplier] }
+      responses:
+        '200': { description: Up to 200 most recent return documents. }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Permission not found. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+    post:
+      summary: Post a customer or supplier return
+      description: Requires customer_returns.post or supplier_returns.post and same-origin CSRF. The posted source document is locked while remaining quantities, stock, valuation, return lines, and audit event are updated atomically. Quarantined and damaged customer goods are held outside sellable stock.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StockReturnInput' }
+      responses:
+        '201': { description: Return posted with inventory and valuation movements. }
+        '200': { description: Matching return returned for an identical idempotent retry. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Source document, warehouse scope, or permission not found. }
+        '409': { description: Return quantity changed, supplier stock is unavailable, valuation would become negative, or request key was reused. }
+  /api/v1/tenants/{tenantId}/returns/{returnId}/reversal:
+    post:
+      summary: Post a compensating reversal for a return
+      description: Requires the matching customer_returns.reverse or supplier_returns.reverse permission and same-origin CSRF. Reversal is full-document, one-time, and allowed only while the affected stock remains available. Original return records are never edited or deleted.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - in: path
+          name: returnId
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReturnReversalInput' }
+      responses:
+        '201': { description: Compensating return reversal posted. }
+        '200': { description: Matching reversal returned for an identical retry. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Return, warehouse scope, or permission not found. }
+        '409': { description: Return already reversed, affected stock unavailable, valuation conflict, or request key was reused. }
   /api/v1/tenants/{tenantId}/sales:
     get:
       summary: List sales orders visible to the current member
@@ -1177,7 +1254,7 @@ paths:
   /api/v1/tenants/{tenantId}/warehouses/{warehouseId}/stock:
     get:
       summary: Read stock on hand for an authorized warehouse
-      description: Requires stock.read. Cost values are omitted unless reports.cost.read is granted. Only active products and batches are returned; products without stock remain available with zero quantity.
+      description: Requires stock.read. Sellable quantity and availability exclude quarantine and damaged return stock; these held quantities are returned separately. Cost values are omitted unless reports.cost.read is granted.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: '#/components/parameters/TenantId'
@@ -1907,6 +1984,32 @@ components:
         idempotencyKey: { type: string, format: uuid }
         businessDate: { type: string, format: date, description: Must not be a future date. }
         lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/SalesDispatchLineInput' } }
+    StockReturnLineInput:
+      type: object
+      additionalProperties: false
+      required: [originalDocumentLineId, quantity, disposition]
+      properties:
+        originalDocumentLineId: { type: string, format: uuid }
+        quantity: { type: string, pattern: '^\d{1,12}(\.\d{1,3})?$' }
+        disposition: { type: string, enum: [sellable, quarantine, damaged] }
+    StockReturnInput:
+      type: object
+      additionalProperties: false
+      required: [idempotencyKey, businessDate, reason, kind, sourceDocumentId, lines]
+      properties:
+        idempotencyKey: { type: string, format: uuid }
+        businessDate: { type: string, format: date }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        kind: { type: string, enum: [customer, supplier] }
+        sourceDocumentId: { type: string, format: uuid }
+        lines: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/StockReturnLineInput' } }
+    ReturnReversalInput:
+      type: object
+      additionalProperties: false
+      required: [idempotencyKey, reason]
+      properties:
+        idempotencyKey: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 500 }
     ContactAddressInput:
       type: object
       additionalProperties: false

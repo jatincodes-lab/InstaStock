@@ -171,6 +171,8 @@ function isOnHandRow(value) {
     Number.isFinite(value.quantity) && value.quantity >= 0 && (value.batchId === undefined || UUID.test(value.batchId)) &&
     (value.reservedQuantity === undefined || typeof value.reservedQuantity === "number" && Number.isFinite(value.reservedQuantity) && value.reservedQuantity >= 0) &&
     (value.availableQuantity === undefined || typeof value.availableQuantity === "number" && Number.isFinite(value.availableQuantity) && value.availableQuantity >= 0) &&
+    (value.quarantineQuantity === undefined || typeof value.quarantineQuantity === "number" && Number.isFinite(value.quarantineQuantity) && value.quarantineQuantity >= 0) &&
+    (value.damagedQuantity === undefined || typeof value.damagedQuantity === "number" && Number.isFinite(value.damagedQuantity) && value.damagedQuantity >= 0) &&
     (value.batchNumber === undefined || typeof value.batchNumber === "string") && (value.batchActive === undefined || typeof value.batchActive === "boolean") &&
     (value.mrp === undefined || (typeof value.mrp === "number" && Number.isFinite(value.mrp))) &&
     (value.expiresAt === undefined || typeof value.expiresAt === "string") &&
@@ -445,6 +447,30 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/purchases/${encodeURIComponent(orderId)}/receipts`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
       if (!result?.receipt || !UUID.test(result.receipt.id) || typeof result.receipt.documentNumber !== "string" || typeof result.receipt.replay !== "boolean") throw new AuthError(0, "invalid_response");
       return result.receipt;
+    },
+
+    async returnSources(tenantId, kind) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/returns/sources?kind=${encodeURIComponent(kind)}`, { root: "/api/v1" });
+      if (!Array.isArray(result?.sources) || !result.sources.every((source) => UUID.test(source.id) && Array.isArray(source.lines) && source.lines.every((line) => UUID.test(line.id) && typeof line.remainingQuantity === "string"))) throw new AuthError(0, "invalid_response");
+      return result.sources;
+    },
+
+    async returns(tenantId, kind) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/returns?kind=${encodeURIComponent(kind)}`, { root: "/api/v1" });
+      if (!Array.isArray(result?.returns) || !result.returns.every((item) => UUID.test(item.id) && typeof item.documentNumber === "string" && typeof item.reversed === "boolean" && typeof item.canReverse === "boolean" && Array.isArray(item.lines) && item.lines.every((line) => typeof line.product === "string" && typeof line.unit === "string" && typeof line.quantity === "string" && ["sellable","quarantine","damaged"].includes(line.disposition)))) throw new AuthError(0, "invalid_response");
+      return result.returns;
+    },
+
+    async createReturn(tenantId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/returns`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+      if (!UUID.test(result?.id) || typeof result.documentNumber !== "string" || typeof result.replay !== "boolean") throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async reverseReturn(tenantId, returnId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/returns/${encodeURIComponent(returnId)}/reversal`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
+      if (!UUID.test(result?.id) || typeof result.documentNumber !== "string" || typeof result.replay !== "boolean") throw new AuthError(0, "invalid_response");
+      return result;
     },
 
     async sales(tenantId, filters = {}) {
