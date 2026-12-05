@@ -191,3 +191,4 @@ table{font-family:'Inter Variable',Inter,Arial,sans-serif;font-size:13px;font-va
 .dash-sidebar-toggle:focus-visible{outline:2px solid #315dfb;outline-offset:2px}
 .overview-panels>.overview-trend{align-self:start}
 }
+.dash-sidebar-toggle{display:grid;place-items:center;padding:0;line-height:0}
