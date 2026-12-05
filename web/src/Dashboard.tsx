@@ -28,6 +28,15 @@ const navigation = [
   { name: "Contacts", icon: Users },
   { name: "Team", icon: Users }, { name: "Settings", icon: Settings },
 ];
+const sidebarPreferenceKey = (tenantId: string) => `stockroom.sidebar-collapsed:${tenantId}`;
+function readSidebarPreference(tenantId: string) {
+  try { return typeof window !== "undefined" && window.localStorage.getItem(sidebarPreferenceKey(tenantId)) === "true"; }
+  catch { return false; }
+}
+function writeSidebarPreference(tenantId: string, collapsed: boolean) {
+  try { window.localStorage.setItem(sidebarPreferenceKey(tenantId), String(collapsed)); }
+  catch { /* Storage may be blocked; the current session still uses React state. */ }
+}
 const auth = createAuthClient();
 const inventoryPages = ["Products", "Categories", "Opening stock", "Stock on hand", "Stock counts", "Transfers"];
 const reportPages = ["Category reports", "Stock statement"];
@@ -78,7 +87,8 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
   const { confirm } = useConfirmDialog();
   const [page, setPage] = useState(() => { const query = new URLSearchParams(window.location.search); return query.has("google_linked") || query.has("google_link_error") ? "Settings" : "Overview"; });
   const [navOpen, setNavOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarPreference, setSidebarPreference] = useState(() => ({ tenantId: workspace.tenantId, collapsed: readSidebarPreference(workspace.tenantId) }));
+  const sidebarCollapsed = sidebarPreference.tenantId === workspace.tenantId ? sidebarPreference.collapsed : readSidebarPreference(workspace.tenantId);
   const [inventoryOpen, setInventoryOpen] = useState(true);
   const [reportsOpen, setReportsOpen] = useState(true);
   const [collapsedFlyout, setCollapsedFlyout] = useState<"inventory" | "reports" | null>(null);
@@ -94,6 +104,18 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
   }, [workspace.tenantId]);
   useEffect(() => { if (permissionKeys !== null) setOverviewAllLocations(permissionKeys.includes("members.manage")); }, [permissionKeys, workspace.tenantId]);
   useEffect(() => {
+    if (sidebarPreference.tenantId !== workspace.tenantId) setSidebarPreference({ tenantId: workspace.tenantId, collapsed: readSidebarPreference(workspace.tenantId) });
+  }, [sidebarPreference.tenantId, workspace.tenantId]);
+  useEffect(() => {
+    const key = sidebarPreferenceKey(workspace.tenantId);
+    const syncPreference = (event: StorageEvent) => {
+      if (event.key !== key && event.key !== null) return;
+      setSidebarPreference({ tenantId: workspace.tenantId, collapsed: event.key === key && event.newValue === "true" });
+    };
+    window.addEventListener("storage", syncPreference);
+    return () => window.removeEventListener("storage", syncPreference);
+  }, [workspace.tenantId]);
+  useEffect(() => {
     if (permissionKeys === null || pageAllowed(page, permissionKeys)) return;
     const next = ["Overview", ...inventoryPages, ...reportPages, "Purchases", "Sales", "Returns", "Contacts", "Team", "Locations", "Settings"].find((item) => pageAllowed(item, permissionKeys)) || "Settings";
     setPage(next);
@@ -101,6 +123,12 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
   const visibleNavigation = permissionKeys === null ? [] : navigation.filter(({ name }) => pageAllowed(name, permissionKeys));
   const visibleInventoryPages = permissionKeys === null ? [] : inventoryPages.filter((item) => pageAllowed(item, permissionKeys));
   const visibleReportPages = permissionKeys === null ? [] : reportPages.filter((item) => pageAllowed(item, permissionKeys));
+  function toggleSidebar() {
+    const collapsed = !sidebarCollapsed;
+    setSidebarPreference({ tenantId: workspace.tenantId, collapsed });
+    writeSidebarPreference(workspace.tenantId, collapsed);
+    setCollapsedFlyout(null);
+  }
   useEffect(() => {
     if (!navOpen) return;
     const previousOverflow = document.body.style.overflow;
@@ -507,7 +535,7 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
       {navOpen && <button className="dash-mobile-backdrop" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
       <Sidebar className={`dash-sidebar ${navOpen ? "is-open" : ""}`} collapsed={sidebarCollapsed} mobileOpen={navOpen} id="workspace-navigation" aria-label="Workspace navigation">
         <SidebarHeader className="dash-sidebar-head"><div className="dash-brand"><span className="dash-mark"><Package size={19} /></span><span className="dash-brand-name">stockroom<span className="dash-brand-dot">.</span></span></div><button className="dash-mobile-drawer-close" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)}><X size={19} /></button></SidebarHeader>
-        <button className="dash-sidebar-toggle" type="button" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-controls="workspace-navigation" aria-expanded={!sidebarCollapsed} onClick={() => { setSidebarCollapsed((collapsed) => !collapsed); setCollapsedFlyout(null); }}>{sidebarCollapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}</button>
+        <button className="dash-sidebar-toggle" type="button" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-controls="workspace-navigation" aria-expanded={!sidebarCollapsed} onClick={toggleSidebar}>{sidebarCollapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}</button>
         <SidebarContent className="dash-sidebar-content"><nav aria-label="Main navigation">
           {visibleNavigation.some(({ name }) => name === "Overview") && <button type="button" className="sidebar-link" title={sidebarCollapsed ? "Overview" : undefined} aria-label={sidebarCollapsed ? "Overview" : undefined} onClick={() => navigate("Overview")} aria-current={page === "Overview" ? "page" : undefined}><LayoutDashboard size={17} strokeWidth={1.7} /><span>Overview</span>{page === "Overview" && <span className="nav-active-dot" />}</button>}
           {(visibleInventoryPages.length > 0 || visibleNavigation.some(({ name }) => ["Purchases", "Sales"].includes(name))) && <p className="nav-caption">OPERATIONS</p>}
