@@ -417,7 +417,7 @@
 .sales-entry-form .sales-product-control>.input{padding-left:36px!important}
 .invoice-payment-sheet{display:contents}.invoice-payment-backdrop,.invoice-payment-close,.invoice-mobile-payment-cta{display:none}
 
-@media(max-width:520px){
+@media(max-width:760px){
   .invoice-dialog-form,.invoice-toolbar,.invoice-app-body{width:100%;min-width:0;box-sizing:border-box}
   .invoice-toolbar{align-items:flex-start;gap:10px;padding:16px 14px}
   .invoice-toolbar>div{min-width:0}
@@ -426,6 +426,8 @@
   .invoice-app-body{grid-template-columns:minmax(0,1fr);justify-items:stretch;gap:12px;padding:12px;overflow-x:hidden}
   .invoice-paper,.invoice-payment-form,.invoice-payment-history{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
   .invoice-paper{padding:16px 12px;border-radius:10px}
+  .invoice-paper-head{align-items:flex-start;flex-direction:column}
+  .invoice-parties{grid-template-columns:minmax(0,1fr)}
   .invoice-seller{align-items:flex-start;width:100%}
   .invoice-seller h1,.invoice-seller p{overflow-wrap:anywhere}
   .invoice-blue-rule{margin:16px 0}
