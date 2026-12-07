@@ -27,32 +27,16 @@ export default function LandingPage() {
 
     query.add("(prefers-reduced-motion: no-preference)", () => {
       const hero = page.querySelector<HTMLElement>(".marketing-hero");
-      const heroCopy = page.querySelector<HTMLElement>(".marketing-hero-copy");
       const heroVisual = page.querySelector<HTMLElement>(".marketing-hero-visual");
 
-      if (hero && heroCopy && heroVisual) {
-        if (window.matchMedia("(min-width: 850px)").matches) {
-          const story = gsap.timeline({
-            scrollTrigger: {
-              trigger: hero,
-              start: "top top",
-              end: "+=420",
-              scrub: 0.2,
-              pin: true,
-              anticipatePin: 1,
-            },
-          });
-          story.fromTo(heroVisual, { y: 90, scale: 0.88, autoAlpha: 0.8 }, { y: -12, scale: 1, autoAlpha: 1, borderRadius: 22, ease: "none" }, 0)
-            .to(heroCopy, { y: -28, autoAlpha: 1, ease: "none" }, 0);
-        } else {
-          gsap.fromTo(heroVisual, { y: 90, autoAlpha: 0.3 }, {
-            y: 0,
-            autoAlpha: 1,
-            duration: 0.8,
-            ease: "power3.out",
-            scrollTrigger: { trigger: heroVisual, start: "top 88%", once: true },
-          });
-        }
+      if (hero && heroVisual) {
+        gsap.fromTo(heroVisual, { y: 90, scale: 0.94, autoAlpha: 0.65 }, {
+          y: 0,
+          scale: 1,
+          autoAlpha: 1,
+          ease: "none",
+          scrollTrigger: { trigger: heroVisual, start: "top 92%", end: "top 48%", scrub: 0.2 },
+        });
       }
 
       page.querySelectorAll<HTMLElement>(".marketing-reveal").forEach((element) => {
@@ -112,7 +96,6 @@ export default function LandingPage() {
         <h1 id="marketing-title">Manage stock, orders, and <em>payments in one place.</em></h1>
         <p className="hero-description">See what’s available at each warehouse, what’s waiting to ship, and which invoices are still unpaid.</p>
         <div className="hero-actions"><a className="marketing-button" href={signupHref}>Start free <ArrowRight size={16} /></a><a className="hero-secondary" href="#sales-report">Preview the dashboard <ArrowDown size={15} /></a></div>
-        <p className="hero-plan-note">Free forever · 2 users · 500 products · 200 invoices per month</p>
       </div>
 
       <div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" src="/dashboard-preview.png" alt="Stockroom business dashboard with sales, stock, and recent activity" /></div></div>
