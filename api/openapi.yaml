@@ -1524,7 +1524,7 @@ paths:
   /api/v1/tenants/{tenantId}/reports/sales:
     get:
       summary: Read issued sales invoices for a warehouse
-      description: Requires reports.read, sales.read, invoices.read, and warehouse scope. Only issued invoices in the inclusive issue-date range are returned; voided invoices are excluded. Search matches invoice number or the customer name saved on the invoice.
+      description: Requires reports.read, sales.read, invoices.read, and warehouse scope. Only issued invoices in the inclusive issue-date range are returned; voided invoices are excluded. Search matches invoice number or the customer name saved on the invoice. Summary metrics and payment status use posted invoice payments.
       security: [{ sessionCookie: [] }]
       parameters:
         - $ref: '#/components/parameters/TenantId'
@@ -1544,6 +1544,10 @@ paths:
           in: query
           description: Optional literal, case-insensitive search across invoice number and customer name, up to 100 characters.
           schema: { type: string, maxLength: 100 }
+        - name: payment
+          in: query
+          description: Filter invoices by payment state.
+          schema: { type: string, enum: [all, unpaid, paid], default: all }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 100 }
@@ -1557,7 +1561,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [warehouseId, from, to, limit, offset, total, rows]
+                required: [warehouseId, from, to, limit, offset, total, summary, rows]
                 properties:
                   warehouseId: { type: string, format: uuid }
                   from: { type: string, format: date }
@@ -1565,17 +1569,29 @@ paths:
                   limit: { type: integer }
                   offset: { type: integer }
                   total: { type: integer }
+                  summary:
+                    type: object
+                    required: [invoices, invoiced, average, unpaidInvoices, unpaidBalance]
+                    properties:
+                      invoices: { type: integer }
+                      invoiced: { type: string, pattern: '^\\d+(?:\\.\\d+)?$' }
+                      average: { type: string, pattern: '^\\d+(?:\\.\\d+)?$' }
+                      unpaidInvoices: { type: integer }
+                      unpaidBalance: { type: string, pattern: '^\\d+(?:\\.\\d+)?$' }
                   rows:
                     type: array
                     items:
                       type: object
-                      required: [id, invoiceNumber, issuedOn, customerName, total]
+                      required: [id, invoiceNumber, orderNumber, issuedOn, customerName, total, paid, balanceDue]
                       properties:
                         id: { type: string, format: uuid }
                         invoiceNumber: { type: string }
+                        orderNumber: { type: string }
                         issuedOn: { type: string, format: date }
                         customerName: { type: string }
                         total: { type: string, pattern: '^\\d+(?:\\.\\d+)?$' }
+                        paid: { type: string, pattern: '^\\d+(?:\\.\\d+)?$' }
+                        balanceDue: { type: string, pattern: '^\\d+(?:\\.\\d+)?$' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { description: Session is absent, expired, or revoked. }
         '404': { description: Report permission, invoice permission, sales permission, or warehouse scope not found. }

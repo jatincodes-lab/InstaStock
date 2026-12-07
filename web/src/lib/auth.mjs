@@ -173,7 +173,8 @@ function isSalesReport(value) {
   return value && UUID.test(value.warehouseId) && /^\d{4}-\d\d-\d\d$/.test(value.from) && /^\d{4}-\d\d-\d\d$/.test(value.to) && value.to >= value.from &&
     Number.isSafeInteger(value.total) && value.total >= 0 && Number.isSafeInteger(value.limit) && value.limit >= 1 && value.limit <= 100 &&
     Number.isSafeInteger(value.offset) && value.offset >= 0 && Array.isArray(value.rows) && value.rows.length <= value.limit &&
-    value.rows.every((row) => UUID.test(row.id) && typeof row.invoiceNumber === "string" && /^\d{4}-\d\d-\d\d$/.test(row.issuedOn) && typeof row.customerName === "string" && decimal(row.total));
+    value.summary && Number.isSafeInteger(value.summary.invoices) && value.summary.invoices >= 0 && ["invoiced", "average", "unpaidBalance"].every((field) => decimal(value.summary[field])) &&
+    Number.isSafeInteger(value.summary.unpaidInvoices) && value.summary.unpaidInvoices >= 0 && value.rows.every((row) => UUID.test(row.id) && typeof row.invoiceNumber === "string" && typeof row.orderNumber === "string" && /^\d{4}-\d\d-\d\d$/.test(row.issuedOn) && typeof row.customerName === "string" && ["total", "paid", "balanceDue"].every((field) => decimal(row[field])));
 }
 
 function isCustomerAnalysisDetail(value) {
@@ -636,7 +637,7 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
     },
 
     async salesReport(tenantId, input) {
-      const query = new URLSearchParams({ warehouseId: input.warehouseId, from: input.from, to: input.to, search: input.search ?? "", limit: String(input.limit), offset: String(input.offset) });
+      const query = new URLSearchParams({ warehouseId: input.warehouseId, from: input.from, to: input.to, search: input.search ?? "", payment: input.payment ?? "all", limit: String(input.limit), offset: String(input.offset) });
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/reports/sales?${query}`, { root: "/api/v1" });
       if (!isSalesReport(result) || result.warehouseId !== input.warehouseId || result.from !== input.from || result.to !== input.to || result.offset !== input.offset) throw new AuthError(0, "invalid_response");
       return result;
