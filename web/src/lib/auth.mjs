@@ -168,6 +168,14 @@ function isCustomerAnalysisReport(value) {
       ["sales", "collected", "outstanding", "averageInvoice"].every((field) => decimal(row[field])) && (row.lastPurchase === null || /^\d{4}-\d\d-\d\d$/.test(row.lastPurchase)));
 }
 
+function isSalesReport(value) {
+  const decimal = (item) => typeof item === "string" && /^\d+(?:\.\d+)?$/.test(item);
+  return value && UUID.test(value.warehouseId) && /^\d{4}-\d\d-\d\d$/.test(value.from) && /^\d{4}-\d\d-\d\d$/.test(value.to) && value.to >= value.from &&
+    Number.isSafeInteger(value.total) && value.total >= 0 && Number.isSafeInteger(value.limit) && value.limit >= 1 && value.limit <= 100 &&
+    Number.isSafeInteger(value.offset) && value.offset >= 0 && Array.isArray(value.rows) && value.rows.length <= value.limit &&
+    value.rows.every((row) => UUID.test(row.id) && typeof row.invoiceNumber === "string" && /^\d{4}-\d\d-\d\d$/.test(row.issuedOn) && typeof row.customerName === "string" && decimal(row.total));
+}
+
 function isCustomerAnalysisDetail(value) {
   const decimal = (item) => typeof item === "string" && /^\d+(?:\.\d+)?$/.test(item);
   return value && UUID.test(value.warehouseId) && /^\d{4}-\d\d-\d\d$/.test(value.from) && /^\d{4}-\d\d-\d\d$/.test(value.to) &&
@@ -624,6 +632,13 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const query = new URLSearchParams({ warehouseId: input.warehouseId, from: input.from, to: input.to, search: input.search ?? "", limit: String(input.limit), offset: String(input.offset) });
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/reports/customer-analysis?${query}`, { root: "/api/v1" });
       if (!isCustomerAnalysisReport(result) || result.warehouseId !== input.warehouseId || result.from !== input.from || result.to !== input.to || result.offset !== input.offset) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async salesReport(tenantId, input) {
+      const query = new URLSearchParams({ warehouseId: input.warehouseId, from: input.from, to: input.to, search: input.search ?? "", limit: String(input.limit), offset: String(input.offset) });
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/reports/sales?${query}`, { root: "/api/v1" });
+      if (!isSalesReport(result) || result.warehouseId !== input.warehouseId || result.from !== input.from || result.to !== input.to || result.offset !== input.offset) throw new AuthError(0, "invalid_response");
       return result;
     },
 

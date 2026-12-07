@@ -4049,6 +4049,38 @@ export async function createAuthApi(pool, options = {}) {
       json(res, 201, result); return true;
     }
 
+    const salesReportMatch = new RegExp(`^${API}/tenants/(${UUID})/reports/sales$`, "i").exec(path);
+    if (method === "GET" && salesReportMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const params = new URL(req.url, "http://localhost").searchParams;
+      const warehouseId = params.get("warehouseId"); const from = params.get("from"); const to = params.get("to");
+      const search = params.get("search") ?? ""; const requestedLimit = params.get("limit") ?? "100"; const requestedOffset = params.get("offset") ?? "0";
+      if ([...params.keys()].some((key) => !["warehouseId", "from", "to", "search", "limit", "offset"].includes(key)) || new Set(params.keys()).size !== [...params.keys()].length ||
+        !new RegExp(`^${UUID}$`, "i").test(warehouseId || "") || !validDate(from) || !validDate(to) || from > to || to > new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()) ||
+        Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 5 * 366 * 86400000 || search.length > 100 ||
+        !/^\d{1,3}$/.test(requestedLimit) || Number(requestedLimit) < 1 || Number(requestedLimit) > 100 || !/^\d{1,7}$/.test(requestedOffset) || Number(requestedOffset) > 1000000) throw new HttpError(400, "validation_failed");
+      const tenantId = salesReportMatch[1].toLowerCase(); const limit = Number(requestedLimit); const offset = Number(requestedOffset);
+      const report = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId, "reports.read");
+        if (!actor.permissions.has("sales.read") || !actor.permissions.has("invoices.read")) throw new HttpError(404, "not_found");
+        await warehouseAccess(client, tenantId, actor, warehouseId.toLowerCase());
+        const { rows: [data] } = await client.query(`WITH matched AS (
+          SELECT i.id,i.invoice_number,i.issued_on::text AS issued_on,i.customer_name,i.total::text AS total
+            FROM stockroom.sales_invoices i JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
+           WHERE i.tenant_id=$1 AND so.warehouse_id=$2 AND i.status='issued' AND i.issued_on BETWEEN $3::date AND $4::date
+             AND ($7='' OR strpos(lower(i.invoice_number),lower($7))>0 OR strpos(lower(i.customer_name),lower($7))>0)
+        )
+        SELECT (SELECT count(*)::int FROM matched) AS total,
+          COALESCE((SELECT jsonb_agg(to_jsonb(page_row)) FROM (
+            SELECT id,invoice_number,issued_on,customer_name,total FROM matched ORDER BY issued_on DESC,invoice_number DESC,id DESC LIMIT $5 OFFSET $6
+          ) page_row),'[]'::jsonb) AS rows`, [tenantId, warehouseId.toLowerCase(), from, to, limit, offset, search.trim()]);
+        return { warehouseId: warehouseId.toLowerCase(), from, to, limit, offset, total: data.total,
+          rows: (data.rows ?? []).map((row) => ({ id: row.id, invoiceNumber: row.invoice_number, issuedOn: row.issued_on, customerName: row.customer_name, total: row.total })) };
+      });
+      json(res, 200, report); return true;
+    }
+
     const customerAnalysisDetailMatch = new RegExp(`^${API}/tenants/(${UUID})/reports/customer-analysis/(${UUID})$`, "i").exec(path);
     if (method === "GET" && customerAnalysisDetailMatch) {
       const session = await currentSession(req, false);

@@ -24,6 +24,7 @@ import type { ProductImportPayloadRow, ProductImportUnitDefinition } from "../Pr
 import type { CategoryReportData, CategoryReportInput } from "../Reports";
 import type { StockStatementData, StockStatementInput } from "../StockStatementReport";
 import type { CustomerAnalysisData, CustomerAnalysisDetail, CustomerAnalysisInput } from "../CustomerAnalysisReport";
+import type { SalesReportData, SalesReportInput } from "../SalesReport";
 import type { PurchaseFilters, PurchaseOrder, PurchaseOrderInput, PurchasePage, PurchaseReceiptInput } from "../Purchases";
 import type { DispatchInvoiceRow, SalesDispatchInput, SalesFilters, SalesInvoice, SalesLinePriceInput, SalesOrder, SalesOrderInput, SalesPage } from "../Sales";
 import type { ReturnKind, ReturnSource, StockReturn, StockReturnInput, StockReturnRecord } from "../Returns";
@@ -129,6 +130,7 @@ export function createAuthClient(options?: {
   categoryReport(tenantId: string, input: CategoryReportInput): Promise<CategoryReportData>;
   stockStatementReport(tenantId: string, input: StockStatementInput): Promise<StockStatementData>;
   customerAnalysisReport(tenantId: string, input: CustomerAnalysisInput): Promise<CustomerAnalysisData>;
+  salesReport(tenantId: string, input: SalesReportInput): Promise<SalesReportData>;
   customerAnalysisDetail(tenantId: string, customerId: string, input: Pick<CustomerAnalysisInput, "warehouseId" | "from" | "to">): Promise<CustomerAnalysisDetail>;
   productCategories(tenantId: string): Promise<{ categories: ProductCategory[]; canManage: boolean }>;
   createProductCategory(tenantId: string, input: { name: string; parentId?: string | null }): Promise<ProductCategory>;

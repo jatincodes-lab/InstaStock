@@ -1,0 +1,124 @@
+import { useEffect, useRef, useState } from "react";
+import { RotateCw, Search, X } from "lucide-react";
+import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
+import { Label } from "./components/ui/label";
+import { AuthError, createAuthClient } from "./lib/auth.mjs";
+import type { SalesInvoice } from "./Sales";
+import "./sales-report.css";
+
+type WarehouseOption = { id: string; name: string; branchName: string };
+export type SalesReportRow = { id: string; invoiceNumber: string; issuedOn: string; customerName: string; total: string };
+export type SalesReportData = { warehouseId: string; from: string; to: string; limit: number; offset: number; total: number; rows: SalesReportRow[] };
+export type SalesReportInput = { warehouseId: string; from: string; to: string; search?: string; limit: number; offset: number };
+
+const auth = createAuthClient();
+const LIMIT = 100;
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+const monthStart = () => `${today().slice(0, 8)}01`;
+function money(value: string) {
+  if (!/^\d+(?:\.\d+)?$/.test(value)) return "—";
+  const [wholeText, fraction = ""] = value.split(".");
+  let whole = BigInt(wholeText); let paise = BigInt(fraction.padEnd(3, "0").slice(0, 2));
+  if (fraction[2] >= "5") paise += 1n;
+  if (paise === 100n) { whole += 1n; paise = 0n; }
+  return `₹${whole.toLocaleString("en-IN")}.${paise.toString().padStart(2, "0")}`;
+}
+function sumMoney(...values: string[]) {
+  const paise = values.reduce((sum, value) => {
+    const [whole, fraction = ""] = value.split(".");
+    return sum + BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0").slice(0, 2));
+  }, 0n);
+  return `${paise / 100n}.${(paise % 100n).toString().padStart(2, "0")}`;
+}
+const dateLabel = (value: string) => new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
+
+function errorMessage(error: unknown) {
+  if (error instanceof AuthError) {
+    if (error.code === "unauthenticated") return "Your session expired. Sign in again to view this report.";
+    if (error.code === "forbidden" || error.code === "not_found") return "You do not have permission to view this report or warehouse.";
+    if (error.code === "validation_failed") return "Choose a valid date range, warehouse, or search term.";
+  }
+  return "The sales report could not be loaded. Check your connection and try again.";
+}
+
+export default function SalesReport({ tenantId, warehouses, currentWarehouseId }: { tenantId: string; warehouses: WarehouseOption[]; currentWarehouseId: string }) {
+  const [warehouseId, setWarehouseId] = useState(currentWarehouseId);
+  const [from, setFrom] = useState(monthStart);
+  const [to, setTo] = useState(today);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [reload, setReload] = useState(0);
+  const [data, setData] = useState<SalesReportData>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState("");
+  const [invoice, setInvoice] = useState<SalesInvoice>();
+  const [invoiceLoading, setInvoiceLoading] = useState(false);
+  const [invoiceError, setInvoiceError] = useState("");
+  const dialogRef = useRef<HTMLElement>(null);
+  const openerRef = useRef<HTMLButtonElement>(null);
+  const warehouse = warehouses.find((item) => item.id === warehouseId);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setSearch(searchInput.trim()); setOffset(0); }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  useEffect(() => {
+    let active = true;
+    if (!warehouseId || !from || !to || from > to || to > today()) { setError("Choose an accessible warehouse and a valid date range."); setLoading(false); return () => { active = false; }; }
+    setLoading(true); setError("");
+    auth.salesReport(tenantId, { warehouseId, from, to, search, limit: LIMIT, offset }).then((result) => { if (active) setData(result); }).catch((cause: unknown) => {
+      if (active) setError(errorMessage(cause));
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [tenantId, warehouseId, from, to, search, offset, reload]);
+
+  useEffect(() => {
+    if (!selectedInvoiceId) { setInvoice(undefined); setInvoiceError(""); return; }
+    let active = true;
+    setInvoiceLoading(true); setInvoiceError("");
+    auth.salesInvoice(tenantId, selectedInvoiceId).then((result) => { if (active) setInvoice(result); }).catch((cause: unknown) => {
+      if (active) setInvoiceError(errorMessage(cause));
+    }).finally(() => { if (active) setInvoiceLoading(false); });
+    return () => { active = false; };
+  }, [tenantId, selectedInvoiceId]);
+
+  useEffect(() => {
+    if (!selectedInvoiceId) { openerRef.current?.focus(); return; }
+    dialogRef.current?.querySelector<HTMLElement>("button")?.focus();
+    const keepFocusInDialog = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { setSelectedInvoiceId(""); return; }
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      const items = [...dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+      const first = items[0]; const last = items.at(-1);
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    };
+    window.addEventListener("keydown", keepFocusInDialog);
+    return () => window.removeEventListener("keydown", keepFocusInDialog);
+  }, [selectedInvoiceId]);
+
+  const page = Math.floor(offset / LIMIT) + 1;
+  const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / LIMIT));
+
+  return <div className="sales-report-page">
+    <div className="dash-page-heading sales-report-heading"><div><p className="dash-eyebrow">SALES</p><h1>Sales report</h1><p>Browse issued invoices and open a sale to see its items.</p></div><Button type="button" variant="ghost" onClick={() => setReload((value) => value + 1)} disabled={loading}><RotateCw size={14} />Refresh</Button></div>
+    <section className="dash-card sales-report-filters">
+      <div className="product-field"><Label htmlFor="sales-report-warehouse">Warehouse</Label><select id="sales-report-warehouse" value={warehouseId} onChange={(event) => { setWarehouseId(event.target.value); setOffset(0); setSelectedInvoiceId(""); }} required>{warehouses.map((item) => <option key={item.id} value={item.id}>{item.branchName} · {item.name}</option>)}</select></div>
+      <div className="product-field"><Label htmlFor="sales-report-from">From</Label><Input id="sales-report-from" type="date" value={from} max={to} onChange={(event) => { setFrom(event.target.value); setOffset(0); setSelectedInvoiceId(""); }} /></div>
+      <div className="product-field"><Label htmlFor="sales-report-to">To</Label><Input id="sales-report-to" type="date" value={to} min={from} max={today()} onChange={(event) => { setTo(event.target.value); setOffset(0); setSelectedInvoiceId(""); }} /></div>
+      <div className="product-field sales-report-search"><Label htmlFor="sales-report-search">Find sale</Label><div><Search size={15} aria-hidden="true" /><Input id="sales-report-search" type="search" maxLength={100} value={searchInput} placeholder="Invoice number or customer" onChange={(event) => setSearchInput(event.target.value)} /></div></div>
+    </section>
+    {error ? <section className="dash-card reports-state" role="alert"><h2>Could not load sales</h2><p>{error}</p><Button variant="ghost" onClick={() => setReload((value) => value + 1)}>Try again</Button></section> : <section className="dash-card sales-report-table-card" aria-busy={loading}>
+      <header><div><h2>Issued invoices</h2><p>{warehouse ? `${warehouse.branchName} · ${warehouse.name}` : "Choose an accessible warehouse"} · {from} to {to} · {data?.total.toLocaleString("en-IN") ?? 0} sales</p></div></header>
+      {loading ? <div className="reports-skeleton" role="status" aria-label="Loading sales report">{[0, 1, 2, 3, 4].map((item) => <span key={item} />)}</div> : !data?.rows.length ? <div className="sales-report-empty"><strong>No sales found</strong><span>Try another date range, warehouse, or search.</span></div> : <div className="sales-report-table-scroll"><table><thead><tr><th>Invoice number</th><th>Date</th><th>Customer</th><th>Total</th></tr></thead><tbody>{data.rows.map((row) => <tr key={row.id}><td><button type="button" className="sales-report-invoice-link" aria-haspopup="dialog" onClick={(event) => { openerRef.current = event.currentTarget; setSelectedInvoiceId(row.id); }}>{row.invoiceNumber}</button></td><td>{dateLabel(row.issuedOn)}</td><td>{row.customerName}</td><td>{money(row.total)}</td></tr>)}</tbody></table></div>}
+      {!loading && data && data.total > LIMIT && <footer className="sales-report-pagination"><span>{offset + 1}–{Math.min(offset + data.rows.length, data.total)} of {data.total}</span><div><Button variant="ghost" disabled={offset === 0} onClick={() => setOffset((value) => Math.max(0, value - LIMIT))}>Previous</Button><span>Page {page} of {pageCount}</span><Button variant="ghost" disabled={offset + LIMIT >= data.total} onClick={() => setOffset((value) => value + LIMIT)}>Next</Button></div></footer>}
+    </section>}
+    {selectedInvoiceId && <div className="sales-report-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedInvoiceId(""); }}><section ref={dialogRef} className="sales-report-dialog" role="dialog" aria-modal="true" aria-labelledby="sales-report-dialog-title"><header><div><p className="dash-eyebrow">SALE DETAILS</p><h2 id="sales-report-dialog-title">{invoice?.invoiceNumber ?? "Invoice details"}</h2><p>{invoice ? `${invoice.customer.name} · ${dateLabel(invoice.issuedOn)}` : "Invoice items and totals"}</p></div><Button type="button" variant="ghost" aria-label="Close sale details" onClick={() => setSelectedInvoiceId("")}><X size={16} />Close</Button></header>
+      {invoiceLoading ? <div className="reports-skeleton" role="status" aria-label="Loading invoice details">{[0, 1, 2, 3].map((item) => <span key={item} />)}</div> : invoiceError ? <p className="sales-report-detail-error" role="alert">{invoiceError}</p> : invoice && <><div className="sales-report-order-meta"><span>Sale order <strong>{invoice.order.number}</strong></span><span>Invoice <strong>{invoice.invoiceNumber}</strong></span></div><div className="sales-report-lines-scroll"><table><thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Tax</th><th>Line total</th></tr></thead><tbody>{invoice.lines.map((line) => <tr key={line.id}><td><strong>{line.description}</strong><small>{line.sku}</small></td><td>{line.quantity} {line.unit}</td><td>{money(line.unitPrice)}</td><td>{money(sumMoney(line.cgst, line.sgst, line.igst, line.cess))}</td><td>{money(line.total)}</td></tr>)}</tbody></table></div><dl className="sales-report-totals"><div><dt>Subtotal</dt><dd>{money(invoice.totals.subtotal)}</dd></div><div><dt>Discount</dt><dd>{money(invoice.totals.discount)}</dd></div><div><dt>Tax</dt><dd>{money(sumMoney(invoice.totals.cgst, invoice.totals.sgst, invoice.totals.igst, invoice.totals.cess))}</dd></div><div className="sales-report-grand-total"><dt>Invoice total</dt><dd>{money(invoice.totals.total)}</dd></div></dl></>}
+    </section></div>}
+  </div>;
+}

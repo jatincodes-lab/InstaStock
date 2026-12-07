@@ -1521,6 +1521,64 @@ paths:
         '401': { description: Session is absent, expired, or revoked. }
         '404': { description: Count, permission, or warehouse scope not found. }
         '409': { description: Count state or stock reconciliation prevents the action. }
+  /api/v1/tenants/{tenantId}/reports/sales:
+    get:
+      summary: Read issued sales invoices for a warehouse
+      description: Requires reports.read, sales.read, invoices.read, and warehouse scope. Only issued invoices in the inclusive issue-date range are returned; voided invoices are excluded. Search matches invoice number or the customer name saved on the invoice.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - name: warehouseId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: search
+          in: query
+          description: Optional literal, case-insensitive search across invoice number and customer name, up to 100 characters.
+          schema: { type: string, maxLength: 100 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 100 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
+      responses:
+        '200':
+          description: Paginated issued invoices; use the invoice detail endpoint to read item lines.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [warehouseId, from, to, limit, offset, total, rows]
+                properties:
+                  warehouseId: { type: string, format: uuid }
+                  from: { type: string, format: date }
+                  to: { type: string, format: date }
+                  limit: { type: integer }
+                  offset: { type: integer }
+                  total: { type: integer }
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, invoiceNumber, issuedOn, customerName, total]
+                      properties:
+                        id: { type: string, format: uuid }
+                        invoiceNumber: { type: string }
+                        issuedOn: { type: string, format: date }
+                        customerName: { type: string }
+                        total: { type: string, pattern: '^\\d+(?:\\.\\d+)?$' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '404': { description: Report permission, invoice permission, sales permission, or warehouse scope not found. }
   /api/v1/tenants/{tenantId}/reports/customer-analysis/{customerId}:
     get:
       summary: Read invoice and product detail for a customer
