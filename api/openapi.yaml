@@ -57,13 +57,13 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [email, password, companyName, branchName, warehouseName]
+              required: [email, password, companyName]
               properties:
                 email: { type: string, format: email, maxLength: 254 }
                 password: { type: string, minLength: 15, maxLength: 128 }
                 companyName: { type: string, minLength: 1, maxLength: 150 }
-                branchName: { type: string, minLength: 1, maxLength: 150 }
-                warehouseName: { type: string, minLength: 1, maxLength: 150 }
+                branchName: { type: string, minLength: 1, maxLength: 150, default: Main Branch }
+                warehouseName: { type: string, minLength: 1, maxLength: 150, default: Main Warehouse }
       responses:
         '201': { description: Account and workspace created; session cookie set. }
         '400': { $ref: '#/components/responses/ValidationError' }
@@ -136,11 +136,11 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [companyName, branchName, warehouseName]
+              required: [companyName]
               properties:
                 companyName: { type: string, minLength: 1, maxLength: 150 }
-                branchName: { type: string, minLength: 1, maxLength: 150 }
-                warehouseName: { type: string, minLength: 1, maxLength: 150 }
+                branchName: { type: string, minLength: 1, maxLength: 150, default: Main Branch }
+                warehouseName: { type: string, minLength: 1, maxLength: 150, default: Main Warehouse }
       responses:
         '201': { description: Account and owner workspace created; session cookies set. }
         '400': { description: Invalid fields, missing signup cookie, or expired/replayed signup attempt. }

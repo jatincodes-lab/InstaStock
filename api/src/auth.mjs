@@ -1149,8 +1149,8 @@ export async function createAuthApi(pool, options = {}) {
     if (path === `${API}/auth/google/signup` && method === "POST") {
       await requireCsrf(req);
       const body = await readJson(req);
-      requireKeys(body, ["companyName", "branchName", "warehouseName"]);
-      const names = Object.fromEntries(["companyName", "branchName", "warehouseName"].map((key) => [key, typeof body[key] === "string" ? body[key].trim() : ""]));
+      requireKeys(body, ["companyName"], ["branchName", "warehouseName"]);
+      const names = { companyName: typeof body.companyName === "string" ? body.companyName.trim() : "", branchName: body.branchName === undefined ? "Main Branch" : typeof body.branchName === "string" ? body.branchName.trim() : "", warehouseName: body.warehouseName === undefined ? "Main Warehouse" : typeof body.warehouseName === "string" ? body.warehouseName.trim() : "" };
       const fields = {};
       for (const [key, label] of [["companyName", "company"], ["branchName", "branch"], ["warehouseName", "warehouse"]]) {
         if (!names[key] || [...names[key]].length > 150 || /[\u0000-\u001f\u007f]/u.test(names[key])) fields[key] = `Enter a valid ${label} name (1–150 characters).`;
@@ -1214,11 +1214,11 @@ export async function createAuthApi(pool, options = {}) {
     if (method === "POST" && path === `${API}/auth/signup`) {
       await requireCsrf(req);
       const body = await readJson(req);
-      requireKeys(body, ["email", "password", "companyName", "branchName", "warehouseName"]);
+      requireKeys(body, ["email", "password", "companyName"], ["branchName", "warehouseName"]);
       const email = normalizeEmail(body.email);
       const companyName = typeof body.companyName === "string" ? body.companyName.trim() : "";
-      const branchName = typeof body.branchName === "string" ? body.branchName.trim() : "";
-      const warehouseName = typeof body.warehouseName === "string" ? body.warehouseName.trim() : "";
+      const branchName = body.branchName === undefined ? "Main Branch" : typeof body.branchName === "string" ? body.branchName.trim() : "";
+      const warehouseName = body.warehouseName === undefined ? "Main Warehouse" : typeof body.warehouseName === "string" ? body.warehouseName.trim() : "";
       const validName = (value) => value.length > 0 && [...value].length <= 150 && !/[\u0000-\u001f\u007f]/u.test(value);
       const fields = {};
       if (!email) fields.email = "Enter a valid email address.";

@@ -10,7 +10,7 @@ import type { Workspace } from "./Workspace";
 import StockDesk from "./StockDesk";
 
 type Screen = "landing" | "signin" | "signup" | "forgot" | "reset" | "signedin" | "notfound" | "restricted";
-type SignupValues = { companyName: string; branchName: string; warehouseName: string };
+type SignupValues = { companyName: string };
 const auth = createAuthClient();
 const LandingPage = lazy(() => import("./LandingPage"));
 
@@ -191,7 +191,7 @@ export default function App() {
   const [selectedTenant, setSelectedTenant] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [signupValues, setSignupValues] = useState<SignupValues>({ companyName: "", branchName: "", warehouseName: "" });
+  const [signupValues, setSignupValues] = useState<SignupValues>({ companyName: "" });
   const [signupErrors, setSignupErrors] = useState<Record<string, string>>({});
   const [googleSignupEmail, setGoogleSignupEmail] = useState<string | null>(null);
   const [checkingGoogleSignup, setCheckingGoogleSignup] = useState(() => routeScreen() === "signup");
@@ -337,7 +337,7 @@ export default function App() {
       setSelectedTenant(current.memberships[0]?.tenantId || "");
       setPassword("");
       setGoogleSignupEmail(null);
-      setSignupValues({ companyName: "", branchName: "", warehouseName: "" });
+      setSignupValues({ companyName: "" });
       window.history.replaceState(null, "", "/");
       if (current.memberships.length === 1) {
         try { setWorkspace(await auth.workspace(current.memberships[0].tenantId)); }
@@ -441,7 +441,7 @@ export default function App() {
                 <div className="form-icon"><Package size={20} strokeWidth={1.8} /></div>
                 <p className="form-kicker">GET STARTED</p>
                 <h2 id="account-title">{googleSignupEmail ? "Complete your workspace" : "Create your workspace"}</h2>
-                <p className="form-subtitle">{googleSignupEmail ? "Your Google email is verified. Add your workspace details to finish setup. You can use Google to sign in next time." : "Your account and workspace are ready as soon as you sign up. No email verification."}</p>
+                <p className="form-subtitle">{googleSignupEmail ? "Your Google email is verified. Add your company name to finish setup." : "Create your account and start with the Free plan. No email verification."}</p>
               </div>
               {!googleSignupEmail && <><GoogleButton label="Sign up with Google" /><div className="login-divider"><span>or use your email</span></div></>}
               <form onSubmit={submitSignup} className="signin-form">
@@ -450,8 +450,7 @@ export default function App() {
                   <div className="field-group"><Label htmlFor="signup-password">Password</Label><Input id="signup-password" name="password" type="password" autoComplete="new-password" minLength={15} maxLength={128} value={password} onChange={(event) => { setPassword(event.target.value); setSignupErrors((current) => ({ ...current, password: "" })); }} required aria-invalid={Boolean(signupErrors.password)} aria-describedby={signupErrors.password ? "signup-password-error" : "signup-password-hint"} /><span className={signupErrors.password ? "field-error" : "field-hint"} id={signupErrors.password ? "signup-password-error" : "signup-password-hint"}>{signupErrors.password || "Use at least 15 characters."}</span></div>
                 </>}
                 <div className="field-group"><Label htmlFor="company-name">Company name</Label><Input id="company-name" name="companyName" autoComplete="organization" maxLength={150} value={signupValues.companyName} onChange={(event) => updateSignup("companyName", event.target.value)} required aria-invalid={Boolean(signupErrors.companyName)} aria-describedby={signupErrors.companyName ? "company-name-error" : undefined} />{signupErrors.companyName && <span className="field-error" id="company-name-error">{signupErrors.companyName}</span>}</div>
-                <div className="field-group"><Label htmlFor="branch-name">First branch name</Label><Input id="branch-name" name="branchName" maxLength={150} value={signupValues.branchName} onChange={(event) => updateSignup("branchName", event.target.value)} required aria-invalid={Boolean(signupErrors.branchName)} aria-describedby={signupErrors.branchName ? "branch-name-error" : undefined} />{signupErrors.branchName && <span className="field-error" id="branch-name-error">{signupErrors.branchName}</span>}</div>
-                <div className="field-group"><Label htmlFor="warehouse-name">First warehouse name</Label><Input id="warehouse-name" name="warehouseName" maxLength={150} value={signupValues.warehouseName} onChange={(event) => updateSignup("warehouseName", event.target.value)} required aria-invalid={Boolean(signupErrors.warehouseName)} aria-describedby={signupErrors.warehouseName ? "warehouse-name-error" : undefined} />{signupErrors.warehouseName && <span className="field-error" id="warehouse-name-error">{signupErrors.warehouseName}</span>}</div>
+                <p className="signup-default-locations">We’ll create a Main Branch and Main Warehouse. You can rename or add locations later.</p>
                 {message && <p className="form-message" role="alert">{message}</p>}
                 <Button type="submit" className="submit-button" disabled={pending}>{pending ? "Creating workspace…" : googleSignupEmail ? "Create workspace" : "Create account"}<ArrowRight size={17} /></Button>
                 <button type="button" className="back-link" onClick={() => navigate("signin")}><ArrowLeft size={14} />{googleSignupEmail ? "Cancel and return to sign in" : "Already have an account? Sign in"}</button>

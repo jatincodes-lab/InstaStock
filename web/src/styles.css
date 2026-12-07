@@ -90,3 +90,4 @@ body{font-family:"Schibsted Grotesk",sans-serif}
 
 @media(prefers-reduced-motion:reduce){.login-spinner{animation:none}.login-field>.label,.login-submit,.google-button{transition:none}}
 @media(hover:none) and (pointer:coarse){input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:16px!important}}
+.signup-default-locations{margin:-5px 0 0;color:#718092;font-size:11px;line-height:1.5}

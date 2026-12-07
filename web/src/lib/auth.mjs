@@ -345,10 +345,10 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       return result;
     },
 
-    async signup({ email, password, companyName, branchName, warehouseName }) {
+    async signup({ email, password, companyName }) {
       const result = await request("/signup", {
         method: "POST",
-        body: { email, password, companyName, branchName, warehouseName },
+        body: { email, password, companyName },
         csrfToken: await csrfToken(),
       });
       const token = readCsrf();
@@ -363,10 +363,10 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       return result;
     },
 
-    async completeGoogleSignup({ companyName, branchName, warehouseName }) {
+    async completeGoogleSignup({ companyName }) {
       const result = await request("/google/signup", {
         method: "POST",
-        body: { companyName, branchName, warehouseName },
+        body: { companyName },
         csrfToken: await csrfToken(),
       });
       const token = readCsrf();

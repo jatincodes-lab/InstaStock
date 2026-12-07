@@ -97,6 +97,7 @@ export default function LandingPage() {
         <a href="#how-it-works" onClick={() => setMenuOpen(false)}>How it works</a>
         <a href="#workflows" onClick={() => setMenuOpen(false)}>What you can manage</a>
         <a href="#sales-report" onClick={() => setMenuOpen(false)}>Sales reports</a>
+        <a href="#pricing" onClick={() => setMenuOpen(false)}>Pricing</a>
         <a href="#faq" onClick={() => setMenuOpen(false)}>FAQs</a>
         <a className="marketing-mobile-signin" href={signinHref}>Sign in</a>
       </nav>
@@ -108,12 +109,29 @@ export default function LandingPage() {
 
     <section className="marketing-hero" aria-labelledby="marketing-title">
       <div className="marketing-hero-copy">
-        <h1 id="marketing-title">Know what’s in stock.<br /><em>Get on with business.</em></h1>
-        <p className="hero-description">Your products, orders and sales, together in one clear view.</p>
-        <div className="hero-actions"><a className="marketing-button" href={signupHref}>Start free <ArrowRight size={16} /></a><a className="hero-secondary" href="#sales-report">See the dashboard <ArrowDown size={15} /></a></div>
+        <h1 id="marketing-title">Manage stock, orders, and payments in one place.</h1>
+        <p className="hero-description">See what’s available at each warehouse, what’s waiting to ship, and which invoices are still unpaid.</p>
+        <div className="hero-actions"><a className="marketing-button" href={signupHref}>Start free <ArrowRight size={16} /></a><a className="hero-secondary" href="#sales-report">Preview the dashboard <ArrowDown size={15} /></a></div>
+        <p className="hero-plan-note">Free forever · 2 users · 500 products · 200 invoices per month</p>
       </div>
 
       <div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" src="/dashboard-preview.png" alt="Stockroom business dashboard with sales, stock, and recent activity" /></div></div>
+    </section>
+
+    <section className="marketing-intro" id="how-it-works">
+      <div className="marketing-intro-copy marketing-reveal">
+        <h2>From purchase<br />to <em>payment.</em></h2>
+        <p>Receive stock, dispatch an order, issue its invoice, and record payment with the related records connected.</p>
+      </div>
+    </section>
+
+    <section className="marketing-workflows" id="workflows">
+      <div className="marketing-workflows-copy marketing-reveal">
+        <h2>Less chasing details.<br /><em>More clarity.</em></h2>
+        <p>Follow a product from stock receipt to dispatch, invoice, and payment. Stockroom keeps those records together.</p>
+        <a className="marketing-inline-link" href="#sales-report">Explore the dashboard <ArrowRight size={16} /></a>
+      </div>
+      <img className="marketing-workflows-image marketing-reveal" src="/stockroom-records-linked.svg" alt="Stockroom links a product, stock dispatch, unpaid invoice, and return" />
     </section>
 
     <section className="dashboard-story" id="sales-report">
@@ -132,22 +150,6 @@ export default function LandingPage() {
           <img src="/customer-analysis.png" alt="Stockroom customer analysis report showing sales, payments, and outstanding balances" />
         </article>
       </div>
-    </section>
-
-    <section className="marketing-intro" id="how-it-works">
-      <div className="marketing-intro-copy marketing-reveal">
-        <h2>From purchase<br />to <em>payment.</em></h2>
-        <p>Stockroom brings the everyday steps into one simple flow, so you can spend less time piecing things together.</p>
-      </div>
-    </section>
-
-    <section className="marketing-workflows" id="workflows">
-      <div className="marketing-workflows-copy marketing-reveal">
-        <h2>Less chasing details.<br /><em>More clarity.</em></h2>
-        <p>Products, purchases, sales, invoices, payments and returns belong to the same business. Stockroom keeps those records close together.</p>
-        <a className="marketing-inline-link" href={signupHref}>Explore Stockroom <ArrowRight size={16} /></a>
-      </div>
-      <img className="marketing-workflows-image marketing-reveal" src="/stockroom-records-linked.svg" alt="Stockroom links products, stock dispatches, unpaid invoices, and returns" />
     </section>
 
     <section className="marketing-report">
@@ -172,6 +174,16 @@ export default function LandingPage() {
       </div>
     </section>
 
+    <section className="marketing-pricing" id="pricing">
+      <div className="marketing-pricing-heading marketing-reveal"><h2>A plan for<br /><em>every stage.</em></h2><p>Start free, then add capacity as your business grows. Prices exclude GST.</p></div>
+      <div className="marketing-pricing-grid" data-marketing-stagger>
+        <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Free</p><h3>₹0 <span>forever</span></h3><p className="marketing-plan-for">For small shops getting started</p><ul><li>2 team members</li><li>500 active products</li><li>200 invoices per month</li><li>1 branch · 1 warehouse</li></ul><a className="marketing-button" href={signupHref}>Start free <ArrowRight size={15} /></a></article>
+        <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Starter</p><h3>₹499 <span>/ month</span></h3><p className="marketing-plan-for">₹4,999 per year · save ₹989</p><ul><li>5 team members</li><li>5,000 active products</li><li>3,000 invoices per month</li><li>1 branch · 3 warehouses</li></ul><p className="marketing-plan-coming">Paid plans coming soon</p></article>
+        <article className="marketing-plan marketing-plan--featured" data-marketing-stagger-item><p className="marketing-plan-name">Business <span>POPULAR</span></p><h3>₹1,499 <span>/ month</span></h3><p className="marketing-plan-for">₹14,999 per year · save ₹2,989</p><ul><li>20 team members</li><li>Unlimited active products</li><li>Unlimited invoices*</li><li>5 branches · 10 warehouses</li></ul><p className="marketing-plan-coming">Paid plans coming soon</p></article>
+      </div>
+      <p className="marketing-pricing-footnote">*Unlimited invoices are subject to fair use. Prices are shown before GST.</p>
+    </section>
+
     <section className="marketing-close">
       <div className="marketing-close-art" aria-hidden="true"><span /><span /><span /><Package size={39} strokeWidth={1.2} /></div>
       <h2>Make room for<br /><em>the work that matters.</em></h2>
@@ -183,7 +195,10 @@ export default function LandingPage() {
       <div className="marketing-faq-intro marketing-reveal"><h2>Questions,<br /><em>answered.</em></h2></div>
       <div className="marketing-faq-list marketing-reveal">
         <details><summary>What can I manage in Stockroom?<span>+</span></summary><p>Products and stock, purchases, sales, invoices, payments, returns, and sales reports.</p></details>
-        <details><summary>Do I need special software to get started?<span>+</span></summary><p>No. Stockroom runs in your browser. Create a workspace and start setting up your products.</p></details>
+        <details><summary>Can I bring products from Excel?<span>+</span></summary><p>Yes. Save your product sheet as CSV and import it. You can import up to 250 products at a time. Opening stock is entered separately.</p></details>
+        <details><summary>How many branches and warehouses can I have?<span>+</span></summary><p>Free includes 1 branch and 1 warehouse. Starter includes 1 branch and 3 warehouses. Business includes 5 branches and 10 warehouses.</p></details>
+        <details><summary>Can I export my data?<span>+</span></summary><p>Yes. You can export supported Stockroom records as CSV files.</p></details>
+        <details><summary>What is included in Free?<span>+</span></summary><p>Free is ₹0 forever and includes 2 users, 500 active products, 200 invoices per month, 1 branch, and 1 warehouse.</p></details>
         <details><summary>Can I review the items on a sale?<span>+</span></summary><p>Yes. Open a sale from the sales report to view the items recorded on it.</p></details>
       </div>
     </section>

@@ -86,9 +86,9 @@ export function createAuthClient(options?: {
   startGoogleLink(): Promise<string>;
   unlinkGoogle(): Promise<void>;
   login(email: string, password: string, rememberMe?: boolean): Promise<Session>;
-  signup(input: { email: string; password: string; companyName: string; branchName: string; warehouseName: string }): Promise<Session>;
+  signup(input: { email: string; password: string; companyName: string }): Promise<Session>;
   googleSignupPending(): Promise<{ pending: boolean; email?: string }>;
-  completeGoogleSignup(input: { companyName: string; branchName: string; warehouseName: string }): Promise<Session>;
+  completeGoogleSignup(input: { companyName: string }): Promise<Session>;
   workspace(tenantId: string): Promise<Workspace>;
   salesDiscountSettings(tenantId: string): Promise<{ defaultDiscountPercent: string; canManage: boolean; canReadPrices: boolean }>;
   updateSalesDiscountSettings(tenantId: string, defaultDiscountPercent: string): Promise<{ defaultDiscountPercent: string; canManage: boolean; canReadPrices: boolean }>;

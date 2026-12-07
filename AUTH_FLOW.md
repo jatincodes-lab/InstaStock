@@ -17,21 +17,21 @@ Status: sign-in, session restore, scoped workspace loading, sign-out, password r
 
 1. **Sign-in form** - collect email and password, with password recovery available. The visual may reveal the password field after email entry, but must not call an account-existence endpoint.
 2. **Sign in** - submit email and password together. Return the same generic failure for unknown email, wrong password, disabled user, or unusable membership. On success, open the only active tenant or let the user choose among authorized tenants.
-3. **Create account** - enter email, password, business name, branch name, and warehouse name. Create the user and initial workspace atomically, sign in immediately, and send no verification email.
+3. **Create account** - enter email, password, and business name. Create the user and initial workspace with a `Main Branch` and `Main Warehouse` atomically, sign in immediately, and send no verification email.
 4. **Password recovery request** - email only; always return the same safe response without exposing account status.
 5. **Set a new password** - open a short-lived, single-use email link; enter and confirm a new password; invalidate prior sessions after a successful reset.
 6. **Invite acceptance** - validate a short-lived one-time invite and accept membership. A new invited user sets a password; an existing user must sign in and cannot have their password changed by accepting an invite.
 
-Public signup collects email, password, business name, first branch, and first warehouse. It creates a tenant owner immediately without sending an email or verification link. Require same-origin CSRF protection, rate limits, server-side validation, and an atomic transaction. Do not expose a standalone account-existence lookup. Operator bootstrap remains a one-time recovery path, not normal signup.
+Public signup collects email, password, and business name. It creates a tenant owner and default `Main Branch` and `Main Warehouse` immediately without sending an email or verification link. Require same-origin CSRF protection, rate limits, server-side validation, and an atomic transaction. Do not expose a standalone account-existence lookup. Operator bootstrap remains a one-time recovery path, not normal signup.
 
 ## First-time workspace setup screen
 
-After tenant signup creates the business, first branch, and first warehouse—or an invited owner accepts an invitation—show any remaining authorized setup inside the signed-in product's light, rounded inset shell. Reuse the curved panel framing from the user's first reference: visible neutral outer margin, one large white rounded workspace panel, and the form fully inside it. Keep the bright split-screen canvas for sign-in; setup uses the light product shell and calm form styling.
+After tenant signup creates the business, default branch, and warehouse—or an invited owner accepts an invitation—show any remaining authorized setup inside the signed-in product's light, rounded inset shell. Reuse the curved panel framing from the user's first reference: visible neutral outer margin, one large white rounded workspace panel, and the form fully inside it. Keep the bright split-screen canvas for sign-in; setup uses the light product shell and calm form styling.
 
 1. **Business** — ask only for the business/workspace name (required). Offer currency and timezone as optional-on-screen settings with sensible defaults and the ability to change them later. Do not ask for tax, address, logo, staff, or subscription details at this point.
 2. **First branch** — branch name required; code and address optional. Explain that branches group operating locations.
 3. **First warehouse** — warehouse name required; location/address optional. Associate it with the branch just created. Explain that stock is held in warehouses.
-4. **Ready** — confirm workspace, branch, and warehouse, then enter the dashboard. The dashboard's first-use state guides users to add/import products and enter opening stock. Do not invent sample stock or silently create products.
+4. **Ready** — confirm workspace, branch, and warehouse, then enter the dashboard. When the catalog is empty, offer product CSV import or adding a product, then guide users to enter opening stock. Do not invent sample stock or silently create products.
 
 Keep this as one short guided setup with a visible step indicator, Back/Continue, and a clear “finish later” path where safe. Save each completed step so refresh/re-entry resumes safely; prevent duplicate business/branch/warehouse creation on retry. Do not expose data until membership and setup ownership are validated by the backend.
 
