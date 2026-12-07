@@ -38,6 +38,10 @@
 @media(max-width:560px){.sales-report-filters{grid-template-columns:1fr}.sales-report-pagination{align-items:flex-start;gap:10px;flex-direction:column}.sales-report-pagination>div{width:100%;justify-content:space-between}.sales-report-overlay{padding:10px}.sales-report-dialog{max-height:92vh}.sales-report-order-meta{flex-direction:column;gap:8px}}
 
 .sales-report-heading{margin-bottom:20px}
+.sales-report-filters,.sales-report-metrics,.sales-report-table-card{border-radius:4px}
+.sales-report-range-tabs button,.sales-report-status-tabs button,.sales-report-view{border-radius:3px}
+.sales-report-detail-metrics article{border-radius:4px}
+.sales-report-dialog{border-radius:6px 0 0 6px}
 .sales-report-heading-actions{display:flex;align-items:center;gap:8px}
 .sales-report-filters{display:grid;grid-template-columns:minmax(190px,.8fr) minmax(250px,1.25fr) minmax(240px,1fr);align-items:end;gap:16px;margin:0 0 18px;padding:17px 18px;border:1px solid #e1e9e2;border-radius:13px;background:#fff}
 .sales-report-filters .product-field{min-width:0}
@@ -71,7 +75,7 @@
 .sales-report-view{display:inline-flex;align-items:center;gap:6px;padding:7px 10px;border:0;border-radius:8px;background:#f0f3f1;color:#25382c;font:600 11px/1.2 "Inter Variable",sans-serif;cursor:pointer}
 .sales-report-view:hover{background:#e6eee8}
 .sales-report-overlay{display:flex;justify-content:flex-end;padding:0;background:rgb(23 37 29 / 34%);backdrop-filter:blur(3px)}
-.sales-report-dialog{display:flex;flex-direction:column;width:min(510px,100%);height:100%;max-height:100dvh;border:0;border-left:1px solid #e3e9e4;border-radius:18px 0 0 18px;box-shadow:-18px 0 55px rgb(20 45 31 / 12%)}
+.sales-report-dialog{display:flex;flex-direction:column;width:min(680px,100%);height:100%;max-height:100dvh;border:0;border-left:1px solid #e3e9e4;border-radius:18px 0 0 18px;box-shadow:-18px 0 55px rgb(20 45 31 / 12%)}
 .sales-report-dialog>header{align-items:flex-start;padding:24px 24px 19px}
 .sales-report-dialog>header h2{display:flex;align-items:center;gap:10px;color:#263a2d;font-size:23px;letter-spacing:-.04em}
 .sales-report-dialog>header h2 .sales-report-payment{font-size:9px;letter-spacing:0}
@@ -82,8 +86,12 @@
 .sales-report-detail-metrics article{display:grid;gap:5px;padding:11px 10px;border:1px solid #e3eae4;border-radius:10px;background:#fff}
 .sales-report-detail-metrics article:last-child{background:#f2f6f2}
 .sales-report-detail-metrics article>strong{color:#34483a;font-size:13px;font-variant-numeric:tabular-nums}
-.sales-report-lines-scroll{flex:1}
-.sales-report-lines-scroll table{min-width:550px}
+.sales-report-lines-scroll{flex:1;overflow-x:hidden;overflow-y:auto}
+.sales-report-lines-scroll table{width:100%;min-width:0;table-layout:fixed}
+.sales-report-lines-scroll th:first-child,.sales-report-lines-scroll td:first-child{width:44%;white-space:normal;overflow-wrap:anywhere}
+.sales-report-lines-scroll th:nth-child(2),.sales-report-lines-scroll td:nth-child(2){width:20%;white-space:nowrap}
+.sales-report-lines-scroll th:nth-child(3),.sales-report-lines-scroll td:nth-child(3){width:16%;white-space:nowrap}
+.sales-report-lines-scroll th:nth-child(4),.sales-report-lines-scroll td:nth-child(4){width:20%;white-space:nowrap}
 .sales-report-lines-scroll th,.sales-report-lines-scroll td{padding:12px 14px;font-size:11px}
 .sales-report-lines-scroll th{background:#f6f8f6;text-transform:none;letter-spacing:0}
 .sales-report-totals{margin-top:auto;padding-top:15px}
