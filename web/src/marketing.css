@@ -54,7 +54,7 @@
 .marketing-eyebrow { justify-content: center; color: #52668e; }
 .marketing-eyebrow > span { width: 7px; height: 7px; border-radius: 50%; background: #54bda2; box-shadow: 0 0 0 4px #54bda21c; }
 .marketing-hero h1, .marketing-intro h2, .marketing-workflows h2, .marketing-report h2, .marketing-close h2, .marketing-faq h2 { margin: 20px 0 0; color: var(--marketing-ink); font-family: "Plus Jakarta Sans Variable", "Inter Variable", sans-serif; font-size: clamp(44px, 6.2vw, 82px); font-weight: 650; line-height: .99; letter-spacing: -.075em; text-wrap: balance; }
-.marketing-hero h1 em, .marketing-intro h2 em, .marketing-workflows h2 em, .marketing-report h2 em, .marketing-close h2 em, .marketing-faq h2 em { color: var(--marketing-blue); font-style: normal; }
+.marketing-hero h1 em, .marketing-intro h2 em, .marketing-workflows h2 em, .marketing-report h2 em, .marketing-close h2 em, .marketing-faq h2 em { display: inline-block; color: var(--marketing-blue); font-family: "Caveat Variable", "Segoe Script", cursive; font-size: 1.24em; font-style: normal; font-weight: 600; letter-spacing: -.045em; line-height: .82; transform: translateY(.04em) rotate(-1.5deg); }
 .marketing-hero-subtitle { max-width: 520px; margin: 19px auto 0; color: var(--marketing-muted); font-size: 15px; line-height: 1.7; }
 .marketing-hero-actions { display: flex; align-items: center; justify-content: center; gap: 21px; margin-top: 25px; }
 .marketing-text-link, .marketing-inline-link { display: inline-flex; align-items: center; gap: 8px; color: #42516c !important; font-size: 12px; font-weight: 700; }

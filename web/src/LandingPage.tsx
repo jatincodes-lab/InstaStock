@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, ArrowUpRight, Check, Menu, Package, Receipt, Rot
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
+import "@fontsource-variable/caveat";
 import "./marketing.css";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -28,8 +29,8 @@ export default function LandingPage() {
           scrollTrigger: {
             trigger: hero,
             start: "top top",
-            end: "+=760",
-            scrub: 1,
+            end: "+=420",
+            scrub: 0.2,
             pin: true,
             anticipatePin: 1,
           },
@@ -42,10 +43,10 @@ export default function LandingPage() {
       }
 
       page.querySelectorAll<HTMLElement>(".marketing-reveal").forEach((element) => {
-        gsap.fromTo(element, { y: 28, autoAlpha: 0 }, {
+        gsap.fromTo(element, { y: 18, autoAlpha: 0 }, {
           y: 0,
           autoAlpha: 1,
-          duration: 0.7,
+          duration: 0.5,
           ease: "power2.out",
           scrollTrigger: { trigger: element, start: "top 86%", once: true },
         });
@@ -53,11 +54,11 @@ export default function LandingPage() {
 
       page.querySelectorAll<HTMLElement>("[data-marketing-stagger]").forEach((group) => {
         const items = group.querySelectorAll<HTMLElement>("[data-marketing-stagger-item]");
-        gsap.fromTo(items, { y: 24, autoAlpha: 0 }, {
+        gsap.fromTo(items, { y: 18, autoAlpha: 0 }, {
           y: 0,
           autoAlpha: 1,
-          duration: 0.6,
-          stagger: 0.12,
+          duration: 0.5,
+          stagger: 0.08,
           ease: "power2.out",
           scrollTrigger: { trigger: group, start: "top 82%", once: true },
         });
