@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowDown, ArrowRight, ArrowUpRight, Check, Menu, Package, Receipt, RotateCcw, ShoppingBag, TrendingUp, Warehouse, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight, Check, Menu, Package, Receipt, TrendingUp, X } from "lucide-react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
@@ -147,14 +147,7 @@ export default function LandingPage() {
         <p>Products, purchases, sales, invoices, payments and returns belong to the same business. Stockroom keeps those records close together.</p>
         <a className="marketing-inline-link" href={signupHref}>Explore Stockroom <ArrowRight size={16} /></a>
       </div>
-      <div className="marketing-flow-board marketing-reveal" aria-label="Inventory workflow illustration">
-        <div className="marketing-flow-line"><span /><span /><span /></div>
-        <div className="marketing-flow-node marketing-flow-node--one"><span><Package size={20} /></span><small>PRODUCTS</small></div>
-        <div className="marketing-flow-node marketing-flow-node--two"><span><Warehouse size={20} /></span><small>STOCK</small></div>
-        <div className="marketing-flow-node marketing-flow-node--three"><span><ShoppingBag size={20} /></span><small>SALES</small></div>
-        <div className="marketing-flow-doc"><Receipt size={17} /><span>INVOICE</span><i /><i /></div>
-        <div className="marketing-flow-return"><RotateCcw size={15} /><span>RETURNS STAY LINKED</span></div>
-      </div>
+      <img className="marketing-workflows-image marketing-reveal" src="/stockroom-records-linked.svg" alt="Stockroom links products, stock dispatches, unpaid invoices, and returns" />
     </section>
 
     <section className="marketing-report">
