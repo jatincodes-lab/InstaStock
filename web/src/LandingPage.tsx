@@ -30,12 +30,12 @@ export default function LandingPage() {
       const heroVisual = page.querySelector<HTMLElement>(".marketing-hero-visual");
 
       if (hero && heroVisual) {
-        gsap.fromTo(heroVisual, { y: 90, scale: 0.94, autoAlpha: 0.65 }, {
+        gsap.fromTo(heroVisual, { y: 170, scale: 0.9, autoAlpha: 0.7 }, {
           y: 0,
           scale: 1,
           autoAlpha: 1,
           ease: "none",
-          scrollTrigger: { trigger: heroVisual, start: "top 92%", end: "top 48%", scrub: 0.2 },
+          scrollTrigger: { trigger: hero, start: "top top", end: "+=320", scrub: 0.25 },
         });
       }
 

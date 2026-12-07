@@ -180,9 +180,11 @@
 .hero-secondary:hover { background: #edf8f1; }
 .marketing-hero-stack { position: relative; isolation: isolate; width: min(1080px, calc(100vw - 100px)); margin-top: 38px; }
 .marketing-hero-stack::before, .marketing-hero-stack::after { content: ''; position: absolute; inset: 0; border-radius: 24px; }
-.marketing-hero-stack::before { z-index: -2; background: #a9dfbb; transform: rotate(-4deg) translateY(-8px); }
-.marketing-hero-stack::after { z-index: -1; background: #35b982; transform: rotate(3deg) translateY(-4px); }
+.marketing-hero-stack::before { z-index: -2; background: #a9dfbb; transform: rotate(-4deg) translate(-4px,-8px); animation: hero-accent-drift-back 5s ease-in-out infinite alternate; }
+.marketing-hero-stack::after { z-index: -1; background: #35b982; transform: rotate(3deg) translate(6px,-4px); animation: hero-accent-drift-front 4.4s ease-in-out infinite alternate; }
 .marketing-hero-stack .marketing-hero-visual { position: relative; z-index: 1; width: 100%; margin: 0; border-radius: 24px; }
+@keyframes hero-accent-drift-back { to { transform: rotate(-2.5deg) translate(8px,-8px); } }
+@keyframes hero-accent-drift-front { to { transform: rotate(1.5deg) translate(-8px,-4px); } }
 .dashboard-story, .snapshot-section { width: min(1160px, calc(100% - 64px)); margin: 0 auto; padding: 150px 0; }
 .dashboard-story-heading, .snapshot-heading { text-align: center; }
 .dashboard-story-heading > p, .snapshot-heading > p { margin: 0 0 22px; color: #40825d; font-size: 10px; font-weight: 800; letter-spacing: 1.5px; }
@@ -246,6 +248,9 @@
   .snapshot-rows article { grid-template-columns: 54px 1fr; gap: 14px; }
   .snapshot-icon { width: 52px; height: 52px; border-radius: 13px; }
   .snapshot-rows article > div { grid-column: 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .marketing-hero-stack::before, .marketing-hero-stack::after { animation: none; }
 }
 
 .marketing-header { top: 18px; width: min(1440px, calc(100% - 64px)); min-height: 66px; padding: 8px 12px 8px 20px; border-color: transparent; border-radius: 18px; background: #ffffffed; box-shadow: 0 8px 28px #193a2708; }
