@@ -269,3 +269,129 @@
   .marketing-nav { padding: 7px; }
   .marketing-header.is-scrolled .marketing-nav { padding: 7px; }
 }
+
+/* Privy-inspired product story, using Stockroom's own imagery and green. */
+.marketing-page { background: #f7f9f7; color: #14231a; }
+.marketing-header { width: min(1460px, calc(100% - 72px)); top: 16px; min-height: 68px; padding: 8px 12px 8px 18px; border: 1px solid #e7ebe7; border-radius: 16px; background: #ffffffed; box-shadow: 0 12px 34px #1837250b; }
+.marketing-nav { gap: clamp(16px,2vw,30px); padding: 9px 14px; background: #f6f8f6; color: #3d5345; font-size: 12px; }
+.marketing-nav a:hover { color: #078a5d; background: transparent; }
+.marketing-header.is-scrolled { width: min(960px, calc(100% - 56px)); min-height: 56px; border-color: #dce8df; background: #f8fcf9e8; }
+.marketing-header.is-scrolled .marketing-brand > span:last-child { max-width: 130px; opacity: 1; }
+.marketing-header.is-scrolled .marketing-brand { gap: 7px; }
+.marketing-header.is-scrolled .marketing-nav { background: transparent; }
+.marketing-hero { min-height: 100svh; padding-top: clamp(150px,18vh,194px); background: #f7f9f7; }
+.marketing-hero-copy { width: min(1120px,100%); }
+.marketing-hero h1 { max-width: 1100px; font-size: clamp(54px,7.4vw,100px); line-height: .98; letter-spacing: -.075em; }
+.marketing-hero h1 em { color: #078a5d; font-size: 1.02em; letter-spacing: -.045em; }
+.hero-description { max-width: 690px; margin-top: 24px; color: #607066; font-size: 16px; line-height: 1.75; }
+.marketing-hero-stage-track { height: 130svh; margin-top: clamp(62px,9vh,104px); }
+.marketing-hero-stack { width: min(1240px,calc(100vw - 96px),150svh); }
+.marketing-hero-stack::before { background: #d5eee0; }
+.marketing-hero-stack::after { background: #a9d9bc; }
+.marketing-hero-visual { border-color: #dce5de; border-radius: 12px; background: #edf3ee; box-shadow: 0 30px 90px #18372512; }
+.marketing-hero-stack .marketing-hero-visual { border-radius: 12px; }
+.marketing-dashboard-image { object-fit: contain; }
+.marketing-intro { width: min(1180px,calc(100% - 72px)); padding: 156px 0 72px; }
+.marketing-intro-copy { max-width: 920px; margin: 0 auto; text-align: center; }
+.marketing-intro h2,.marketing-workflows h2,.marketing-report h2,.marketing-close h2,.marketing-faq h2 { color: #14231a; font-size: clamp(46px,6.2vw,78px); letter-spacing: -.07em; }
+.marketing-intro-copy p,.marketing-workflows-copy > p,.marketing-report-copy > p { max-width: 570px; margin: 24px auto 0; color: #617067; font-size: 16px; line-height: 1.75; }
+.marketing-workflows { grid-template-columns: minmax(0,.82fr) minmax(0,1.18fr); gap: clamp(56px,9vw,140px); padding: 112px max(36px,calc((100vw - 1280px)/2)); background: #eef3ef; }
+.marketing-workflows-copy { max-width: 520px; }
+.marketing-workflows-copy > p { margin-left: 0; }
+.marketing-workflows-image { border: 1px solid #dce5de; border-radius: 8px; box-shadow: 0 24px 70px #1837250b; }
+.marketing-inline-link { color: #087f55 !important; }
+.dashboard-story,.snapshot-section { width: min(1280px,calc(100% - 72px)); padding: 150px 0; }
+.dashboard-story-heading h2,.snapshot-heading h2 { color: #14231a; font-size: clamp(48px,6.5vw,82px); letter-spacing: -.075em; }
+.dashboard-story-heading h2 em,.snapshot-heading h2 em,.marketing-intro h2 em,.marketing-workflows h2 em,.marketing-report h2 em,.marketing-close h2 em,.marketing-faq h2 em { color: #078a5d; }
+.product-tour { gap: clamp(90px,12vw,170px); margin-top: 110px; }
+.product-tour-row,.product-tour-row--reverse { grid-template-columns: minmax(0,1fr) minmax(0,1.35fr); gap: clamp(42px,7vw,110px); }
+.product-tour-row--reverse { grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); }
+.product-tour-row img { border: 1px solid #dce5de; border-radius: 8px; box-shadow: 0 28px 74px #1837250c; }
+.product-tour-copy h3 { color: #18291e; font-size: clamp(32px,3.5vw,48px); letter-spacing: -.065em; }
+.product-tour-copy p { margin-top: 20px; color: #617067; font-size: 15px; line-height: 1.8; }
+.marketing-report { grid-template-columns: minmax(0,.78fr) minmax(0,1.22fr); gap: clamp(48px,8vw,120px); width: min(1280px,calc(100% - 72px)); padding: 132px 0; }
+.marketing-report-image { border-color: #dce5de; border-radius: 8px; box-shadow: 0 28px 74px #1837250c; }
+.marketing-report-points { gap: 16px; margin-top: 32px; color: #43574a; font-size: 13px; }
+.snapshot-section { padding-top: 110px; }
+.snapshot-heading > p { color: #087f55; }
+.snapshot-heading > span { max-width: 570px; margin-top: 24px; color: #617067; font-size: 16px; }
+.snapshot-rows { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin-top: 70px; border-top: 1px solid #d9e3dc; border-bottom: 1px solid #d9e3dc; }
+.snapshot-rows article { display: flex; min-height: 230px; flex-direction: column; align-items: flex-start; gap: 24px; padding: 30px 28px; border: 0; border-right: 1px solid #d9e3dc; }
+.snapshot-rows article:last-child { border-right: 0; }
+.snapshot-icon { width: 46px; height: 46px; border-radius: 8px; background: #e6f2e9; color: #168657; }
+.snapshot-rows h3 { color: #1d3023; font-size: 19px; letter-spacing: -.035em; }
+.snapshot-rows p { max-width: 290px; color: #65736a; font-size: 13px; line-height: 1.7; }
+.marketing-pricing { width: min(1280px,calc(100% - 72px)); padding: 150px 0; }
+.marketing-pricing-heading h2 { color: #14231a; font-size: clamp(48px,6.4vw,82px); }
+.marketing-pricing-heading > p { max-width: 410px; color: #617067; font-size: 15px; }
+.marketing-pricing-grid { gap: 18px; }
+.marketing-plan { padding: 32px; border-color: #dce5de; border-radius: 8px; box-shadow: none; }
+.marketing-plan--featured { border-color: #70bd91; box-shadow: 0 18px 50px #1837250a; }
+.marketing-plan ul { color: #34483a; font-size: 13px; }
+.marketing-plan-coming { border-radius: 5px; }
+.marketing-close { min-height: 480px; background: #12271b; }
+.marketing-close h2 { color: #f4f8f4; font-size: clamp(48px,6.8vw,84px); }
+.marketing-close > p { color: #bdcfc2; font-size: 15px; }
+.marketing-close-art { opacity: .08; }
+.marketing-button--light { border-color: #10b981; background: #10b981; color: #0c1811 !important; }
+.marketing-faq { width: min(1160px,calc(100% - 72px)); gap: clamp(52px,9vw,130px); padding: 142px 0; }
+.marketing-faq h2 { margin-top: 0; font-size: clamp(46px,6vw,74px); }
+.marketing-faq-list summary { min-height: 76px; color: #1e3325; font-size: 14px; }
+.marketing-faq-list details p { color: #617067; font-size: 13px; }
+.marketing-footer { min-height: 100px; padding-right: max(36px,calc((100vw - 1280px)/2)); padding-left: max(36px,calc((100vw - 1280px)/2)); border-color: #e1e8e2; }
+@media(max-width:850px){
+  .marketing-header { width: calc(100% - 32px); }
+  .marketing-hero { min-height: 760px; padding-top: 140px; }
+  .marketing-hero-stage-track { height: 120svh; margin-top: 58px; }
+  .marketing-intro { width: calc(100% - 48px); padding-top: 110px; }
+  .marketing-workflows,.marketing-report { grid-template-columns: 1fr; gap: 42px; padding: 88px 24px; }
+  .marketing-workflows-copy > p { margin-left: auto; }
+  .marketing-report { width: auto; }
+  .product-tour-row,.product-tour-row--reverse { grid-template-columns: 1fr 1fr; gap: 28px; }
+  .snapshot-rows { grid-template-columns: 1fr; }
+  .snapshot-rows article { min-height: 0; flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid #d9e3dc; }
+  .snapshot-rows article:last-child { border-bottom: 0; }
+  .marketing-pricing,.dashboard-story,.snapshot-section { width: calc(100% - 48px); }
+}
+@media(max-width:520px){
+  .marketing-header { width: calc(100% - 24px); min-height: 58px; padding-left: 10px; }
+  .marketing-header.is-scrolled { width: calc(100% - 24px); }
+  .marketing-nav { background: #fff; }
+  .marketing-hero { min-height: 680px; padding: 122px 18px 0; }
+  .marketing-hero h1 { font-size: clamp(42px,11vw,58px); }
+  .hero-description { margin-top: 18px; font-size: 14px; }
+  .marketing-hero-stage-track { height: 100svh; margin-top: 48px; }
+  .marketing-hero-stack { width: calc(100vw - 38px); }
+  .marketing-intro,.dashboard-story,.snapshot-section,.marketing-pricing,.marketing-faq { width: calc(100% - 36px); padding: 84px 0; }
+  .marketing-intro h2,.marketing-workflows h2,.marketing-report h2,.marketing-faq h2 { font-size: 43px; }
+  .marketing-intro-copy p,.marketing-workflows-copy > p,.marketing-report-copy > p { font-size: 14px; }
+  .marketing-workflows,.marketing-report { padding: 76px 18px; }
+  .product-tour { gap: 64px; margin-top: 60px; }
+  .product-tour-row,.product-tour-row--reverse { grid-template-columns: 1fr; gap: 22px; }
+  .product-tour-row--reverse img { order: 2; }
+  .product-tour-copy h3 { font-size: 34px; }
+  .snapshot-rows { margin-top: 42px; }
+  .snapshot-rows article { padding: 22px 10px; }
+  .marketing-pricing-heading h2,.dashboard-story-heading h2,.snapshot-heading h2 { font-size: 45px; }
+  .marketing-plan { padding: 24px; }
+  .marketing-close { min-height: 410px; padding: 72px 18px; }
+  .marketing-close h2 { font-size: 44px; }
+  .marketing-faq { grid-template-columns: 1fr; gap: 35px; }
+  .marketing-footer { padding: 22px 18px; }
+}
+
+/* Keep the first view open; the compact glass navigation appears after scrolling. */
+.marketing-header { border-color: transparent; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.marketing-nav { border: 1px solid #edf1ed; background: #f6f8f6; }
+.marketing-header.is-scrolled { border-color: #ffffffc9; background: #f6fbf7df; box-shadow: 0 12px 36px #193a2718, inset 0 1px #ffffffd9; -webkit-backdrop-filter: blur(22px) saturate(155%); backdrop-filter: blur(22px) saturate(155%); }
+.marketing-header.is-scrolled .marketing-nav { border-color: transparent; background: transparent; }
+.marketing-hero { background: radial-gradient(ellipse at 50% 88%, #edf7f0 0%, #f7f9f7 48%, #fff 84%); }
+.marketing-hero h1 { max-width: 1100px; }
+.marketing-hero-stage { overflow: visible; }
+.marketing-hero-visual { border-radius: 12px; }
+.marketing-dashboard-image { object-fit: contain; }
+.marketing-workflows,.marketing-report { scroll-margin-top: 90px; }
+@media(max-width:850px){
+  .marketing-nav { border-color: #e7eee8; background: #fff; }
+  .marketing-header.is-scrolled { border-color: #ffffffc9; }
+}

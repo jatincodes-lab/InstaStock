@@ -78,11 +78,11 @@ export default function LandingPage() {
         {menuOpen ? <X size={20} /> : <Menu size={20} />}
       </button>
       <nav className={`marketing-nav${menuOpen ? " is-open" : ""}`} aria-label="Main navigation">
+        <a href="#workflows" onClick={() => setMenuOpen(false)}>Products</a>
         <a href="#how-it-works" onClick={() => setMenuOpen(false)}>How it works</a>
-        <a href="#workflows" onClick={() => setMenuOpen(false)}>What you can manage</a>
-        <a href="#sales-report" onClick={() => setMenuOpen(false)}>Sales reports</a>
+        <a href="#sales-report" onClick={() => setMenuOpen(false)}>Reports</a>
+        <a href="#faq" onClick={() => setMenuOpen(false)}>Resources</a>
         <a href="#pricing" onClick={() => setMenuOpen(false)}>Pricing</a>
-        <a href="#faq" onClick={() => setMenuOpen(false)}>FAQs</a>
         <a className="marketing-mobile-signin" href={signinHref}>Sign in</a>
       </nav>
       <div className="marketing-nav-actions">
@@ -147,12 +147,12 @@ export default function LandingPage() {
       <img className="marketing-report-image marketing-reveal" src="/sales-detail.png" alt="Stockroom sales order details with dispatched items, totals, invoice, and print controls" />
     </section>
 
-    <section className="snapshot-section" aria-labelledby="snapshot-title">
-      <div className="snapshot-heading marketing-reveal"><p>A DASHBOARD SNAPSHOT</p><h2 id="snapshot-title">Your workspace,<br /><em>at a glance.</em></h2><span>Example figures from the dashboard shown above.</span></div>
+    <section className="snapshot-section" id="snapshot" aria-labelledby="snapshot-title">
+      <div className="snapshot-heading marketing-reveal"><h2 id="snapshot-title">Every part of the day,<br /><em>in one clear view.</em></h2><span>Inventory, orders, invoices, and payments work together in one place.</span></div>
       <div className="snapshot-rows" data-marketing-stagger>
-        <article data-marketing-stagger-item><span className="snapshot-icon"><TrendingUp size={26} /></span><strong>₹5.2K</strong><div><h3>Sales invoiced</h3><p>See the value of sales invoiced this month.</p></div></article>
-        <article data-marketing-stagger-item><span className="snapshot-icon"><Receipt size={26} /></span><strong>₹4.9K</strong><div><h3>Unpaid balance</h3><p>Keep outstanding invoices in sight.</p></div></article>
-        <article data-marketing-stagger-item><span className="snapshot-icon"><Package size={26} /></span><strong>₹9.7K</strong><div><h3>Stock value</h3><p>Understand the value of inventory on hand.</p></div></article>
+        <article data-marketing-stagger-item><span className="snapshot-icon"><Package size={26} /></span><div><h3>Know what’s available</h3><p>Check stock by branch and warehouse, then trace each movement.</p></div></article>
+        <article data-marketing-stagger-item><span className="snapshot-icon"><TrendingUp size={26} /></span><div><h3>Keep every sale moving</h3><p>Follow orders from confirmation through dispatch and invoicing.</p></div></article>
+        <article data-marketing-stagger-item><span className="snapshot-icon"><Receipt size={26} /></span><div><h3>See what’s still owed</h3><p>Review payments and customer balances without chasing records.</p></div></article>
       </div>
     </section>
 
