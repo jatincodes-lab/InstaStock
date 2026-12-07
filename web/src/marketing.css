@@ -175,9 +175,6 @@
 .marketing-hero h1 { max-width: 1000px; margin: 0 auto; font-size: clamp(42px,5.2vw,70px); line-height: 1.04; letter-spacing: -.065em; }
 .marketing-hero h1 em { color: #079667; font-family: "Caveat Variable", "Segoe Script", cursive; font-size: 1.08em; font-style: normal; font-weight: 600; letter-spacing: -.035em; line-height: 1; }
 .hero-description { max-width: 720px; margin: 18px auto 0; color: #607167; font-size: 15px; line-height: 1.6; }
-.hero-actions { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 24px; }
-.hero-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 0 20px; border: 1px solid #c8ddd0; border-radius: 12px; background: #fff; color: #284735 !important; font-size: 13px; font-weight: 700; }
-.hero-secondary:hover { background: #edf8f1; }
 .marketing-hero-stack { position: relative; isolation: isolate; width: min(1080px, calc(100vw - 100px)); margin-top: 38px; }
 .marketing-hero-stack::before, .marketing-hero-stack::after { content: ''; position: absolute; inset: 0; border-radius: 24px; }
 .marketing-hero-stack::before { z-index: -2; background: #a9dfbb; transform: rotate(-4deg) translate(-4px,-8px); animation: hero-accent-drift-back 5s ease-in-out infinite alternate; }
@@ -239,8 +236,6 @@
 @media (max-width: 520px) {
   .marketing-hero { min-height: 620px; }
   .hero-description { font-size: 13px; }
-  .hero-actions { gap: 8px; }
-  .hero-secondary, .hero-actions .marketing-button { padding: 0 13px; font-size: 11px; }
   .marketing-hero-stack { width: calc(100vw - 36px); margin-top: 42px; }
   .dashboard-story, .snapshot-section { width: calc(100% - 36px); padding: 78px 0; }
   .marketing-pricing { width: calc(100% - 36px); padding: 78px 0; }
@@ -253,8 +248,8 @@
   .marketing-hero-stack::before, .marketing-hero-stack::after { animation: none; }
 }
 
-.marketing-header { top: 18px; width: min(1440px, calc(100% - 64px)); min-height: 66px; padding: 8px 12px 8px 20px; border-color: transparent; border-radius: 18px; background: #ffffffed; box-shadow: 0 8px 28px #193a2708; }
-.marketing-nav { padding: 10px 18px; border-radius: 12px; background: #f7f8f7; transition: background .25s ease, padding .25s ease; }
+.marketing-header { top: 18px; width: min(1440px, calc(100% - 64px)); min-height: 66px; padding: 8px 12px 8px 20px; border-color: transparent; border-radius: 18px; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.marketing-nav { padding: 10px 18px; border-radius: 12px; background: transparent; transition: background .25s ease, padding .25s ease; }
 .marketing-header.is-scrolled { top: 12px; width: min(900px, calc(100% - 48px)); min-height: 58px; padding: 6px 10px 6px 16px; border-color: #ffffffa8; border-radius: 999px; background: #f4faf5c9; box-shadow: 0 12px 36px #193a2718, inset 0 1px #ffffffd9; -webkit-backdrop-filter: blur(22px) saturate(155%); backdrop-filter: blur(22px) saturate(155%); }
 .marketing-header.is-scrolled .marketing-nav { gap: clamp(12px, 1.8vw, 24px); padding: 8px 12px; background: transparent; }
 .marketing-header.is-scrolled .marketing-brand { gap: 7px; }

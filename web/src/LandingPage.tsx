@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowDown, ArrowRight, ArrowUpRight, Check, Menu, Package, Receipt, TrendingUp, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, Menu, Package, Receipt, TrendingUp, X } from "lucide-react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
@@ -30,7 +30,7 @@ export default function LandingPage() {
       const heroVisual = page.querySelector<HTMLElement>(".marketing-hero-visual");
 
       if (hero && heroVisual) {
-        gsap.fromTo(heroVisual, { y: 170, scale: 0.9, autoAlpha: 0.7 }, {
+        gsap.fromTo(heroVisual, { y: 300, scale: 0.9, autoAlpha: 0.7 }, {
           y: 0,
           scale: 1,
           autoAlpha: 1,
@@ -95,7 +95,6 @@ export default function LandingPage() {
       <div className="marketing-hero-copy">
         <h1 id="marketing-title">Manage stock, orders, and <em>payments in one place.</em></h1>
         <p className="hero-description">See what’s available at each warehouse, what’s waiting to ship, and which invoices are still unpaid.</p>
-        <div className="hero-actions"><a className="marketing-button" href={signupHref}>Start free <ArrowRight size={16} /></a><a className="hero-secondary" href="#sales-report">Preview the dashboard <ArrowDown size={15} /></a></div>
       </div>
 
       <div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" src="/dashboard-preview.png" alt="Stockroom business dashboard with sales, stock, and recent activity" /></div></div>
