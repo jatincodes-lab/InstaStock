@@ -120,15 +120,15 @@ export default function LandingPage() {
       <div className="dashboard-story-heading marketing-reveal"><h2>See what sold.<br /><em>See what’s owed.</em></h2></div>
       <div className="product-tour" data-marketing-stagger>
         <article className="product-tour-row" id="sales-orders" data-marketing-stagger-item>
-          <div className="product-tour-copy"><h3>Keep every order moving.</h3><p>Review customer orders, check dispatch status, and open a sale to see every detail.</p></div>
+          <div className="product-tour-copy"><h3>Keep every <em>order</em> moving.</h3><p>Review customer orders, check dispatch status, and open a sale to see every detail.</p></div>
           <img src="/sales-orders.png" alt="Stockroom sales orders showing customer orders and dispatch status" />
         </article>
         <article className="product-tour-row product-tour-row--reverse" id="stock-on-hand" data-marketing-stagger-item>
           <img src="/stock-on-hand.png" alt="Stockroom on hand inventory with a table of posted stock movements" />
-          <div className="product-tour-copy"><h3>Know where stock moved.</h3><p>Check current quantities and trace posted stock movements across your locations.</p></div>
+          <div className="product-tour-copy"><h3>Know where <em>stock</em> moved.</h3><p>Check current quantities and trace posted stock movements across your locations.</p></div>
         </article>
         <article className="product-tour-row" id="customer-analysis" data-marketing-stagger-item>
-          <div className="product-tour-copy"><h3>Understand each account.</h3><p>Compare invoiced sales, payments received, and outstanding balances by customer.</p></div>
+          <div className="product-tour-copy"><h3>Understand each <em>account</em>.</h3><p>Compare invoiced sales, payments received, and outstanding balances by customer.</p></div>
           <img src="/customer-analysis.png" alt="Stockroom customer analysis report showing sales, payments, and outstanding balances" />
         </article>
       </div>
