@@ -19,7 +19,7 @@ function routeScreen(): Screen {
   if (path === "/") {
     const query = new URLSearchParams(window.location.search);
     const requestedScreen = query.get("screen");
-    if (["signup", "forgot", "reset"].includes(requestedScreen || "")) return requestedScreen as Screen;
+    if (["signin", "signup", "forgot", "reset"].includes(requestedScreen || "")) return requestedScreen as Screen;
     if (query.get("google_signup") === "1") return "signup";
     if (query.has("google_error") || query.has("google_link_error") || query.has("google_linked")) return "signin";
     return "landing";
@@ -268,7 +268,7 @@ export default function App() {
   if (screen === "landing" && !session && !checkingGoogleSignup) return <Suspense fallback={null}><LandingPage /></Suspense>;
 
   function navigate(next: "signin" | "signup" | "forgot" | "reset") {
-    const path = next === "signin" ? "/login" : `/?screen=${next}`;
+    const path = `/?screen=${next}`;
     window.history.pushState(null, "", path);
     setScreen(next);
     setPassword("");
@@ -278,7 +278,7 @@ export default function App() {
   }
 
   function returnHome() {
-    window.history.replaceState(null, "", "/login");
+    window.history.replaceState(null, "", "/?screen=signin");
     setScreen(session ? "signedin" : "signin");
     setMessage("");
   }

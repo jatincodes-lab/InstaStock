@@ -9,6 +9,7 @@ import "./marketing.css";
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
 const signupHref = "/?screen=signup";
+const signinHref = "/?screen=signin";
 
 export default function LandingPage() {
   const pageRef = useRef<HTMLElement>(null);
@@ -89,7 +90,7 @@ export default function LandingPage() {
         <a href="#faq" onClick={() => setMenuOpen(false)}>FAQs</a>
       </nav>
       <div className="marketing-nav-actions">
-        <a className="marketing-login-link" href="/login">Sign in</a>
+        <a className="marketing-login-link" href={signinHref}>Sign in</a>
         <a className="marketing-button marketing-button--small" href={signupHref}>Start free <ArrowUpRight size={15} /></a>
       </div>
     </header>
@@ -202,7 +203,7 @@ export default function LandingPage() {
     <footer className="marketing-footer">
       <a className="marketing-brand" href="/" aria-label="Stockroom home"><span className="marketing-brand-mark"><Package size={17} strokeWidth={2.1} /></span><span>stockroom<span className="marketing-brand-dot">.</span></span></a>
       <span>Inventory that keeps the day in view.</span>
-      <div><a href="/login">Sign in</a><a href={signupHref}>Create an account</a></div>
+      <div><a href={signinHref}>Sign in</a><a href={signupHref}>Create an account</a></div>
     </footer>
   </main>;
 }
