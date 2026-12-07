@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, CircleAlert, Home, KeyRound, LogOut, Package, ShieldAlert } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -9,9 +9,10 @@ import Dashboard from "./Dashboard";
 import type { Workspace } from "./Workspace";
 import StockDesk from "./StockDesk";
 
-type Screen = "signin" | "signup" | "forgot" | "reset" | "signedin" | "notfound" | "restricted";
+type Screen = "landing" | "signin" | "signup" | "forgot" | "reset" | "signedin" | "notfound" | "restricted";
 type SignupValues = { companyName: string; branchName: string; warehouseName: string };
 const auth = createAuthClient();
+const LandingPage = lazy(() => import("./LandingPage"));
 
 function routeScreen(): Screen {
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
@@ -20,12 +21,14 @@ function routeScreen(): Screen {
     const requestedScreen = query.get("screen");
     if (["signup", "forgot", "reset"].includes(requestedScreen || "")) return requestedScreen as Screen;
     if (query.get("google_signup") === "1") return "signup";
+    if (query.has("google_error") || query.has("google_link_error") || query.has("google_linked")) return "signin";
+    return "landing";
   }
+  if (path === "/login") return "signin";
   if (path === "/reset-password") return "reset";
   if (path === "/forgot-password") return "forgot";
   if (path === "/signup") return "signup";
   if (path === "/access-denied") return "restricted";
-  if (path === "/") return "signin";
   return "notfound";
 }
 
@@ -262,8 +265,10 @@ export default function App() {
     return () => { active = false; window.removeEventListener("popstate", onPopState); };
   }, []);
 
+  if (screen === "landing" && !session && !checkingGoogleSignup) return <Suspense fallback={null}><LandingPage /></Suspense>;
+
   function navigate(next: "signin" | "signup" | "forgot" | "reset") {
-    const path = next === "signin" ? "/" : `/?screen=${next}`;
+    const path = next === "signin" ? "/login" : `/?screen=${next}`;
     window.history.pushState(null, "", path);
     setScreen(next);
     setPassword("");
@@ -273,7 +278,7 @@ export default function App() {
   }
 
   function returnHome() {
-    window.history.replaceState(null, "", "/");
+    window.history.replaceState(null, "", "/login");
     setScreen(session ? "signedin" : "signin");
     setMessage("");
   }

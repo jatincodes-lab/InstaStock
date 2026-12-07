@@ -1,0 +1,224 @@
+.marketing-page {
+  --marketing-ink: #15213a;
+  --marketing-muted: #65728a;
+  --marketing-line: #e3e8f1;
+  --marketing-blue: #315dfb;
+  --marketing-blue-dark: #2046d4;
+  --marketing-paper: #f5f7fb;
+  min-height: 100vh;
+  overflow: clip;
+  background: #fff;
+  color: var(--marketing-ink);
+  font-family: "Inter Variable", Inter, sans-serif;
+}
+
+.marketing-page a { color: inherit; text-decoration: none; }
+.marketing-page button { font: inherit; }
+.marketing-page :focus-visible { outline: 3px solid #315dfb80; outline-offset: 4px; }
+
+.marketing-header {
+  position: fixed;
+  z-index: 20;
+  top: 14px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: min(1240px, calc(100% - 48px));
+  min-height: 60px;
+  padding: 8px 10px 8px 17px;
+  border: 1px solid #e8ebf1;
+  border-radius: 18px;
+  background: #ffffffed;
+  box-shadow: 0 8px 30px #1a2b4b0b;
+  transform: translateX(-50%);
+  backdrop-filter: blur(14px);
+}
+
+.marketing-brand { display: inline-flex; align-items: center; gap: 9px; color: #112343; font-size: 16px; font-weight: 750; letter-spacing: -.65px; }
+.marketing-brand-mark { display: grid; width: 31px; height: 31px; place-items: center; border-radius: 10px; background: var(--marketing-blue); color: #fff; }
+.marketing-brand-dot { color: var(--marketing-blue); }
+.marketing-nav { display: flex; align-items: center; gap: clamp(18px, 2.3vw, 33px); color: #667189; font-size: 11px; font-weight: 600; }
+.marketing-nav a, .marketing-login-link, .marketing-footer a { transition: color .18s ease; }
+.marketing-nav a:hover, .marketing-login-link:hover, .marketing-footer a:hover { color: var(--marketing-blue); }
+.marketing-nav-actions { display: flex; align-items: center; gap: 16px; }
+.marketing-login-link { color: #47536a; font-size: 11px; font-weight: 650; }
+.marketing-button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 0 20px; border: 1px solid var(--marketing-blue); border-radius: 12px; background: var(--marketing-blue); color: white !important; font-size: 13px; font-weight: 700; letter-spacing: -.1px; box-shadow: 0 7px 18px #315dfb2b; transition: transform .18s ease, background .18s ease, box-shadow .18s ease; }
+.marketing-button:hover { transform: translateY(-2px); background: var(--marketing-blue-dark); box-shadow: 0 10px 23px #315dfb40; }
+.marketing-button--small { min-height: 38px; padding: 0 13px; border-radius: 10px; font-size: 11px; }
+.marketing-menu-toggle { display: none; }
+
+.marketing-hero { position: relative; display: flex; min-height: 100svh; flex-direction: column; align-items: center; justify-content: flex-start; padding: clamp(132px, 17vh, 180px) 24px 0; background: radial-gradient(ellipse at 50% 90%, #edf3ff 0%, #f8faff 42%, #fff 78%); isolation: isolate; }
+.marketing-hero-copy { position: relative; z-index: 2; width: min(850px, 100%); text-align: center; }
+.marketing-eyebrow, .marketing-section-label { display: flex; align-items: center; gap: 10px; margin: 0; color: #61708c; font-size: 10px; font-weight: 750; letter-spacing: 1.65px; }
+.marketing-eyebrow { justify-content: center; color: #52668e; }
+.marketing-eyebrow > span { width: 7px; height: 7px; border-radius: 50%; background: #54bda2; box-shadow: 0 0 0 4px #54bda21c; }
+.marketing-hero h1, .marketing-intro h2, .marketing-workflows h2, .marketing-report h2, .marketing-close h2, .marketing-faq h2 { margin: 20px 0 0; color: var(--marketing-ink); font-family: "Plus Jakarta Sans Variable", "Inter Variable", sans-serif; font-size: clamp(44px, 6.2vw, 82px); font-weight: 650; line-height: .99; letter-spacing: -.075em; text-wrap: balance; }
+.marketing-hero h1 em, .marketing-intro h2 em, .marketing-workflows h2 em, .marketing-report h2 em, .marketing-close h2 em, .marketing-faq h2 em { color: var(--marketing-blue); font-style: normal; }
+.marketing-hero-subtitle { max-width: 520px; margin: 19px auto 0; color: var(--marketing-muted); font-size: 15px; line-height: 1.7; }
+.marketing-hero-actions { display: flex; align-items: center; justify-content: center; gap: 21px; margin-top: 25px; }
+.marketing-text-link, .marketing-inline-link { display: inline-flex; align-items: center; gap: 8px; color: #42516c !important; font-size: 12px; font-weight: 700; }
+.marketing-text-link svg { color: var(--marketing-blue); }
+.marketing-hero-visual { position: relative; width: min(1120px, calc(100vw - 120px)); height: clamp(260px, 39vh, 390px); flex: 0 0 auto; margin-top: clamp(34px, 5vh, 54px); overflow: hidden; border: 1px solid #dce5f5; border-radius: 32px 32px 0 0; background: linear-gradient(145deg, #e7edff 0%, #d6e4ff 44%, #d9f3ee 100%); box-shadow: 0 30px 80px #193a7d18; transform-origin: 50% 80%; }
+.marketing-hero-grid { position: absolute; inset: 0; background-image: linear-gradient(#506c9c0b 1px, transparent 1px), linear-gradient(90deg,#506c9c0b 1px,transparent 1px); background-size: 42px 42px; mask-image: linear-gradient(transparent,#000 30%); }
+.marketing-orbit { position: absolute; left: 50%; top: 54%; width: min(590px, 70%); aspect-ratio: 1.9; border: 1px solid #5976b02e; border-radius: 50%; transform: translate(-50%,-50%) rotate(-18deg); }
+.marketing-orbit--two { width: min(780px, 88%); aspect-ratio: 2.1; transform: translate(-50%,-50%) rotate(17deg); }
+.marketing-hero-sun { position: absolute; top: 9%; left: 50%; width: 180px; height: 180px; border-radius: 50%; background: #fff8d9b5; filter: blur(1px); transform: translateX(-50%); }
+.marketing-hero-package { position: absolute; z-index: 2; display: flex; width: 132px; height: 113px; flex-direction: column; align-items: center; justify-content: center; gap: 6px; border: 1px solid #ffffff85; border-radius: 20px; color: #fff; box-shadow: 0 22px 35px #1d3b792b; }
+.marketing-hero-package span { font-size: 8px; font-weight: 800; letter-spacing: 1px; }
+.marketing-hero-package--one { top: 29%; left: 34%; background: linear-gradient(145deg,#5f7df8,#315dfb); transform: rotate(-9deg); }
+.marketing-hero-package--two { top: 40%; right: 29%; width: 112px; height: 98px; background: linear-gradient(145deg,#40b69a,#27957f); transform: rotate(8deg); }
+.marketing-hero-shelf { position: absolute; bottom: 15%; left: 50%; display: flex; width: min(520px, 69%); align-items: center; justify-content: space-around; padding: 16px 20px 13px; border: 1px solid #ffffffa8; border-radius: 14px; background: #ffffff9c; box-shadow: 0 14px 26px #24447912; transform: translateX(-50%); }
+.marketing-hero-shelf i { display: block; width: 38px; height: 34px; border: 1px solid #315dfb48; border-radius: 8px 8px 5px 5px; background: linear-gradient(145deg,#f9fbff,#cedaff); box-shadow: inset 0 -7px #315dfb0c; }
+.marketing-hero-shelf i:nth-child(2), .marketing-hero-shelf i:nth-child(5) { height: 44px; background: linear-gradient(145deg,#fff8eb,#f6d9a6); border-color: #e4a94f70; }
+.marketing-hero-shelf i:nth-child(3), .marketing-hero-shelf i:nth-child(6) { height: 28px; background: linear-gradient(145deg,#f0fffb,#b9e8d8); border-color: #319d8060; }
+.marketing-hero-note { position: absolute; z-index: 3; display: flex; align-items: center; gap: 10px; min-width: 188px; padding: 11px 13px; border: 1px solid #e4e9f2; border-radius: 14px; background: #fff; box-shadow: 0 16px 32px #152b501c; }
+.marketing-hero-note > span:nth-child(2) { display: grid; gap: 3px; flex: 1; }
+.marketing-hero-note small { color: #768198; font-size: 7px; font-weight: 800; letter-spacing: .7px; }
+.marketing-hero-note strong { color: #1b2942; font-size: 11px; }
+.marketing-hero-note > svg { color: #3aab8e; }
+.marketing-note-icon { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 10px; background: #edf2ff; color: var(--marketing-blue); }
+.marketing-hero-note--stock { top: 26%; left: 12%; }
+.marketing-hero-note--sale { right: 11%; bottom: 27%; }
+.marketing-hero-scroll { position: absolute; right: 30px; bottom: 24px; display: flex; align-items: center; gap: 10px; color: #7c8aa1; font-size: 8px; font-weight: 750; letter-spacing: 1px; }
+.marketing-hero-scroll i { display: block; width: 24px; height: 1px; background: #8b9ab2; }
+
+.marketing-intro { display: grid; grid-template-columns: minmax(170px,.62fr) minmax(0,1.38fr); gap: 9vw; width: min(1160px, calc(100% - 64px)); margin: 0 auto; padding: 140px 0 76px; }
+.marketing-section-label { align-self: start; padding-top: 9px; }
+.marketing-section-label > span { color: var(--marketing-blue); font-family: "JetBrains Mono Variable", monospace; font-size: 11px; letter-spacing: 0; }
+.marketing-intro h2, .marketing-workflows h2, .marketing-report h2, .marketing-close h2, .marketing-faq h2 { margin: 0; font-size: clamp(38px, 5.1vw, 66px); }
+.marketing-intro-copy p, .marketing-workflows-copy > p, .marketing-report-copy > p { max-width: 450px; margin: 20px 0 0; color: var(--marketing-muted); font-size: 14px; line-height: 1.8; }
+
+.marketing-steps { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 15px; width: min(1160px, calc(100% - 64px)); margin: 0 auto; padding-bottom: 150px; }
+.marketing-step-card { min-height: 376px; padding: 21px 21px 24px; overflow: hidden; border: 1px solid var(--marketing-line); border-radius: 22px; background: #fff; }
+.marketing-step-top { display: flex; align-items: center; justify-content: space-between; color: #65728a; font-size: 9px; font-weight: 800; letter-spacing: 1px; }
+.marketing-step-top svg { color: var(--marketing-blue); }
+.marketing-step-art { position: relative; display: grid; height: 178px; place-items: center; margin: 18px 0 17px; overflow: hidden; border-radius: 16px; }
+.marketing-step-art--receive { background: #edf2ff; }
+.marketing-step-art--sell { background: #fdf2e6; }
+.marketing-step-art--know { background: #eaf8f4; }
+.marketing-mini-box { position: relative; z-index: 1; display: grid; width: 88px; height: 75px; place-items: center; border: 1px solid #fff; border-radius: 16px; background: #5276fa; color: #fff; box-shadow: 0 18px 30px #315dfb35; transform: rotate(-8deg); }
+.marketing-mini-box--back { position: absolute; z-index: 0; margin: 22px 0 0 75px; background: #89a2ff; transform: rotate(9deg) scale(.86); }
+.marketing-step-check { position: absolute; top: 30px; right: 28%; display: grid; width: 27px; height: 27px; place-items: center; border-radius: 50%; background: #2da788; color: #fff; box-shadow: 0 5px 14px #23896836; }
+.marketing-sale-ticket { display: flex; align-items: center; gap: 12px; padding: 18px 22px; border: 1px solid #f1e1c9; border-radius: 16px; background: #fffdf8; color: #bd8241; box-shadow: 0 15px 30px #9a6e2212; transform: rotate(-4deg); }
+.marketing-sale-ticket span { color: #47516a; font-size: 9px; font-weight: 800; letter-spacing: .9px; line-height: 1.55; }
+.marketing-sale-line { position: absolute; right: 22%; bottom: 35px; width: 55px; height: 1px; background: #ddaa69; transform: rotate(-33deg); }
+.marketing-chart-bars { display: flex; align-items: end; gap: 10px; height: 91px; padding: 0 18px 14px; border-bottom: 1px solid #b8d9d0; }
+.marketing-chart-bars i { display: block; width: 19px; height: 34%; border-radius: 6px 6px 2px 2px; background: #71c9ae; }
+.marketing-chart-bars i:nth-child(2), .marketing-chart-bars i:nth-child(5) { height: 70%; background: #4cb99a; }
+.marketing-chart-bars i:nth-child(3) { height: 48%; }
+.marketing-chart-bars i:nth-child(4) { height: 90%; background: #315dfb; }
+.marketing-chart-bars i:nth-child(6) { height: 58%; }
+.marketing-chart-line { position: absolute; top: 42px; left: 28%; width: 47%; height: 46px; border-top: 2px solid #315dfb; transform: skewY(-13deg) rotate(5deg); opacity: .85; }
+.marketing-step-card h3 { margin: 0; color: #17243d; font-family: "Plus Jakarta Sans Variable", sans-serif; font-size: 20px; letter-spacing: -.8px; }
+.marketing-step-card p { max-width: 300px; margin: 9px 0 0; color: var(--marketing-muted); font-size: 12px; line-height: 1.7; }
+
+.marketing-workflows { display: grid; grid-template-columns: minmax(0,.9fr) minmax(400px,1.1fr); gap: 8vw; align-items: center; padding: 130px max(32px, calc((100vw - 1160px)/2)); background: #f6f8fc; }
+.marketing-workflows-copy .marketing-section-label, .marketing-report-copy .marketing-section-label { margin-bottom: 26px; }
+.marketing-workflows h2, .marketing-report h2 { font-size: clamp(38px,4.8vw,62px); }
+.marketing-inline-link { margin-top: 25px; color: var(--marketing-blue) !important; }
+.marketing-inline-link svg { transition: transform .18s ease; }
+.marketing-inline-link:hover svg { transform: translateX(4px); }
+.marketing-flow-board { position: relative; min-height: 355px; overflow: hidden; border: 1px solid #e1e7f1; border-radius: 25px; background: linear-gradient(145deg,#fff,#f9fbff); box-shadow: 0 22px 55px #243f7310; }
+.marketing-flow-line { position: absolute; top: 50%; left: 15%; display: flex; width: 70%; height: 2px; justify-content: space-around; background: linear-gradient(90deg,#95a9ed,#7dcbb4); }
+.marketing-flow-line span { position: relative; top: -4px; width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; background: #315dfb; box-shadow: 0 0 0 1px #315dfb; }
+.marketing-flow-node { position: absolute; z-index: 1; top: 35%; display: grid; justify-items: center; gap: 10px; width: 95px; color: #718099; font-size: 8px; font-weight: 800; letter-spacing: 1px; }
+.marketing-flow-node > span { display: grid; width: 59px; height: 59px; place-items: center; border: 1px solid #e0e7f6; border-radius: 19px; background: #fff; color: var(--marketing-blue); box-shadow: 0 10px 24px #24447914; }
+.marketing-flow-node--one { left: 9%; }.marketing-flow-node--two { left: calc(50% - 47px); }.marketing-flow-node--three { right: 8%; }
+.marketing-flow-node--two > span { background: #effaf6; color: #2d9e81; }
+.marketing-flow-node--three > span { background: #fff7eb; color: #c48943; }
+.marketing-flow-doc { position: absolute; right: 14%; bottom: 22px; display: flex; align-items: center; gap: 8px; padding: 9px 12px; border: 1px solid #e4e9f1; border-radius: 11px; background: #fff; color: #64718a; font-size: 8px; font-weight: 750; letter-spacing: .8px; box-shadow: 0 8px 18px #243f730c; }
+.marketing-flow-doc svg { color: var(--marketing-blue); }.marketing-flow-doc i { width: 16px; height: 3px; margin-left: 2px; border-radius: 2px; background: #d6deee; }
+.marketing-flow-return { position: absolute; bottom: 25px; left: 13%; display: flex; align-items: center; gap: 7px; color: #718099; font-size: 8px; font-weight: 750; letter-spacing: .6px; }
+.marketing-flow-return svg { color: #43a98e; }
+
+.marketing-report { display: grid; grid-template-columns: minmax(0,.85fr) minmax(400px,1.15fr); gap: 8vw; align-items: center; width: min(1160px, calc(100% - 64px)); margin: 0 auto; padding: 150px 0; }
+.marketing-report-points { display: grid; gap: 13px; margin: 27px 0 0; padding: 0; list-style: none; color: #47546d; font-size: 12px; }
+.marketing-report-points li { display: flex; align-items: center; gap: 10px; }
+.marketing-report-points svg { flex: none; color: #35a98b; }
+.marketing-report-preview { position: relative; padding: 20px 22px 22px; border: 1px solid #e2e7ef; border-radius: 19px; background: #fff; box-shadow: 0 28px 60px #1e345711; }
+.marketing-report-windowbar { display: flex; align-items: center; gap: 5px; padding-bottom: 19px; border-bottom: 1px solid #edf0f4; }
+.marketing-report-windowbar > span { width: 6px; height: 6px; border-radius: 50%; background: #d4dbe6; }
+.marketing-report-windowbar > span:first-child { background: #efad99; }.marketing-report-windowbar > span:nth-child(2) { background: #edcf7e; }.marketing-report-windowbar > span:nth-child(3) { background: #83cdb1; }
+.marketing-report-windowbar small { margin-left: auto; color: #96a1b1; font-size: 8px; font-weight: 800; letter-spacing: 1px; }
+.marketing-report-heading { display: flex; align-items: center; justify-content: space-between; padding: 22px 0 20px; }
+.marketing-report-heading > div { display: grid; gap: 5px; }.marketing-report-heading small, .marketing-report-detail small { color: #8a96a8; font-size: 8px; font-weight: 800; letter-spacing: 1px; }.marketing-report-heading strong { color: #182640; font-family: "Plus Jakarta Sans Variable", sans-serif; font-size: 17px; letter-spacing: -.4px; }
+.marketing-report-filter { display: inline-flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #e3e8f1; border-radius: 8px; color: #5b6981; font-size: 9px; font-weight: 650; }
+.marketing-report-table-head, .marketing-report-row { display: grid; grid-template-columns: 1.2fr .8fr .7fr; align-items: center; gap: 10px; }
+.marketing-report-table-head { padding: 10px 7px; color: #929caf; font-size: 7px; font-weight: 800; letter-spacing: .8px; }
+.marketing-report-row { min-height: 43px; padding: 0 7px; border-top: 1px solid #edf0f5; color: #68758b; font-size: 10px; }
+.marketing-report-row strong { color: #24324b; font-family: "JetBrains Mono Variable", monospace; font-size: 9px; font-weight: 550; }
+.marketing-report-row i { justify-self: start; padding: 4px 8px; border-radius: 20px; background: #eaf8f3; color: #278d72; font-size: 8px; font-style: normal; font-weight: 700; }
+.marketing-report-row:last-of-type i { background: #fff5e7; color: #a87536; }
+.marketing-report-detail { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 11px; border: 1px solid #e6ebf4; border-radius: 12px; background: #f8faff; }
+.marketing-report-detail-icon { display: grid; width: 31px; height: 31px; place-items: center; border-radius: 9px; background: #e9efff; color: var(--marketing-blue); }
+.marketing-report-detail > div { display: grid; flex: 1; gap: 3px; }.marketing-report-detail strong { color: #283650; font-size: 10px; }.marketing-report-detail > svg { color: #7987a0; }
+.marketing-report-caption { margin: 10px 0 0; color: #a0a9b7; font-size: 8px; text-align: right; }
+
+.marketing-close { position: relative; display: flex; min-height: 450px; flex-direction: column; align-items: center; justify-content: center; padding: 80px 24px; overflow: hidden; background: #2e55e8; color: #fff; text-align: center; }
+.marketing-close::before, .marketing-close::after { position: absolute; width: 470px; height: 470px; border: 1px solid #ffffff1c; border-radius: 50%; content: ""; }
+.marketing-close::before { top: -305px; left: -110px; }.marketing-close::after { right: -150px; bottom: -350px; width: 580px; height: 580px; }
+.marketing-close .marketing-section-label { position: relative; z-index: 1; color: #cdd8ff; }.marketing-close .marketing-section-label > span { color: #fff; }
+.marketing-close h2 { position: relative; z-index: 1; margin-top: 20px; color: #fff; }.marketing-close h2 em { color: #c3d2ff; }
+.marketing-close > p:not(.marketing-section-label) { position: relative; z-index: 1; margin: 17px 0 0; color: #dce4ff; font-size: 13px; }
+.marketing-button--light { position: relative; z-index: 1; margin-top: 24px; border-color: #fff; background: #fff; color: #2349d1 !important; box-shadow: 0 8px 20px #152b7a28; }
+.marketing-button--light:hover { background: #edf2ff; }
+.marketing-close-art { position: absolute; top: 50%; left: 50%; display: flex; width: 330px; height: 240px; align-items: center; justify-content: center; color: #fff; opacity: .11; transform: translate(-50%,-50%) rotate(-8deg); }
+.marketing-close-art span { position: absolute; width: 150px; height: 116px; border: 1px solid #fff; border-radius: 24px; }.marketing-close-art span:nth-child(2) { transform: rotate(28deg) scale(.78); }.marketing-close-art span:nth-child(3) { transform: rotate(-28deg) scale(.58); }
+
+.marketing-faq { display: grid; grid-template-columns: minmax(220px,.7fr) minmax(0,1.3fr); gap: 9vw; width: min(1050px, calc(100% - 64px)); margin: 0 auto; padding: 125px 0; }
+.marketing-faq h2 { margin-top: 23px; font-size: clamp(38px,4.6vw,58px); }
+.marketing-faq-list details { border-bottom: 1px solid var(--marketing-line); }
+.marketing-faq-list details:first-child { border-top: 1px solid var(--marketing-line); }
+.marketing-faq-list summary { display: flex; min-height: 68px; align-items: center; justify-content: space-between; gap: 20px; color: #25334d; cursor: pointer; font-size: 13px; font-weight: 700; list-style: none; }
+.marketing-faq-list summary::-webkit-details-marker { display: none; }.marketing-faq-list summary span { color: var(--marketing-blue); font-size: 22px; font-weight: 400; transition: transform .2s ease; }.marketing-faq-list details[open] summary span { transform: rotate(45deg); }
+.marketing-faq-list details p { max-width: 570px; margin: -2px 28px 18px 0; color: var(--marketing-muted); font-size: 12px; line-height: 1.75; }
+.marketing-footer { display: flex; min-height: 88px; align-items: center; justify-content: space-between; gap: 20px; padding: 18px max(32px, calc((100vw - 1160px)/2)); border-top: 1px solid #edf0f4; color: #8b96a7; font-size: 10px; }
+.marketing-footer > div { display: flex; gap: 22px; color: #53617a; font-size: 10px; font-weight: 650; }
+
+@media (max-width: 850px) {
+  .marketing-header { width: calc(100% - 28px); top: 10px; min-height: 56px; padding-left: 12px; border-radius: 15px; }
+  .marketing-menu-toggle { display: grid; width: 38px; height: 38px; place-items: center; margin-left: auto; border: 0; border-radius: 10px; background: transparent; color: #34435e; }
+  .marketing-nav { position: absolute; top: calc(100% + 8px); right: 0; left: 0; display: none; align-items: stretch; gap: 0; padding: 7px; border: 1px solid #e8ebf1; border-radius: 15px; background: #fff; box-shadow: 0 14px 25px #1a2b4b16; }
+  .marketing-nav.is-open { display: grid; }
+  .marketing-nav a { padding: 13px 12px; border-radius: 9px; }.marketing-nav a:hover { background: #f5f7fb; }
+  .marketing-nav-actions { gap: 12px; margin-left: 8px; }.marketing-login-link { display: none; }
+  .marketing-hero { min-height: 760px; padding-top: 145px; }
+  .marketing-hero h1 { font-size: clamp(48px,9vw,70px); }
+  .marketing-hero-visual { width: calc(100vw - 34px); height: 300px; margin-top: 47px; border-radius: 24px 24px 0 0; }
+  .marketing-hero-package--one { left: 27%; }.marketing-hero-package--two { right: 23%; }.marketing-hero-note--stock { left: 3%; }.marketing-hero-note--sale { right: 3%; }
+  .marketing-hero-scroll { display: none; }
+  .marketing-intro { grid-template-columns: 1fr; gap: 27px; padding: 95px 0 48px; }
+  .marketing-steps { grid-template-columns: 1fr; max-width: 560px; padding-bottom: 95px; }
+  .marketing-step-card { min-height: 0; }.marketing-step-art { height: 190px; }
+  .marketing-workflows, .marketing-report { grid-template-columns: 1fr; gap: 43px; padding: 90px 24px; }
+  .marketing-flow-board { min-height: 315px; }.marketing-report { width: auto; }
+  .marketing-faq { grid-template-columns: 1fr; gap: 39px; padding: 95px 0; }
+  .marketing-footer { flex-wrap: wrap; padding: 20px 24px; }
+}
+
+@media (max-width: 520px) {
+  .marketing-brand { gap: 7px; font-size: 14px; }.marketing-brand-mark { width: 29px; height: 29px; }
+  .marketing-nav-actions { margin-left: 4px; }.marketing-button--small { min-height: 36px; padding: 0 10px; font-size: 10px; }
+  .marketing-hero { min-height: 720px; padding: 132px 18px 0; }
+  .marketing-eyebrow { font-size: 8px; letter-spacing: 1.2px; }
+  .marketing-hero h1 { margin-top: 17px; font-size: clamp(43px,11.5vw,57px); }
+  .marketing-hero-subtitle { max-width: 360px; margin-top: 15px; font-size: 13px; }
+  .marketing-hero-actions { gap: 15px; margin-top: 21px; }.marketing-hero-actions .marketing-button { min-height: 43px; padding: 0 14px; font-size: 11px; }.marketing-text-link { font-size: 10px; }
+  .marketing-hero-visual { width: calc(100vw - 22px); height: 250px; margin-top: 44px; border-radius: 20px 20px 0 0; }
+  .marketing-hero-package { width: 93px; height: 84px; border-radius: 14px; }.marketing-hero-package svg { width: 35px; }.marketing-hero-package span { font-size: 6px; }.marketing-hero-package--one { top: 26%; left: 27%; }.marketing-hero-package--two { top: 38%; right: 22%; width: 85px; height: 77px; }
+  .marketing-hero-shelf { bottom: 12%; width: 81%; padding: 11px 10px; }.marketing-hero-shelf i { width: 25px; height: 27px; }.marketing-hero-note { min-width: 0; gap: 6px; padding: 7px 8px; border-radius: 10px; }.marketing-hero-note--stock { top: 13%; left: 2%; }.marketing-hero-note--sale { right: 2%; bottom: 15%; }.marketing-note-icon { width: 25px; height: 25px; border-radius: 8px; }.marketing-note-icon svg, .marketing-hero-note > svg { width: 13px; }.marketing-hero-note small { font-size: 6px; }.marketing-hero-note strong { font-size: 8px; }
+  .marketing-intro, .marketing-steps, .marketing-faq { width: calc(100% - 36px); }
+  .marketing-intro { padding-top: 79px; }.marketing-intro h2, .marketing-workflows h2, .marketing-report h2, .marketing-close h2, .marketing-faq h2 { font-size: 41px; }
+  .marketing-section-label { font-size: 8px; letter-spacing: 1.2px; }.marketing-intro-copy p, .marketing-workflows-copy > p, .marketing-report-copy > p { font-size: 13px; }
+  .marketing-step-card { padding: 17px; border-radius: 18px; }.marketing-step-art { height: 166px; }
+  .marketing-workflows, .marketing-report { padding: 78px 18px; }.marketing-flow-board { min-height: 270px; border-radius: 20px; }.marketing-flow-node { width: 75px; font-size: 7px; }.marketing-flow-node > span { width: 50px; height: 50px; border-radius: 16px; }.marketing-flow-node--one { left: 4%; }.marketing-flow-node--two { left: calc(50% - 37px); }.marketing-flow-node--three { right: 3%; }.marketing-flow-line { left: 13%; width: 74%; }.marketing-flow-return { left: 8%; bottom: 19px; font-size: 7px; }.marketing-flow-doc { right: 7%; bottom: 16px; padding: 8px; font-size: 7px; }
+  .marketing-report-preview { padding: 16px 14px; border-radius: 15px; }.marketing-report-row { font-size: 9px; }.marketing-report-row strong { font-size: 8px; }
+  .marketing-close { min-height: 390px; padding: 70px 18px; }.marketing-close h2 { font-size: 42px; }
+  .marketing-faq { padding: 78px 0; }.marketing-faq-list summary { min-height: 62px; font-size: 11px; }.marketing-faq-list details p { font-size: 11px; }
+  .marketing-footer { align-items: flex-start; flex-direction: column; padding: 20px 18px; }.marketing-footer > div { gap: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marketing-page *, .marketing-page *::before, .marketing-page *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}

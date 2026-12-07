@@ -1121,7 +1121,7 @@ export async function createAuthApi(pool, options = {}) {
           res.writeHead(303, { Location: `${config.origin}/?google_signup=1`, "Cache-Control": "no-store" });
         } else {
           setCookies(res, [...authCookies(sessionToken, csrfToken), clearGoogleStateCookie]);
-          res.writeHead(303, { Location: config.origin, "Cache-Control": "no-store" });
+          res.writeHead(303, { Location: `${config.origin}/login`, "Cache-Control": "no-store" });
         }
         res.end();
       } catch (error) {

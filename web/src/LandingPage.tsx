@@ -1,0 +1,208 @@
+import { useRef, useState } from "react";
+import { ArrowDown, ArrowRight, ArrowUpRight, Check, Menu, Package, Receipt, RotateCcw, ShoppingBag, TrendingUp, Warehouse, X } from "lucide-react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { useGSAP } from "@gsap/react";
+import "./marketing.css";
+
+gsap.registerPlugin(ScrollTrigger, useGSAP);
+
+const signupHref = "/?screen=signup";
+
+export default function LandingPage() {
+  const pageRef = useRef<HTMLElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useGSAP(() => {
+    const page = pageRef.current;
+    if (!page || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const query = gsap.matchMedia();
+    query.add("(prefers-reduced-motion: no-preference)", () => {
+      const hero = page.querySelector<HTMLElement>(".marketing-hero");
+      const heroCopy = page.querySelector<HTMLElement>(".marketing-hero-copy");
+      const heroVisual = page.querySelector<HTMLElement>(".marketing-hero-visual");
+
+      if (hero && heroCopy && heroVisual && window.matchMedia("(min-width: 850px)").matches) {
+        const story = gsap.timeline({
+          scrollTrigger: {
+            trigger: hero,
+            start: "top top",
+            end: "+=760",
+            scrub: 1,
+            pin: true,
+            anticipatePin: 1,
+          },
+        });
+        story.to(heroCopy, { y: -54, autoAlpha: 0.2, ease: "none" }, 0)
+          .to(heroVisual, { scale: 1.18, y: -54, borderRadius: 26, ease: "none" }, 0)
+          .to(".marketing-hero-package--one", { x: -26, y: -18, rotation: -7, ease: "none" }, 0)
+          .to(".marketing-hero-package--two", { x: 26, y: 16, rotation: 6, ease: "none" }, 0)
+          .to(".marketing-hero-note", { y: -32, rotation: -4, ease: "none" }, 0);
+      }
+
+      page.querySelectorAll<HTMLElement>(".marketing-reveal").forEach((element) => {
+        gsap.fromTo(element, { y: 28, autoAlpha: 0 }, {
+          y: 0,
+          autoAlpha: 1,
+          duration: 0.7,
+          ease: "power2.out",
+          scrollTrigger: { trigger: element, start: "top 86%", once: true },
+        });
+      });
+
+      page.querySelectorAll<HTMLElement>("[data-marketing-stagger]").forEach((group) => {
+        const items = group.querySelectorAll<HTMLElement>("[data-marketing-stagger-item]");
+        gsap.fromTo(items, { y: 24, autoAlpha: 0 }, {
+          y: 0,
+          autoAlpha: 1,
+          duration: 0.6,
+          stagger: 0.12,
+          ease: "power2.out",
+          scrollTrigger: { trigger: group, start: "top 82%", once: true },
+        });
+      });
+    });
+
+    return () => query.revert();
+  }, { scope: pageRef });
+
+  return <main className="marketing-page" ref={pageRef}>
+    <header className="marketing-header">
+      <a className="marketing-brand" href="/" aria-label="Stockroom home">
+        <span className="marketing-brand-mark"><Package size={17} strokeWidth={2.1} /></span>
+        <span>stockroom<span className="marketing-brand-dot">.</span></span>
+      </a>
+      <button className="marketing-menu-toggle" type="button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
+        {menuOpen ? <X size={20} /> : <Menu size={20} />}
+      </button>
+      <nav className={`marketing-nav${menuOpen ? " is-open" : ""}`} aria-label="Main navigation">
+        <a href="#how-it-works" onClick={() => setMenuOpen(false)}>How it works</a>
+        <a href="#workflows" onClick={() => setMenuOpen(false)}>What you can manage</a>
+        <a href="#sales-report" onClick={() => setMenuOpen(false)}>Sales reports</a>
+        <a href="#faq" onClick={() => setMenuOpen(false)}>FAQs</a>
+      </nav>
+      <div className="marketing-nav-actions">
+        <a className="marketing-login-link" href="/login">Sign in</a>
+        <a className="marketing-button marketing-button--small" href={signupHref}>Start free <ArrowUpRight size={15} /></a>
+      </div>
+    </header>
+
+    <section className="marketing-hero" aria-labelledby="marketing-title">
+      <div className="marketing-hero-copy">
+        <p className="marketing-eyebrow"><span /> INVENTORY, WITHOUT THE BUSYWORK</p>
+        <h1 id="marketing-title">Know what’s in stock.<br /><em>Get on with business.</em></h1>
+        <p className="marketing-hero-subtitle">Keep products, purchases and sales moving together—with one clear place to see what’s happening.</p>
+        <div className="marketing-hero-actions">
+          <a className="marketing-button" href={signupHref}>Start free <ArrowRight size={17} /></a>
+          <a className="marketing-text-link" href="#how-it-works">See how it works <ArrowDown size={15} /></a>
+        </div>
+      </div>
+
+      <div className="marketing-hero-visual" aria-hidden="true">
+        <div className="marketing-hero-grid" />
+        <div className="marketing-orbit marketing-orbit--one" />
+        <div className="marketing-orbit marketing-orbit--two" />
+        <div className="marketing-hero-package marketing-hero-package--one"><Package size={48} strokeWidth={1.2} /><span>ARRIVED</span></div>
+        <div className="marketing-hero-package marketing-hero-package--two"><Package size={38} strokeWidth={1.2} /><span>READY TO SELL</span></div>
+        <div className="marketing-hero-shelf"><i /><i /><i /><i /><i /><i /></div>
+        <div className="marketing-hero-note marketing-hero-note--stock"><span className="marketing-note-icon"><Warehouse size={17} /></span><span><small>STOCK RECEIVED</small><strong>On the shelf</strong></span><Check size={17} /></div>
+        <div className="marketing-hero-note marketing-hero-note--sale"><span className="marketing-note-icon"><Receipt size={17} /></span><span><small>SALE RECORDED</small><strong>Invoice ready</strong></span><ArrowUpRight size={17} /></div>
+        <div className="marketing-hero-sun" />
+      </div>
+      <div className="marketing-hero-scroll" aria-hidden="true"><span>SCROLL TO SEE THE FLOW</span><i /></div>
+    </section>
+
+    <section className="marketing-intro" id="how-it-works">
+      <div className="marketing-section-label marketing-reveal"><span>01</span> A CLEARER WAY TO WORK</div>
+      <div className="marketing-intro-copy marketing-reveal">
+        <h2>From stock arriving<br />to the sale being <em>done.</em></h2>
+        <p>Stockroom brings the everyday steps into one simple flow, so you can spend less time piecing things together.</p>
+      </div>
+    </section>
+
+    <section className="marketing-steps" data-marketing-stagger>
+      <article className="marketing-step-card marketing-step-card--receive" data-marketing-stagger-item>
+        <div className="marketing-step-top"><span>01 / RECEIVE</span><Warehouse size={19} /></div>
+        <div className="marketing-step-art marketing-step-art--receive"><div className="marketing-mini-box"><Package size={30} /></div><div className="marketing-mini-box marketing-mini-box--back"><Package size={23} /></div><span className="marketing-step-check"><Check size={15} /></span></div>
+        <h3>Bring stock in.</h3>
+        <p>Record purchases and keep quantities up to date as products arrive.</p>
+      </article>
+      <article className="marketing-step-card marketing-step-card--sell" data-marketing-stagger-item>
+        <div className="marketing-step-top"><span>02 / SELL</span><ShoppingBag size={19} /></div>
+        <div className="marketing-step-art marketing-step-art--sell"><div className="marketing-sale-ticket"><Receipt size={23} /><span>SALE<br />RECORDED</span></div><div className="marketing-sale-line" /></div>
+        <h3>Make the sale.</h3>
+        <p>Create a sale and invoice while stock movement stays connected.</p>
+      </article>
+      <article className="marketing-step-card marketing-step-card--know" data-marketing-stagger-item>
+        <div className="marketing-step-top"><span>03 / KNOW</span><TrendingUp size={19} /></div>
+        <div className="marketing-step-art marketing-step-art--know"><div className="marketing-chart-bars"><i /><i /><i /><i /><i /><i /></div><div className="marketing-chart-line" /></div>
+        <h3>See what remains.</h3>
+        <p>Follow stock and sales from one place, then review them in your sales report.</p>
+      </article>
+    </section>
+
+    <section className="marketing-workflows" id="workflows">
+      <div className="marketing-workflows-copy marketing-reveal">
+        <div className="marketing-section-label"><span>02</span> YOUR DAILY WORK, CONNECTED</div>
+        <h2>Less chasing details.<br /><em>More clarity.</em></h2>
+        <p>Products, purchases, sales, invoices, payments and returns belong to the same business. Stockroom keeps those records close together.</p>
+        <a className="marketing-inline-link" href={signupHref}>Explore Stockroom <ArrowRight size={16} /></a>
+      </div>
+      <div className="marketing-flow-board marketing-reveal" aria-label="Inventory workflow illustration">
+        <div className="marketing-flow-line"><span /><span /><span /></div>
+        <div className="marketing-flow-node marketing-flow-node--one"><span><Package size={20} /></span><small>PRODUCTS</small></div>
+        <div className="marketing-flow-node marketing-flow-node--two"><span><Warehouse size={20} /></span><small>STOCK</small></div>
+        <div className="marketing-flow-node marketing-flow-node--three"><span><ShoppingBag size={20} /></span><small>SALES</small></div>
+        <div className="marketing-flow-doc"><Receipt size={17} /><span>INVOICE</span><i /><i /></div>
+        <div className="marketing-flow-return"><RotateCcw size={15} /><span>RETURNS STAY LINKED</span></div>
+      </div>
+    </section>
+
+    <section className="marketing-report" id="sales-report">
+      <div className="marketing-report-copy marketing-reveal">
+        <div className="marketing-section-label"><span>03</span> THE SALES REPORT</div>
+        <h2>Find a sale.<br /><em>See the details.</em></h2>
+        <p>Filter your sales, find the invoice number, and open a sale to see its items. Clear when you need it, out of the way when you don’t.</p>
+        <ul className="marketing-report-points">
+          <li><Check size={16} /> Filter sales to the period you need</li>
+          <li><Check size={16} /> Find each sale by its invoice number</li>
+          <li><Check size={16} /> Open a sale to view its items</li>
+        </ul>
+      </div>
+      <div className="marketing-report-preview marketing-reveal" aria-label="Illustrative sales report preview">
+        <div className="marketing-report-windowbar"><span /><span /><span /><small>SALES / REPORT</small></div>
+        <div className="marketing-report-heading"><div><small>SALES OVERVIEW</small><strong>Recent sales</strong></div><span className="marketing-report-filter">This month <ArrowDown size={12} /></span></div>
+        <div className="marketing-report-table-head"><span>INVOICE</span><span>ITEMS</span><span>STATUS</span></div>
+        <div className="marketing-report-row"><strong>INV-1048</strong><span>4 items</span><i>Paid</i></div>
+        <div className="marketing-report-row"><strong>INV-1047</strong><span>2 items</span><i>Paid</i></div>
+        <div className="marketing-report-row"><strong>INV-1046</strong><span>7 items</span><i>Partial</i></div>
+        <div className="marketing-report-detail"><span className="marketing-report-detail-icon"><Package size={16} /></span><div><small>SALE DETAILS</small><strong>Items in this sale</strong></div><ArrowUpRight size={16} /></div>
+        <p className="marketing-report-caption">Illustrative preview</p>
+      </div>
+    </section>
+
+    <section className="marketing-close">
+      <div className="marketing-close-art" aria-hidden="true"><span /><span /><span /><Package size={39} strokeWidth={1.2} /></div>
+      <p className="marketing-section-label"><span>04</span> READY WHEN YOU ARE</p>
+      <h2>Make room for<br /><em>the work that matters.</em></h2>
+      <p>Start with the essentials. Keep the day moving.</p>
+      <a className="marketing-button marketing-button--light" href={signupHref}>Start free <ArrowRight size={17} /></a>
+    </section>
+
+    <section className="marketing-faq" id="faq">
+      <div className="marketing-faq-intro marketing-reveal"><div className="marketing-section-label"><span>05</span> GOOD TO KNOW</div><h2>Questions,<br /><em>answered.</em></h2></div>
+      <div className="marketing-faq-list marketing-reveal">
+        <details><summary>What can I manage in Stockroom?<span>+</span></summary><p>Products and stock, purchases, sales, invoices, payments, returns, and sales reports.</p></details>
+        <details><summary>Do I need special software to get started?<span>+</span></summary><p>No. Stockroom runs in your browser. Create a workspace and start setting up your products.</p></details>
+        <details><summary>Can I review the items on a sale?<span>+</span></summary><p>Yes. Open a sale from the sales report to view the items recorded on it.</p></details>
+      </div>
+    </section>
+
+    <footer className="marketing-footer">
+      <a className="marketing-brand" href="/" aria-label="Stockroom home"><span className="marketing-brand-mark"><Package size={17} strokeWidth={2.1} /></span><span>stockroom<span className="marketing-brand-dot">.</span></span></a>
+      <span>Inventory that keeps the day in view.</span>
+      <div><a href="/login">Sign in</a><a href={signupHref}>Create an account</a></div>
+    </footer>
+  </main>;
+}
