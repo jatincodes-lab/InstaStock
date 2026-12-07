@@ -118,7 +118,7 @@ export default function LandingPage() {
         <p>Follow a product from stock receipt to dispatch, invoice, and payment. Stockroom keeps those records together.</p>
         <a className="marketing-inline-link" href="#sales-report">Explore the dashboard <ArrowRight size={16} /></a>
       </div>
-      <img className="marketing-workflows-image marketing-reveal" src="/stockroom-records-linked.svg" alt="Stockroom links a product, stock dispatch, unpaid invoice, and return" />
+        <img className="marketing-workflows-image marketing-reveal" src="/stockroom-workflow-illustration.png" alt="Illustration of inventory moving through dispatch, invoicing, payment, and a linked return" />
     </section>
 
     <section className="dashboard-story" id="sales-report">

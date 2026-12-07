@@ -410,6 +410,7 @@
 .product-tour-callout strong { color: #203a2a; font-size: 12px; font-weight: 750; letter-spacing: -.02em; }
 .product-tour-callout small { color: #728075; font-size: 10px; }
 .product-tour-visual--stock .product-tour-callout { right: auto; left: 22px; }
+.marketing-workflows-image { width: 100%; border: 0; border-radius: 0; box-shadow: none; filter: drop-shadow(0 22px 28px #153f2615); }
 @media(max-width:520px){
   .product-tour-row--reverse .product-tour-visual { order: 2; }
   .product-tour-callout { right: 14px; bottom: -15px; }
