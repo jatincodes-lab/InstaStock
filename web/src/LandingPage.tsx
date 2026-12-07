@@ -118,9 +118,19 @@ export default function LandingPage() {
 
     <section className="dashboard-story" id="sales-report">
       <div className="dashboard-story-heading marketing-reveal"><h2>See what sold.<br /><em>See what’s owed.</em></h2></div>
-      <div className="dashboard-details" data-marketing-stagger>
-        <article data-marketing-stagger-item><div><h3>Sales and collections</h3><p>Follow invoices and payments over time.</p></div><div className="dashboard-crop dashboard-crop--sales" role="img" aria-label="Sales and collections chart from the Stockroom dashboard" /></article>
-        <article data-marketing-stagger-item><div><h3>Recent stock activity</h3><p>See the latest stock movements across locations.</p></div><div className="dashboard-crop dashboard-crop--activity" role="img" aria-label="Recent stock activity in the Stockroom dashboard" /></article>
+      <div className="product-tour" data-marketing-stagger>
+        <article className="product-tour-row" id="sales-orders" data-marketing-stagger-item>
+          <div className="product-tour-copy"><span>01 / SALES</span><h3>Keep every order moving.</h3><p>Review customer orders, check dispatch status, and open a sale to see every detail.</p></div>
+          <img src="/sales-orders.png" alt="Stockroom sales orders showing customer orders and dispatch status" />
+        </article>
+        <article className="product-tour-row product-tour-row--reverse" id="stock-on-hand" data-marketing-stagger-item>
+          <img src="/stock-on-hand.png" alt="Stockroom on hand inventory with a table of posted stock movements" />
+          <div className="product-tour-copy"><span>02 / INVENTORY</span><h3>Know where stock moved.</h3><p>Check current quantities and trace posted stock movements across your locations.</p></div>
+        </article>
+        <article className="product-tour-row" id="customer-analysis" data-marketing-stagger-item>
+          <div className="product-tour-copy"><span>03 / REPORTS</span><h3>Understand each account.</h3><p>Compare invoiced sales, payments received, and outstanding balances by customer.</p></div>
+          <img src="/customer-analysis.png" alt="Stockroom customer analysis report showing sales, payments, and outstanding balances" />
+        </article>
       </div>
     </section>
 
@@ -130,27 +140,6 @@ export default function LandingPage() {
         <h2>From purchase<br />to <em>payment.</em></h2>
         <p>Stockroom brings the everyday steps into one simple flow, so you can spend less time piecing things together.</p>
       </div>
-    </section>
-
-    <section className="marketing-steps" data-marketing-stagger>
-      <article className="marketing-step-card marketing-step-card--receive" data-marketing-stagger-item>
-        <div className="marketing-step-top"><span>01 / SALES</span><ShoppingBag size={19} /></div>
-        <div className="marketing-step-art"><img className="marketing-step-image" src="/sales-orders.png" alt="Stockroom sales orders showing customer orders and dispatch status" /></div>
-        <h3>Keep every order moving.</h3>
-        <p>Review orders, track dispatch status, and open a sale for its details.</p>
-      </article>
-      <article className="marketing-step-card marketing-step-card--sell" data-marketing-stagger-item>
-        <div className="marketing-step-top"><span>02 / INVENTORY</span><Warehouse size={19} /></div>
-        <div className="marketing-step-art"><img className="marketing-step-image" src="/stock-on-hand.png" alt="Stockroom on hand inventory with a table of posted stock movements" /></div>
-        <h3>Know where stock moved.</h3>
-        <p>Check current quantities and trace each posted stock movement.</p>
-      </article>
-      <article className="marketing-step-card marketing-step-card--know" data-marketing-stagger-item>
-        <div className="marketing-step-top"><span>03 / REPORTS</span><TrendingUp size={19} /></div>
-        <div className="marketing-step-art"><img className="marketing-step-image" src="/customer-analysis.png" alt="Stockroom customer analysis report showing sales, payments, and outstanding balances" /></div>
-        <h3>Understand each account.</h3>
-        <p>Compare invoiced sales, collections, and balances by customer.</p>
-      </article>
     </section>
 
     <section className="marketing-workflows" id="workflows">
