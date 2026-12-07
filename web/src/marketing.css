@@ -140,8 +140,8 @@
 .marketing-hero { background: radial-gradient(ellipse at 50% 88%, #e0f4e8 0%, #f4faf6 43%, #fff 82%); }
 .marketing-hero h1, .marketing-intro h2, .marketing-workflows h2, .marketing-report h2, .marketing-close h2, .marketing-faq h2 { color: #17251d; }
 .marketing-hero h1 em, .marketing-intro h2 em, .marketing-workflows h2 em, .marketing-report h2 em, .marketing-close h2 em, .marketing-faq h2 em { color: #079667; }
-.marketing-hero-visual { width: min(1160px, calc(100vw - 100px)); height: clamp(220px, 31vh, 320px); margin-top: clamp(25px, 3.5vh, 40px); overflow: hidden; border: 1px solid #d8e8dd; border-radius: 24px 24px 0 0; background: #e8f5ec; box-shadow: 0 28px 70px #254d3518; transform-origin: 50% 80%; }
-.marketing-dashboard-image { display: block; width: 100%; height: auto; object-fit: cover; object-position: top center; }
+.marketing-hero-visual { width: min(1080px, calc(100vw - 100px)); height: auto; aspect-ratio: 1542 / 790; margin-top: clamp(25px, 3.5vh, 40px); overflow: hidden; border: 1px solid #d8e8dd; border-radius: 24px 24px 0 0; background: #e8f5ec; box-shadow: 0 28px 70px #254d3518; transform-origin: 50% 80%; }
+.marketing-dashboard-image { display: block; width: 100%; height: 100%; object-fit: contain; object-position: top center; }
 .marketing-workflows { background: #f0f7f2; }
 .marketing-report-points svg { color: #168b59; }
 .marketing-report-points { color: #4c5c51; }
@@ -173,17 +173,17 @@
 .marketing-mobile-signin { display: none; }
 .marketing-hero-copy { width: min(1020px, 100%); }
 .marketing-hero h1 { max-width: 1000px; margin: 0 auto; font-size: clamp(42px,5.2vw,70px); line-height: 1.04; letter-spacing: -.065em; }
-.marketing-hero h1 em { line-height: 1.05; }
+.marketing-hero h1 em { color: #079667; font-family: "Caveat Variable", "Segoe Script", cursive; font-size: 1.08em; font-style: normal; font-weight: 600; letter-spacing: -.035em; line-height: 1; }
 .hero-description { max-width: 720px; margin: 18px auto 0; color: #607167; font-size: 15px; line-height: 1.6; }
 .hero-plan-note { margin: 14px 0 0; color: #5d7566; font-size: 11px; }
 .hero-actions { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 24px; }
 .hero-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 0 20px; border: 1px solid #c8ddd0; border-radius: 12px; background: #fff; color: #284735 !important; font-size: 13px; font-weight: 700; }
 .hero-secondary:hover { background: #edf8f1; }
-.marketing-hero-stack { position: relative; width: min(1160px, calc(100vw - 100px)); margin-top: 38px; }
+.marketing-hero-stack { position: relative; isolation: isolate; width: min(1080px, calc(100vw - 100px)); margin-top: 38px; }
 .marketing-hero-stack::before, .marketing-hero-stack::after { content: ''; position: absolute; inset: 0; border-radius: 24px; }
-.marketing-hero-stack::before { background: #a9dfbb; transform: rotate(-4deg) translateY(-8px); }
-.marketing-hero-stack::after { background: #35b982; transform: rotate(3deg) translateY(-4px); }
-.marketing-hero-stack .marketing-hero-visual { z-index: 1; width: 100%; margin: 0; border-radius: 24px; }
+.marketing-hero-stack::before { z-index: -2; background: #a9dfbb; transform: rotate(-4deg) translateY(-8px); }
+.marketing-hero-stack::after { z-index: -1; background: #35b982; transform: rotate(3deg) translateY(-4px); }
+.marketing-hero-stack .marketing-hero-visual { position: relative; z-index: 1; width: 100%; margin: 0; border-radius: 24px; }
 .dashboard-story, .snapshot-section { width: min(1160px, calc(100% - 64px)); margin: 0 auto; padding: 150px 0; }
 .dashboard-story-heading, .snapshot-heading { text-align: center; }
 .dashboard-story-heading > p, .snapshot-heading > p { margin: 0 0 22px; color: #40825d; font-size: 10px; font-weight: 800; letter-spacing: 1.5px; }
@@ -226,7 +226,7 @@
 @media (max-width: 850px) {
   .marketing-mobile-signin { display: block; }
   .marketing-hero { min-height: 700px; padding-top: 125px; }
-  .marketing-hero-stack { width: calc(100vw - 50px); margin-top: 64px; }
+  .marketing-hero-stack { width: calc(100vw - 50px); margin-top: 44px; }
   .dashboard-story, .snapshot-section { padding: 95px 0; }
   .product-tour { gap: 62px; margin-top: 56px; }
   .product-tour-row, .product-tour-row--reverse { grid-template-columns: 1fr; gap: 25px; }
@@ -240,7 +240,7 @@
   .hero-description { font-size: 13px; }
   .hero-actions { gap: 8px; }
   .hero-secondary, .hero-actions .marketing-button { padding: 0 13px; font-size: 11px; }
-  .marketing-hero-stack { width: calc(100vw - 36px); margin-top: 62px; }
+  .marketing-hero-stack { width: calc(100vw - 36px); margin-top: 42px; }
   .dashboard-story, .snapshot-section { width: calc(100% - 36px); padding: 78px 0; }
   .marketing-pricing { width: calc(100% - 36px); padding: 78px 0; }
   .marketing-plan { padding: 21px; }

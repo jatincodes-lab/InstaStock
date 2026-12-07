@@ -42,8 +42,8 @@ export default function LandingPage() {
               anticipatePin: 1,
             },
           });
-          story.fromTo(heroVisual, { y: 130, scale: 0.76, autoAlpha: 0.45 }, { y: -16, scale: 1.04, autoAlpha: 1, borderRadius: 22, ease: "none" }, 0)
-            .to(heroCopy, { y: -54, autoAlpha: 0.18, ease: "none" }, 0);
+          story.fromTo(heroVisual, { y: 90, scale: 0.88, autoAlpha: 0.8 }, { y: -12, scale: 1, autoAlpha: 1, borderRadius: 22, ease: "none" }, 0)
+            .to(heroCopy, { y: -28, autoAlpha: 1, ease: "none" }, 0);
         } else {
           gsap.fromTo(heroVisual, { y: 90, autoAlpha: 0.3 }, {
             y: 0,
@@ -109,7 +109,7 @@ export default function LandingPage() {
 
     <section className="marketing-hero" aria-labelledby="marketing-title">
       <div className="marketing-hero-copy">
-        <h1 id="marketing-title">Manage stock, orders, and payments in one place.</h1>
+        <h1 id="marketing-title">Manage stock, orders, and <em>payments in one place.</em></h1>
         <p className="hero-description">See what’s available at each warehouse, what’s waiting to ship, and which invoices are still unpaid.</p>
         <div className="hero-actions"><a className="marketing-button" href={signupHref}>Start free <ArrowRight size={16} /></a><a className="hero-secondary" href="#sales-report">Preview the dashboard <ArrowDown size={15} /></a></div>
         <p className="hero-plan-note">Free forever · 2 users · 500 products · 200 invoices per month</p>
