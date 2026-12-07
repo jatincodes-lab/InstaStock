@@ -126,15 +126,15 @@ export default function LandingPage() {
       <div className="product-tour" data-marketing-stagger>
         <article className="product-tour-row" id="sales-orders" data-marketing-stagger-item>
           <div className="product-tour-copy"><h3>Keep every <em>order</em> moving.</h3><p>Review customer orders, check dispatch status, and open a sale to see every detail.</p></div>
-          <img src="/sales-orders.png" alt="Stockroom sales orders showing customer orders and dispatch status" />
+          <div className="product-tour-visual product-tour-visual--orders"><img src="/sales-orders.png" alt="Stockroom sales orders showing customer orders and dispatch status" /><span className="product-tour-callout"><TrendingUp size={17} /><span><strong>27 orders</strong><small>in this view</small></span></span></div>
         </article>
         <article className="product-tour-row product-tour-row--reverse" id="stock-on-hand" data-marketing-stagger-item>
-          <img src="/stock-on-hand.png" alt="Stockroom on hand inventory with a table of posted stock movements" />
+          <div className="product-tour-visual product-tour-visual--stock"><img src="/stock-on-hand.png" alt="Stockroom on hand inventory with a table of posted stock movements" /><span className="product-tour-callout"><Package size={17} /><span><strong>1,324 units</strong><small>tracked on hand</small></span></span></div>
           <div className="product-tour-copy"><h3>Know where <em>stock</em> moved.</h3><p>Check current quantities and trace posted stock movements across your locations.</p></div>
         </article>
         <article className="product-tour-row" id="customer-analysis" data-marketing-stagger-item>
           <div className="product-tour-copy"><h3>Understand each <em>account</em>.</h3><p>Compare invoiced sales, payments received, and outstanding balances by customer.</p></div>
-          <img src="/customer-analysis.png" alt="Stockroom customer analysis report showing sales, payments, and outstanding balances" />
+          <div className="product-tour-visual product-tour-visual--accounts"><img src="/customer-analysis.png" alt="Stockroom customer analysis report showing sales, payments, and outstanding balances" /><span className="product-tour-callout"><Receipt size={17} /><span><strong>₹4,926.96</strong><small>outstanding</small></span></span></div>
         </article>
       </div>
     </section>
