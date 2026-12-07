@@ -295,6 +295,7 @@
 .marketing-intro { padding-top: 110px; }
 .marketing-step-card { transition: transform .25s ease; }
 .marketing-step-card:hover { transform: translateY(-5px); }
+.marketing-step-image { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .snapshot-section { padding-top: 80px; }
 .snapshot-rows { margin-top: 60px; }
 .snapshot-rows article { display: grid; grid-template-columns: 90px minmax(180px, 1fr) minmax(200px, .6fr); align-items: center; gap: 30px; padding: 28px 0; border-bottom: 1px solid #dce8df; }

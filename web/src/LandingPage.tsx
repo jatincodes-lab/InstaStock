@@ -98,6 +98,7 @@ export default function LandingPage() {
         <a href="#workflows" onClick={() => setMenuOpen(false)}>What you can manage</a>
         <a href="#sales-report" onClick={() => setMenuOpen(false)}>Sales reports</a>
         <a href="#faq" onClick={() => setMenuOpen(false)}>FAQs</a>
+        <a className="marketing-mobile-signin" href={signinHref}>Sign in</a>
       </nav>
       <div className="marketing-nav-actions">
         <a className="marketing-login-link" href={signinHref}>Sign in</a>
@@ -108,37 +109,47 @@ export default function LandingPage() {
     <section className="marketing-hero" aria-labelledby="marketing-title">
       <div className="marketing-hero-copy">
         <h1 id="marketing-title">Know what’s in stock.<br /><em>Get on with business.</em></h1>
+        <p className="hero-description">Your products, orders and sales, together in one clear view.</p>
+        <div className="hero-actions"><a className="marketing-button" href={signupHref}>Start free <ArrowRight size={16} /></a><a className="hero-secondary" href="#sales-report">See the dashboard <ArrowDown size={15} /></a></div>
       </div>
 
-      <div className="marketing-hero-visual"><img className="marketing-dashboard-image" src="/dashboard-preview.png" alt="Stockroom business dashboard with sales, stock, and recent activity" /></div>
+      <div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" src="/dashboard-preview.png" alt="Stockroom business dashboard with sales, stock, and recent activity" /></div></div>
+    </section>
+
+    <section className="dashboard-story" id="sales-report">
+      <div className="dashboard-story-heading marketing-reveal"><h2>See what sold.<br /><em>See what’s owed.</em></h2></div>
+      <div className="dashboard-details" data-marketing-stagger>
+        <article data-marketing-stagger-item><div><h3>Sales and collections</h3><p>Follow invoices and payments over time.</p></div><div className="dashboard-crop dashboard-crop--sales" role="img" aria-label="Sales and collections chart from the Stockroom dashboard" /></article>
+        <article data-marketing-stagger-item><div><h3>Recent stock activity</h3><p>See the latest stock movements across locations.</p></div><div className="dashboard-crop dashboard-crop--activity" role="img" aria-label="Recent stock activity in the Stockroom dashboard" /></article>
+      </div>
     </section>
 
     <section className="marketing-intro" id="how-it-works">
       <div className="marketing-section-label marketing-reveal"><span>01</span> A CLEARER WAY TO WORK</div>
       <div className="marketing-intro-copy marketing-reveal">
-        <h2>From stock arriving<br />to the sale being <em>done.</em></h2>
+        <h2>From purchase<br />to <em>payment.</em></h2>
         <p>Stockroom brings the everyday steps into one simple flow, so you can spend less time piecing things together.</p>
       </div>
     </section>
 
     <section className="marketing-steps" data-marketing-stagger>
       <article className="marketing-step-card marketing-step-card--receive" data-marketing-stagger-item>
-        <div className="marketing-step-top"><span>01 / RECEIVE</span><Warehouse size={19} /></div>
-        <div className="marketing-step-art marketing-step-art--receive"><div className="marketing-mini-box"><Package size={30} /></div><div className="marketing-mini-box marketing-mini-box--back"><Package size={23} /></div><span className="marketing-step-check"><Check size={15} /></span></div>
-        <h3>Bring stock in.</h3>
-        <p>Record purchases and keep quantities up to date as products arrive.</p>
+        <div className="marketing-step-top"><span>01 / SALES</span><ShoppingBag size={19} /></div>
+        <div className="marketing-step-art"><img className="marketing-step-image" src="/sales-orders.png" alt="Stockroom sales orders showing customer orders and dispatch status" /></div>
+        <h3>Keep every order moving.</h3>
+        <p>Review orders, track dispatch status, and open a sale for its details.</p>
       </article>
       <article className="marketing-step-card marketing-step-card--sell" data-marketing-stagger-item>
-        <div className="marketing-step-top"><span>02 / SELL</span><ShoppingBag size={19} /></div>
-        <div className="marketing-step-art marketing-step-art--sell"><div className="marketing-sale-ticket"><Receipt size={23} /><span>SALE<br />RECORDED</span></div><div className="marketing-sale-line" /></div>
-        <h3>Make the sale.</h3>
-        <p>Create a sale and invoice while stock movement stays connected.</p>
+        <div className="marketing-step-top"><span>02 / INVENTORY</span><Warehouse size={19} /></div>
+        <div className="marketing-step-art"><img className="marketing-step-image" src="/stock-on-hand.png" alt="Stockroom on hand inventory with a table of posted stock movements" /></div>
+        <h3>Know where stock moved.</h3>
+        <p>Check current quantities and trace each posted stock movement.</p>
       </article>
       <article className="marketing-step-card marketing-step-card--know" data-marketing-stagger-item>
-        <div className="marketing-step-top"><span>03 / KNOW</span><TrendingUp size={19} /></div>
-        <div className="marketing-step-art marketing-step-art--know"><div className="marketing-chart-bars"><i /><i /><i /><i /><i /><i /></div><div className="marketing-chart-line" /></div>
-        <h3>See what remains.</h3>
-        <p>Follow stock and sales from one place, then review them in your sales report.</p>
+        <div className="marketing-step-top"><span>03 / REPORTS</span><TrendingUp size={19} /></div>
+        <div className="marketing-step-art"><img className="marketing-step-image" src="/customer-analysis.png" alt="Stockroom customer analysis report showing sales, payments, and outstanding balances" /></div>
+        <h3>Understand each account.</h3>
+        <p>Compare invoiced sales, collections, and balances by customer.</p>
       </article>
     </section>
 
@@ -159,7 +170,7 @@ export default function LandingPage() {
       </div>
     </section>
 
-    <section className="marketing-report" id="sales-report">
+    <section className="marketing-report">
       <div className="marketing-report-copy marketing-reveal">
         <div className="marketing-section-label"><span>03</span> THE SALES REPORT</div>
         <h2>Find a sale.<br /><em>See the details.</em></h2>
@@ -179,6 +190,15 @@ export default function LandingPage() {
         <div className="marketing-report-row"><strong>INV-1046</strong><span>7 items</span><i>Partial</i></div>
         <div className="marketing-report-detail"><span className="marketing-report-detail-icon"><Package size={16} /></span><div><small>SALE DETAILS</small><strong>Items in this sale</strong></div><ArrowUpRight size={16} /></div>
         <p className="marketing-report-caption">Illustrative preview</p>
+      </div>
+    </section>
+
+    <section className="snapshot-section" aria-labelledby="snapshot-title">
+      <div className="snapshot-heading marketing-reveal"><p>A DASHBOARD SNAPSHOT</p><h2 id="snapshot-title">Your workspace,<br /><em>at a glance.</em></h2><span>Example figures from the dashboard shown above.</span></div>
+      <div className="snapshot-rows" data-marketing-stagger>
+        <article data-marketing-stagger-item><span className="snapshot-icon"><TrendingUp size={26} /></span><strong>₹5.2K</strong><div><h3>Sales invoiced</h3><p>See the value of sales invoiced this month.</p></div></article>
+        <article data-marketing-stagger-item><span className="snapshot-icon"><Receipt size={26} /></span><strong>₹4.9K</strong><div><h3>Unpaid balance</h3><p>Keep outstanding invoices in sight.</p></div></article>
+        <article data-marketing-stagger-item><span className="snapshot-icon"><Package size={26} /></span><strong>₹9.7K</strong><div><h3>Stock value</h3><p>Understand the value of inventory on hand.</p></div></article>
       </div>
     </section>
 
