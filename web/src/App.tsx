@@ -265,7 +265,7 @@ export default function App() {
     return () => { active = false; window.removeEventListener("popstate", onPopState); };
   }, []);
 
-  if (screen === "landing" && !session && !checkingGoogleSignup) return <Suspense fallback={null}><LandingPage /></Suspense>;
+  if (screen === "landing" && !checkingGoogleSignup) return <Suspense fallback={null}><LandingPage /></Suspense>;
 
   function navigate(next: "signin" | "signup" | "forgot" | "reset") {
     const path = `/?screen=${next}`;
