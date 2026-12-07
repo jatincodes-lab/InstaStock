@@ -16,9 +16,14 @@ export default function LandingPage() {
 
   useGSAP(() => {
     const page = pageRef.current;
-    if (!page || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!page) return;
 
     const query = gsap.matchMedia();
+    const header = page.querySelector<HTMLElement>(".marketing-header");
+    const updateHeader = () => header?.classList.toggle("is-scrolled", window.scrollY > 24);
+    updateHeader();
+    window.addEventListener("scroll", updateHeader, { passive: true });
+
     query.add("(prefers-reduced-motion: no-preference)", () => {
       const hero = page.querySelector<HTMLElement>(".marketing-hero");
       const heroCopy = page.querySelector<HTMLElement>(".marketing-hero-copy");
@@ -35,11 +40,8 @@ export default function LandingPage() {
             anticipatePin: 1,
           },
         });
-        story.to(heroCopy, { y: -54, autoAlpha: 0.2, ease: "none" }, 0)
-          .to(heroVisual, { scale: 1.18, y: -54, borderRadius: 26, ease: "none" }, 0)
-          .to(".marketing-hero-package--one", { x: -26, y: -18, rotation: -7, ease: "none" }, 0)
-          .to(".marketing-hero-package--two", { x: 26, y: 16, rotation: 6, ease: "none" }, 0)
-          .to(".marketing-hero-note", { y: -32, rotation: -4, ease: "none" }, 0);
+        story.fromTo(heroVisual, { y: 130, scale: 0.76, autoAlpha: 0.45 }, { y: -16, scale: 1.04, autoAlpha: 1, borderRadius: 22, ease: "none" }, 0)
+          .to(heroCopy, { y: -54, autoAlpha: 0.18, ease: "none" }, 0);
       }
 
       page.querySelectorAll<HTMLElement>(".marketing-reveal").forEach((element) => {
@@ -65,7 +67,10 @@ export default function LandingPage() {
       });
     });
 
-    return () => query.revert();
+    return () => {
+      window.removeEventListener("scroll", updateHeader);
+      query.revert();
+    };
   }, { scope: pageRef });
 
   return <main className="marketing-page" ref={pageRef}>
@@ -91,25 +96,19 @@ export default function LandingPage() {
 
     <section className="marketing-hero" aria-labelledby="marketing-title">
       <div className="marketing-hero-copy">
-        <p className="marketing-eyebrow"><span /> INVENTORY, WITHOUT THE BUSYWORK</p>
         <h1 id="marketing-title">Know what’s in stock.<br /><em>Get on with business.</em></h1>
-        <p className="marketing-hero-subtitle">Keep products, purchases and sales moving together—with one clear place to see what’s happening.</p>
-        <div className="marketing-hero-actions">
-          <a className="marketing-button" href={signupHref}>Start free <ArrowRight size={17} /></a>
-          <a className="marketing-text-link" href="#how-it-works">See how it works <ArrowDown size={15} /></a>
-        </div>
       </div>
 
-      <div className="marketing-hero-visual" aria-hidden="true">
-        <div className="marketing-hero-grid" />
-        <div className="marketing-orbit marketing-orbit--one" />
-        <div className="marketing-orbit marketing-orbit--two" />
-        <div className="marketing-hero-package marketing-hero-package--one"><Package size={48} strokeWidth={1.2} /><span>ARRIVED</span></div>
-        <div className="marketing-hero-package marketing-hero-package--two"><Package size={38} strokeWidth={1.2} /><span>READY TO SELL</span></div>
-        <div className="marketing-hero-shelf"><i /><i /><i /><i /><i /><i /></div>
-        <div className="marketing-hero-note marketing-hero-note--stock"><span className="marketing-note-icon"><Warehouse size={17} /></span><span><small>STOCK RECEIVED</small><strong>On the shelf</strong></span><Check size={17} /></div>
-        <div className="marketing-hero-note marketing-hero-note--sale"><span className="marketing-note-icon"><Receipt size={17} /></span><span><small>SALE RECORDED</small><strong>Invoice ready</strong></span><ArrowUpRight size={17} /></div>
-        <div className="marketing-hero-sun" />
+      <div className="marketing-hero-visual" role="img" aria-label="Illustrative Stockroom dashboard preview showing sales, stock, orders, and activity">
+        <div className="marketing-dashboard-preview">
+          <aside><strong><span><Package size={14} /></span> stockroom.</strong><small>WORKSPACE</small><b>Overview</b><span>Products</span><span>Purchases</span><span>Sales</span><span>Sales report</span></aside>
+          <div className="marketing-dashboard-main">
+            <header><span>Overview <i>/</i> Business pulse</span><small>Demo preview</small></header>
+            <section className="marketing-dashboard-heading"><div><small>BUSINESS PULSE</small><strong>Your business, at a glance.</strong></div><span>This month&nbsp;⌄</span></section>
+            <section className="marketing-dashboard-metrics"><article><small>Sales this month</small><strong>₹84,250</strong><span>↑ 12.8% from last month</span></article><article><small>Products in stock</small><strong>1,284</strong><span>Across 2 locations</span></article><article><small>To receive</small><strong>08</strong><span>Purchase orders</span></article><article><small>To dispatch</small><strong>12</strong><span>Sales orders</span></article></section>
+            <section className="marketing-dashboard-lower"><article><header><strong>Sales activity</strong><small>This month</small></header><div className="marketing-dashboard-chart"><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /></div><footer><span>1 Apr</span><span>8 Apr</span><span>15 Apr</span><span>22 Apr</span><span>30 Apr</span></footer></article><article><header><strong>Recent activity</strong><small>View all&nbsp;↗</small></header><p><i /> Stock received <span>12 items added</span></p><p><i /> Sale completed <span>Invoice #1048</span></p><p><i /> Purchase order <span>Ready to receive</span></p></article></section>
+          </div>
+        </div>
       </div>
       <div className="marketing-hero-scroll" aria-hidden="true"><span>SCROLL TO SEE THE FLOW</span><i /></div>
     </section>

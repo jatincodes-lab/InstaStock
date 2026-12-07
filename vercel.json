@@ -16,6 +16,10 @@
       "destination": { "service": "api" }
     },
     {
+      "source": "/login",
+      "destination": { "service": "web", "path": "/" }
+    },
+    {
       "source": "/signup",
       "destination": { "service": "web", "path": "/" }
     },
