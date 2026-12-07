@@ -111,7 +111,6 @@ export default function LandingPage() {
       </div>
 
       <div className="marketing-hero-visual"><img className="marketing-dashboard-image" src="/dashboard-preview.png" alt="Stockroom business dashboard with sales, stock, and recent activity" /></div>
-      <div className="marketing-hero-scroll" aria-hidden="true"><span>SCROLL TO SEE THE FLOW</span><i /></div>
     </section>
 
     <section className="marketing-intro" id="how-it-works">
