@@ -83,24 +83,7 @@
 .marketing-report-points { display: grid; gap: 13px; margin: 27px 0 0; padding: 0; list-style: none; color: #47546d; font-size: 12px; }
 .marketing-report-points li { display: flex; align-items: center; gap: 10px; }
 .marketing-report-points svg { flex: none; color: #35a98b; }
-.marketing-report-preview { position: relative; padding: 20px 22px 22px; border: 1px solid #e2e7ef; border-radius: 19px; background: #fff; box-shadow: 0 28px 60px #1e345711; }
-.marketing-report-windowbar { display: flex; align-items: center; gap: 5px; padding-bottom: 19px; border-bottom: 1px solid #edf0f4; }
-.marketing-report-windowbar > span { width: 6px; height: 6px; border-radius: 50%; background: #d4dbe6; }
-.marketing-report-windowbar > span:first-child { background: #efad99; }.marketing-report-windowbar > span:nth-child(2) { background: #edcf7e; }.marketing-report-windowbar > span:nth-child(3) { background: #83cdb1; }
-.marketing-report-windowbar small { margin-left: auto; color: #96a1b1; font-size: 8px; font-weight: 800; letter-spacing: 1px; }
-.marketing-report-heading { display: flex; align-items: center; justify-content: space-between; padding: 22px 0 20px; }
-.marketing-report-heading > div { display: grid; gap: 5px; }.marketing-report-heading small, .marketing-report-detail small { color: #8a96a8; font-size: 8px; font-weight: 800; letter-spacing: 1px; }.marketing-report-heading strong { color: #182640; font-family: "Plus Jakarta Sans Variable", sans-serif; font-size: 17px; letter-spacing: -.4px; }
-.marketing-report-filter { display: inline-flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #e3e8f1; border-radius: 8px; color: #5b6981; font-size: 9px; font-weight: 650; }
-.marketing-report-table-head, .marketing-report-row { display: grid; grid-template-columns: 1.2fr .8fr .7fr; align-items: center; gap: 10px; }
-.marketing-report-table-head { padding: 10px 7px; color: #929caf; font-size: 7px; font-weight: 800; letter-spacing: .8px; }
-.marketing-report-row { min-height: 43px; padding: 0 7px; border-top: 1px solid #edf0f5; color: #68758b; font-size: 10px; }
-.marketing-report-row strong { color: #24324b; font-family: "JetBrains Mono Variable", monospace; font-size: 9px; font-weight: 550; }
-.marketing-report-row i { justify-self: start; padding: 4px 8px; border-radius: 20px; background: #eaf8f3; color: #278d72; font-size: 8px; font-style: normal; font-weight: 700; }
-.marketing-report-row:last-of-type i { background: #fff5e7; color: #a87536; }
-.marketing-report-detail { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 11px; border: 1px solid #e6ebf4; border-radius: 12px; background: #f8faff; }
-.marketing-report-detail-icon { display: grid; width: 31px; height: 31px; place-items: center; border-radius: 9px; background: #e9efff; color: var(--marketing-blue); }
-.marketing-report-detail > div { display: grid; flex: 1; gap: 3px; }.marketing-report-detail strong { color: #283650; font-size: 10px; }.marketing-report-detail > svg { color: #7987a0; }
-.marketing-report-caption { margin: 10px 0 0; color: #a0a9b7; font-size: 8px; text-align: right; }
+.marketing-report-image { display: block; width: 100%; height: auto; border: 1px solid #dce8df; border-radius: 18px; background: #fff; box-shadow: 0 24px 56px #1e34570c; }
 
 .marketing-close { position: relative; display: flex; min-height: 450px; flex-direction: column; align-items: center; justify-content: center; padding: 80px 24px; overflow: hidden; background: #2e55e8; color: #fff; text-align: center; }
 .marketing-close::before, .marketing-close::after { position: absolute; width: 470px; height: 470px; border: 1px solid #ffffff1c; border-radius: 50%; content: ""; }
@@ -149,7 +132,6 @@
   .marketing-intro { padding-top: 79px; }.marketing-intro h2, .marketing-workflows h2, .marketing-report h2, .marketing-close h2, .marketing-faq h2 { font-size: 41px; }
   .marketing-intro-copy p, .marketing-workflows-copy > p, .marketing-report-copy > p { font-size: 13px; }
   .marketing-workflows, .marketing-report { padding: 78px 18px; }.marketing-flow-board { min-height: 270px; border-radius: 20px; }.marketing-flow-node { width: 75px; font-size: 7px; }.marketing-flow-node > span { width: 50px; height: 50px; border-radius: 16px; }.marketing-flow-node--one { left: 4%; }.marketing-flow-node--two { left: calc(50% - 37px); }.marketing-flow-node--three { right: 3%; }.marketing-flow-line { left: 13%; width: 74%; }.marketing-flow-return { left: 8%; bottom: 19px; font-size: 7px; }.marketing-flow-doc { right: 7%; bottom: 16px; padding: 8px; font-size: 7px; }
-  .marketing-report-preview { padding: 16px 14px; border-radius: 15px; }.marketing-report-row { font-size: 9px; }.marketing-report-row strong { font-size: 8px; }
   .marketing-close { min-height: 390px; padding: 70px 18px; }.marketing-close h2 { font-size: 42px; }
   .marketing-faq { padding: 78px 0; }.marketing-faq-list summary { min-height: 62px; font-size: 11px; }.marketing-faq-list details p { font-size: 11px; }
   .marketing-footer { align-items: flex-start; flex-direction: column; padding: 20px 18px; }.marketing-footer > div { gap: 16px; }
@@ -182,15 +164,6 @@
 .marketing-flow-return { color: #718078; }
 .marketing-flow-return svg, .marketing-report-points svg { color: #168b59; }
 .marketing-report-points { color: #4c5c51; }
-.marketing-report-preview { border-color: #e2ebe4; background: #fff; box-shadow: 0 24px 56px #1e34570c; }
-.marketing-report-heading strong { color: #26382d; }
-.marketing-report-table-head { color: #849087; }
-.marketing-report-row { border-color: #edf1ed; color: #68766c; }
-.marketing-report-row strong { color: #2c3d32; }
-.marketing-report-row i, .marketing-report-row:last-of-type i { background: #e9f6ed; color: #218354; }
-.marketing-report-detail { border-color: #e4ece5; background: #f7faf7; }
-.marketing-report-detail-icon { background: #e7f5eb; color: #168b59; }
-.marketing-report-detail strong { color: #2c3d32; }
 .marketing-report-detail > svg, .marketing-report-caption { color: #748278; }
 .marketing-faq-list summary { color: #293a2f; }
 .marketing-faq-list details p { color: #65756a; }

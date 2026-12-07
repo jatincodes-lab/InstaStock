@@ -167,16 +167,7 @@ export default function LandingPage() {
           <li><Check size={16} /> Open a sale to view its items</li>
         </ul>
       </div>
-      <div className="marketing-report-preview marketing-reveal" aria-label="Illustrative sales report preview">
-        <div className="marketing-report-windowbar"><span /><span /><span /><small>SALES / REPORT</small></div>
-        <div className="marketing-report-heading"><div><small>SALES OVERVIEW</small><strong>Recent sales</strong></div><span className="marketing-report-filter">This month <ArrowDown size={12} /></span></div>
-        <div className="marketing-report-table-head"><span>INVOICE</span><span>ITEMS</span><span>STATUS</span></div>
-        <div className="marketing-report-row"><strong>INV-1048</strong><span>4 items</span><i>Paid</i></div>
-        <div className="marketing-report-row"><strong>INV-1047</strong><span>2 items</span><i>Paid</i></div>
-        <div className="marketing-report-row"><strong>INV-1046</strong><span>7 items</span><i>Partial</i></div>
-        <div className="marketing-report-detail"><span className="marketing-report-detail-icon"><Package size={16} /></span><div><small>SALE DETAILS</small><strong>Items in this sale</strong></div><ArrowUpRight size={16} /></div>
-        <p className="marketing-report-caption">Illustrative preview</p>
-      </div>
+      <img className="marketing-report-image marketing-reveal" src="/sales-detail.png" alt="Stockroom sales order details with dispatched items, totals, invoice, and print controls" />
     </section>
 
     <section className="snapshot-section" aria-labelledby="snapshot-title">
