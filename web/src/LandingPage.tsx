@@ -30,19 +30,29 @@ export default function LandingPage() {
       const heroCopy = page.querySelector<HTMLElement>(".marketing-hero-copy");
       const heroVisual = page.querySelector<HTMLElement>(".marketing-hero-visual");
 
-      if (hero && heroCopy && heroVisual && window.matchMedia("(min-width: 850px)").matches) {
-        const story = gsap.timeline({
-          scrollTrigger: {
-            trigger: hero,
-            start: "top top",
-            end: "+=420",
-            scrub: 0.2,
-            pin: true,
-            anticipatePin: 1,
-          },
-        });
-        story.fromTo(heroVisual, { y: 130, scale: 0.76, autoAlpha: 0.45 }, { y: -16, scale: 1.04, autoAlpha: 1, borderRadius: 22, ease: "none" }, 0)
-          .to(heroCopy, { y: -54, autoAlpha: 0.18, ease: "none" }, 0);
+      if (hero && heroCopy && heroVisual) {
+        if (window.matchMedia("(min-width: 850px)").matches) {
+          const story = gsap.timeline({
+            scrollTrigger: {
+              trigger: hero,
+              start: "top top",
+              end: "+=420",
+              scrub: 0.2,
+              pin: true,
+              anticipatePin: 1,
+            },
+          });
+          story.fromTo(heroVisual, { y: 130, scale: 0.76, autoAlpha: 0.45 }, { y: -16, scale: 1.04, autoAlpha: 1, borderRadius: 22, ease: "none" }, 0)
+            .to(heroCopy, { y: -54, autoAlpha: 0.18, ease: "none" }, 0);
+        } else {
+          gsap.fromTo(heroVisual, { y: 90, autoAlpha: 0.3 }, {
+            y: 0,
+            autoAlpha: 1,
+            duration: 0.8,
+            ease: "power3.out",
+            scrollTrigger: { trigger: heroVisual, start: "top 88%", once: true },
+          });
+        }
       }
 
       page.querySelectorAll<HTMLElement>(".marketing-reveal").forEach((element) => {
@@ -100,17 +110,7 @@ export default function LandingPage() {
         <h1 id="marketing-title">Know what’s in stock.<br /><em>Get on with business.</em></h1>
       </div>
 
-      <div className="marketing-hero-visual" role="img" aria-label="Illustrative Stockroom dashboard preview showing sales, stock, orders, and activity">
-        <div className="marketing-dashboard-preview">
-          <aside><strong><span><Package size={14} /></span> stockroom.</strong><small>WORKSPACE</small><b>Overview</b><span>Products</span><span>Purchases</span><span>Sales</span><span>Sales report</span></aside>
-          <div className="marketing-dashboard-main">
-            <header><span>Overview <i>/</i> Business pulse</span><small>Demo preview</small></header>
-            <section className="marketing-dashboard-heading"><div><small>BUSINESS PULSE</small><strong>Your business, at a glance.</strong></div><span>This month&nbsp;⌄</span></section>
-            <section className="marketing-dashboard-metrics"><article><small>Sales this month</small><strong>₹84,250</strong><span>↑ 12.8% from last month</span></article><article><small>Products in stock</small><strong>1,284</strong><span>Across 2 locations</span></article><article><small>To receive</small><strong>08</strong><span>Purchase orders</span></article><article><small>To dispatch</small><strong>12</strong><span>Sales orders</span></article></section>
-            <section className="marketing-dashboard-lower"><article><header><strong>Sales activity</strong><small>This month</small></header><div className="marketing-dashboard-chart"><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /></div><footer><span>1 Apr</span><span>8 Apr</span><span>15 Apr</span><span>22 Apr</span><span>30 Apr</span></footer></article><article><header><strong>Recent activity</strong><small>View all&nbsp;↗</small></header><p><i /> Stock received <span>12 items added</span></p><p><i /> Sale completed <span>Invoice #1048</span></p><p><i /> Purchase order <span>Ready to receive</span></p></article></section>
-          </div>
-        </div>
-      </div>
+      <div className="marketing-hero-visual"><img className="marketing-dashboard-image" src="/dashboard-preview.png" alt="Stockroom business dashboard with sales, stock, and recent activity" /></div>
       <div className="marketing-hero-scroll" aria-hidden="true"><span>SCROLL TO SEE THE FLOW</span><i /></div>
     </section>
 
