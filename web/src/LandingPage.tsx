@@ -26,16 +26,16 @@ export default function LandingPage() {
     window.addEventListener("scroll", updateHeader, { passive: true });
 
     query.add("(prefers-reduced-motion: no-preference)", () => {
-      const hero = page.querySelector<HTMLElement>(".marketing-hero");
+      const heroStage = page.querySelector<HTMLElement>(".marketing-hero-stage-track");
       const heroVisual = page.querySelector<HTMLElement>(".marketing-hero-visual");
 
-      if (hero && heroVisual) {
-        gsap.fromTo(heroVisual, { y: 300, scale: 0.9, autoAlpha: 0.7 }, {
+      if (heroStage && heroVisual) {
+        gsap.fromTo(heroVisual, { y: 220, scale: 0.9, autoAlpha: 0.7 }, {
           y: 0,
           scale: 1,
           autoAlpha: 1,
           ease: "none",
-          scrollTrigger: { trigger: hero, start: "top top", end: "+=320", scrub: 0.25 },
+          scrollTrigger: { trigger: heroStage, start: "top bottom", end: "top top", scrub: 0.25 },
         });
       }
 
@@ -97,7 +97,7 @@ export default function LandingPage() {
         <p className="hero-description">See what’s available at each warehouse, what’s waiting to ship, and which invoices are still unpaid.</p>
       </div>
 
-      <div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" src="/dashboard-preview.png" alt="Stockroom business dashboard with sales, stock, and recent activity" /></div></div>
+      <div className="marketing-hero-stage-track"><div className="marketing-hero-stage"><div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" src="/dashboard-preview.png" alt="Stockroom business dashboard with sales, stock, and recent activity" /></div></div></div></div>
     </section>
 
     <section className="marketing-intro" id="how-it-works">
