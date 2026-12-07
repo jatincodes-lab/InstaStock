@@ -120,22 +120,21 @@ export default function LandingPage() {
       <div className="dashboard-story-heading marketing-reveal"><h2>See what sold.<br /><em>See what’s owed.</em></h2></div>
       <div className="product-tour" data-marketing-stagger>
         <article className="product-tour-row" id="sales-orders" data-marketing-stagger-item>
-          <div className="product-tour-copy"><span>01 / SALES</span><h3>Keep every order moving.</h3><p>Review customer orders, check dispatch status, and open a sale to see every detail.</p></div>
+          <div className="product-tour-copy"><h3>Keep every order moving.</h3><p>Review customer orders, check dispatch status, and open a sale to see every detail.</p></div>
           <img src="/sales-orders.png" alt="Stockroom sales orders showing customer orders and dispatch status" />
         </article>
         <article className="product-tour-row product-tour-row--reverse" id="stock-on-hand" data-marketing-stagger-item>
           <img src="/stock-on-hand.png" alt="Stockroom on hand inventory with a table of posted stock movements" />
-          <div className="product-tour-copy"><span>02 / INVENTORY</span><h3>Know where stock moved.</h3><p>Check current quantities and trace posted stock movements across your locations.</p></div>
+          <div className="product-tour-copy"><h3>Know where stock moved.</h3><p>Check current quantities and trace posted stock movements across your locations.</p></div>
         </article>
         <article className="product-tour-row" id="customer-analysis" data-marketing-stagger-item>
-          <div className="product-tour-copy"><span>03 / REPORTS</span><h3>Understand each account.</h3><p>Compare invoiced sales, payments received, and outstanding balances by customer.</p></div>
+          <div className="product-tour-copy"><h3>Understand each account.</h3><p>Compare invoiced sales, payments received, and outstanding balances by customer.</p></div>
           <img src="/customer-analysis.png" alt="Stockroom customer analysis report showing sales, payments, and outstanding balances" />
         </article>
       </div>
     </section>
 
     <section className="marketing-intro" id="how-it-works">
-      <div className="marketing-section-label marketing-reveal"><span>01</span> A CLEARER WAY TO WORK</div>
       <div className="marketing-intro-copy marketing-reveal">
         <h2>From purchase<br />to <em>payment.</em></h2>
         <p>Stockroom brings the everyday steps into one simple flow, so you can spend less time piecing things together.</p>
@@ -144,7 +143,6 @@ export default function LandingPage() {
 
     <section className="marketing-workflows" id="workflows">
       <div className="marketing-workflows-copy marketing-reveal">
-        <div className="marketing-section-label"><span>02</span> YOUR DAILY WORK, CONNECTED</div>
         <h2>Less chasing details.<br /><em>More clarity.</em></h2>
         <p>Products, purchases, sales, invoices, payments and returns belong to the same business. Stockroom keeps those records close together.</p>
         <a className="marketing-inline-link" href={signupHref}>Explore Stockroom <ArrowRight size={16} /></a>
@@ -161,7 +159,6 @@ export default function LandingPage() {
 
     <section className="marketing-report">
       <div className="marketing-report-copy marketing-reveal">
-        <div className="marketing-section-label"><span>03</span> THE SALES REPORT</div>
         <h2>Find a sale.<br /><em>See the details.</em></h2>
         <p>Filter your sales, find the invoice number, and open a sale to see its items. Clear when you need it, out of the way when you don’t.</p>
         <ul className="marketing-report-points">
@@ -193,14 +190,13 @@ export default function LandingPage() {
 
     <section className="marketing-close">
       <div className="marketing-close-art" aria-hidden="true"><span /><span /><span /><Package size={39} strokeWidth={1.2} /></div>
-      <p className="marketing-section-label"><span>04</span> READY WHEN YOU ARE</p>
       <h2>Make room for<br /><em>the work that matters.</em></h2>
       <p>Start with the essentials. Keep the day moving.</p>
       <a className="marketing-button marketing-button--light" href={signupHref}>Start free <ArrowRight size={17} /></a>
     </section>
 
     <section className="marketing-faq" id="faq">
-      <div className="marketing-faq-intro marketing-reveal"><div className="marketing-section-label"><span>05</span> GOOD TO KNOW</div><h2>Questions,<br /><em>answered.</em></h2></div>
+      <div className="marketing-faq-intro marketing-reveal"><h2>Questions,<br /><em>answered.</em></h2></div>
       <div className="marketing-faq-list marketing-reveal">
         <details><summary>What can I manage in Stockroom?<span>+</span></summary><p>Products and stock, purchases, sales, invoices, payments, returns, and sales reports.</p></details>
         <details><summary>Do I need special software to get started?<span>+</span></summary><p>No. Stockroom runs in your browser. Create a workspace and start setting up your products.</p></details>
