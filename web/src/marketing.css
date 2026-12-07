@@ -263,3 +263,75 @@
 @media (prefers-reduced-motion: reduce) {
   .marketing-page *, .marketing-page *::before, .marketing-page *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+.marketing-hero { min-height: 100svh; padding-top: clamp(112px, 14vh, 150px); overflow: hidden; }
+.marketing-mobile-signin { display: none; }
+.marketing-hero-copy { width: min(900px, 100%); }
+.marketing-hero h1 { margin: 0; line-height: 1.05; }
+.marketing-hero h1 em { line-height: 1.05; }
+.hero-description { margin: 20px auto 0; color: #607167; font-size: 15px; line-height: 1.6; }
+.hero-actions { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 24px; }
+.hero-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 0 20px; border: 1px solid #c8ddd0; border-radius: 12px; background: #fff; color: #284735 !important; font-size: 13px; font-weight: 700; }
+.hero-secondary:hover { background: #edf8f1; }
+.marketing-hero-stack { position: relative; width: min(1120px, calc(100vw - 120px)); margin-top: 70px; }
+.marketing-hero-stack::before, .marketing-hero-stack::after { content: ''; position: absolute; inset: 0; border-radius: 24px; }
+.marketing-hero-stack::before { background: #a9dfbb; transform: rotate(-4deg) translateY(-8px); }
+.marketing-hero-stack::after { background: #35b982; transform: rotate(3deg) translateY(-4px); }
+.marketing-hero-stack .marketing-hero-visual { z-index: 1; width: 100%; margin: 0; border-radius: 24px; }
+.dashboard-story, .snapshot-section { width: min(1160px, calc(100% - 64px)); margin: 0 auto; padding: 150px 0; }
+.dashboard-story-heading, .snapshot-heading { text-align: center; }
+.dashboard-story-heading > p, .snapshot-heading > p { margin: 0 0 22px; color: #40825d; font-size: 10px; font-weight: 800; letter-spacing: 1.5px; }
+.dashboard-story-heading h2, .snapshot-heading h2 { margin: 0; color: #17251d; font: 650 clamp(38px, 5vw, 66px)/1.05 'Plus Jakarta Sans Variable', sans-serif; letter-spacing: -.06em; }
+.dashboard-story-heading h2 em, .snapshot-heading h2 em { color: #079667; font-family: 'Caveat Variable', cursive; font-size: 1.2em; font-style: normal; }
+.dashboard-story-heading > span, .snapshot-heading > span { display: block; max-width: 480px; margin: 20px auto 0; color: #647469; font-size: 14px; line-height: 1.7; }
+.dashboard-details { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; margin-top: 54px; }
+.dashboard-details article { min-width: 0; overflow: hidden; border: 1px solid #dfebe2; border-radius: 22px; background: #f0f7f2; }
+.dashboard-details article > div:first-child { padding: 26px 28px 18px; }
+.dashboard-details h3 { margin: 0; font-size: 17px; letter-spacing: -.4px; }
+.dashboard-details p { margin: 8px 0 0; color: #647469; font-size: 12px; }
+.dashboard-crop { height: 280px; margin: 0 20px 20px; border: 1px solid #dce8df; border-radius: 12px; background-image: url('/dashboard-preview.png'); background-repeat: no-repeat; background-color: white; }
+.dashboard-crop--sales { background-size: 225% auto; background-position: 32% 88%; }
+.dashboard-crop--activity { background-size: 300% auto; background-position: 99% 85%; }
+.marketing-intro { padding-top: 110px; }
+.marketing-step-card { transition: transform .25s ease; }
+.marketing-step-card:hover { transform: translateY(-5px); }
+.snapshot-section { padding-top: 80px; }
+.snapshot-rows { margin-top: 60px; }
+.snapshot-rows article { display: grid; grid-template-columns: 90px minmax(180px, 1fr) minmax(200px, .6fr); align-items: center; gap: 30px; padding: 28px 0; border-bottom: 1px solid #dce8df; }
+.snapshot-icon { display: grid; width: 78px; height: 78px; place-items: center; border-radius: 18px; background: #d9f1e1; color: #148e5e; }
+.snapshot-rows strong { color: #193829; font: 600 clamp(42px, 6vw, 76px)/1 'Plus Jakarta Sans Variable', sans-serif; letter-spacing: -.07em; }
+.snapshot-rows h3 { margin: 0; font-size: 15px; }
+.snapshot-rows p { margin: 8px 0 0; color: #647469; font-size: 12px; line-height: 1.6; }
+@media (max-width: 850px) {
+  .marketing-mobile-signin { display: block; }
+  .marketing-hero { min-height: 700px; padding-top: 125px; }
+  .marketing-hero-stack { width: calc(100vw - 50px); margin-top: 64px; }
+  .dashboard-story, .snapshot-section { padding: 95px 0; }
+  .dashboard-details { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .marketing-hero { min-height: 620px; }
+  .hero-description { font-size: 13px; }
+  .hero-actions { gap: 8px; }
+  .hero-secondary, .hero-actions .marketing-button { padding: 0 13px; font-size: 11px; }
+  .marketing-hero-stack { width: calc(100vw - 36px); margin-top: 62px; }
+  .dashboard-story, .snapshot-section { width: calc(100% - 36px); padding: 78px 0; }
+  .dashboard-crop { height: 210px; }
+  .snapshot-rows article { grid-template-columns: 54px 1fr; gap: 14px; }
+  .snapshot-icon { width: 52px; height: 52px; border-radius: 13px; }
+  .snapshot-rows article > div { grid-column: 2; }
+}
+
+.marketing-header { top: 18px; width: min(1440px, calc(100% - 64px)); min-height: 66px; padding: 8px 12px 8px 20px; border-color: transparent; border-radius: 18px; background: #ffffffed; box-shadow: 0 8px 28px #193a2708; }
+.marketing-nav { padding: 10px 18px; border-radius: 12px; background: #f7f8f7; transition: background .25s ease, padding .25s ease; }
+.marketing-header.is-scrolled { top: 12px; width: min(900px, calc(100% - 48px)); min-height: 58px; padding: 6px 10px 6px 16px; border-color: #ffffffa8; border-radius: 999px; background: #f4faf5c9; box-shadow: 0 12px 36px #193a2718, inset 0 1px #ffffffd9; -webkit-backdrop-filter: blur(22px) saturate(155%); backdrop-filter: blur(22px) saturate(155%); }
+.marketing-header.is-scrolled .marketing-nav { gap: clamp(12px, 1.8vw, 24px); padding: 8px 12px; background: transparent; }
+.marketing-header.is-scrolled .marketing-brand { gap: 7px; }
+.marketing-header.is-scrolled .marketing-brand > span:last-child { max-width: 130px; opacity: 1; }
+.marketing-header.is-scrolled .marketing-button--small { min-height: 36px; }
+@media (max-width: 850px) {
+  .marketing-header { width: calc(100% - 28px); }
+  .marketing-header.is-scrolled { width: calc(100% - 28px); }
+  .marketing-nav { padding: 7px; }
+  .marketing-header.is-scrolled .marketing-nav { padding: 7px; }
+}
