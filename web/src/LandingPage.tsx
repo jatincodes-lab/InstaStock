@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowRight, ArrowUpRight, Check, Menu, Package, Receipt, TrendingUp, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Boxes, Check, ClipboardList, Menu, Package, Receipt, ShoppingCart, TrendingUp, X } from "lucide-react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
@@ -10,6 +10,11 @@ gsap.registerPlugin(ScrollTrigger, useGSAP);
 
 const signupHref = "/?screen=signup";
 const signinHref = "/?screen=signin";
+const inventoryWallpaper = [
+  [Package, 4, 18], [Receipt, 16, 76], [TrendingUp, 25, 13], [Boxes, 28, 84],
+  [ShoppingCart, 38, 22], [ClipboardList, 43, 78], [Receipt, 57, 14], [Package, 62, 84],
+  [TrendingUp, 73, 24], [Boxes, 77, 73], [ClipboardList, 88, 15], [ShoppingCart, 95, 65],
+] as const;
 
 export default function LandingPage() {
   const pageRef = useRef<HTMLElement>(null);
@@ -167,7 +172,7 @@ export default function LandingPage() {
     </section>
 
     <section className="marketing-close">
-      <div className="marketing-close-art" aria-hidden="true"><span /><span /><span /><Package size={39} strokeWidth={1.2} /></div>
+      <div className="marketing-close-art" aria-hidden="true">{inventoryWallpaper.map(([Icon, left, top], index) => <Icon key={index} size={26} strokeWidth={1.25} style={{ left: `${left}%`, top: `${top}%`, animationDelay: `${-(index % 5) * 1.3}s` }} />)}</div>
       <h2>Make room for<br /><em>the work that matters.</em></h2>
       <p>Start with the essentials. Keep the day moving.</p>
       <a className="marketing-button marketing-button--light" href={signupHref}>Start free <ArrowRight size={17} /></a>

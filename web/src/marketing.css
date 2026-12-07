@@ -391,7 +391,11 @@
 .marketing-hero-visual { border-radius: 12px; }
 .marketing-dashboard-image { object-fit: contain; }
 .marketing-workflows,.marketing-report { scroll-margin-top: 90px; }
+.marketing-close-art { inset: 0; z-index: 0; width: auto; height: auto; color: #b8f2cb; opacity: 1; pointer-events: none; transform: none; }
+.marketing-close-art svg { position: absolute; width: 24px; height: 24px; color: inherit; opacity: .16; animation: inventory-wallpaper-drift 8s ease-in-out infinite alternate; }
+@keyframes inventory-wallpaper-drift { to { transform: translate3d(3px,-7px,0) rotate(7deg); opacity: .25; } }
 @media(max-width:850px){
   .marketing-nav { border-color: #e7eee8; background: #fff; }
   .marketing-header.is-scrolled { border-color: #ffffffc9; }
+  .marketing-close-art svg { width: 21px; height: 21px; opacity: .12; }
 }
