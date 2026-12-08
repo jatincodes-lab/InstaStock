@@ -4940,7 +4940,7 @@ export async function createAuthApi(pool, options = {}) {
           `SELECT m.id,m.product_id,p.sku,p.name,u.name AS unit,m.product_batch_id,pb.batch_number,
                   m.quantity_delta::text,${canReadCosts ? "m.unit_cost::text" : "NULL::text"} AS unit_cost,m.business_date::text,m.posted_at,
                   to_char(m.posted_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_timestamp,
-                  d.document_number,d.document_type,d.reason
+                  d.document_number,d.document_type,d.reason,m.event_type
              FROM stockroom.stock_movements m
              JOIN stockroom.products p ON p.tenant_id=m.tenant_id AND p.id=m.product_id
              JOIN stockroom.units u ON u.id=p.unit_id
@@ -4962,7 +4962,7 @@ export async function createAuthApi(pool, options = {}) {
           ...(row.product_batch_id ? { batchId: row.product_batch_id, batchNumber: row.batch_number } : {}),
           quantityDelta: Number(row.quantity_delta), businessDate: row.business_date,
           postedAt: row.posted_at.toISOString(), documentNumber: row.document_number,
-          documentType: row.document_type, ...(row.reason ? { reason: row.reason } : {}),
+          documentType: row.document_type, eventType: row.event_type, ...(row.reason ? { reason: row.reason } : {}),
           ...(canReadCosts && row.unit_cost !== null ? { unitCost: Number(row.unit_cost) } : {}),
         })), nextCursor, canReadCosts };
       });
