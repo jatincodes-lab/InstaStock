@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowRight, ArrowUpRight, Boxes, Check, ClipboardList, Menu, Package, Receipt, ShoppingCart, TrendingUp, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Boxes, ClipboardList, Menu, Package, Receipt, ShoppingCart, TrendingUp, X } from "lucide-react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
@@ -122,36 +122,38 @@ export default function LandingPage() {
     </section>
 
     <section className="dashboard-story" id="sales-report">
-      <div className="dashboard-story-heading marketing-reveal"><h2>See what sold.<br /><em>See what’s owed.</em></h2></div>
+      <div className="dashboard-story-heading marketing-reveal"><h2>From order placed<br />to <em>balance paid.</em></h2><p>Orders, inventory, and customer balances stay connected as work moves through your business.</p></div>
       <div className="product-tour" data-marketing-stagger>
         <article className="product-tour-row" id="sales-orders" data-marketing-stagger-item>
-          <div className="product-tour-copy"><h3>Keep every <em>order</em> moving.</h3><p>Review customer orders, check dispatch status, and open a sale to see every detail.</p></div>
-          <div className="product-tour-visual product-tour-visual--orders"><img src="/sales-orders.png" alt="Stockroom sales orders showing customer orders and dispatch status" /><span className="product-tour-callout"><TrendingUp size={17} /><span><strong>27 orders</strong><small>in this view</small></span></span></div>
+          <span className="product-tour-number" aria-hidden="true">01</span>
+          <h3>Keep every <em>order</em> moving.</h3>
+          <p>Review customer orders, check dispatch status, and open a sale to see every detail.</p>
         </article>
-        <article className="product-tour-row product-tour-row--reverse" id="stock-on-hand" data-marketing-stagger-item>
-          <div className="product-tour-visual product-tour-visual--stock"><img src="/stock-on-hand.png" alt="Stockroom on hand inventory with a table of posted stock movements" /><span className="product-tour-callout"><Package size={17} /><span><strong>1,324 units</strong><small>tracked on hand</small></span></span></div>
-          <div className="product-tour-copy"><h3>Know where <em>stock</em> moved.</h3><p>Check current quantities and trace posted stock movements across your locations.</p></div>
+        <article className="product-tour-row" id="stock-on-hand" data-marketing-stagger-item>
+          <span className="product-tour-number" aria-hidden="true">02</span>
+          <h3>Know where <em>stock</em> moved.</h3>
+          <p>Check current quantities and trace posted stock movements across your locations.</p>
         </article>
         <article className="product-tour-row" id="customer-analysis" data-marketing-stagger-item>
-          <div className="product-tour-copy"><h3>Understand each <em>account</em>.</h3><p>Compare invoiced sales, payments received, and outstanding balances by customer.</p></div>
-          <div className="product-tour-visual product-tour-visual--accounts"><img src="/customer-analysis.png" alt="Stockroom customer analysis report showing sales, payments, and outstanding balances" /><span className="product-tour-callout"><Receipt size={17} /><span><strong>₹4,926.96</strong><small>outstanding</small></span></span></div>
+          <span className="product-tour-number" aria-hidden="true">03</span>
+          <h3>Understand each <em>account</em>.</h3>
+          <p>Compare invoiced sales, payments received, and outstanding balances by customer.</p>
         </article>
       </div>
     </section>
-
     <section className="marketing-report">
       <div className="marketing-report-copy marketing-reveal">
+        <span className="marketing-report-eyebrow">SALES REPORTS</span>
         <h2>Find a sale.<br /><em>See the details.</em></h2>
-        <p>Filter your sales, find the invoice number, and open a sale to see its items. Clear when you need it, out of the way when you don’t.</p>
-        <ul className="marketing-report-points">
-          <li><Check size={16} /> Filter sales to the period you need</li>
-          <li><Check size={16} /> Find each sale by its invoice number</li>
-          <li><Check size={16} /> Open a sale to view its items</li>
-        </ul>
+        <p>Filter by date, look up an invoice, and open any sale to review its items and dispatch details.</p>
+        <ol className="marketing-report-points">
+          <li><span aria-hidden="true">01</span>Filter sales by date</li>
+          <li><span aria-hidden="true">02</span>Find the invoice number</li>
+          <li><span aria-hidden="true">03</span>Open a sale to review its items</li>
+        </ol>
       </div>
-      <img className="marketing-report-image marketing-reveal" src="/sales-detail.png" alt="Stockroom sales order details with dispatched items, totals, invoice, and print controls" />
+      <div className="marketing-report-preview marketing-reveal"><img className="marketing-report-image" src="/sales-detail.png" alt="Stockroom sale details showing order items, dispatch information, invoice, and print controls" /></div>
     </section>
-
     <section className="snapshot-section" id="snapshot" aria-labelledby="snapshot-title">
       <div className="snapshot-heading marketing-reveal"><h2 id="snapshot-title">Every part of the day,<br /><em>in one clear view.</em></h2><span>Inventory, orders, invoices, and payments work together in one place.</span></div>
       <div className="snapshot-rows" data-marketing-stagger>
