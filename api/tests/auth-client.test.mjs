@@ -358,6 +358,21 @@ test("stock client rejects malformed snapshots, movement pages, and adjustment r
   await assert.rejects(badAdjustment.postStockAdjustment("t", "w", { idempotencyKey: "x", reason: "x", entries: [] }), (error) => error instanceof AuthError && error.code === "invalid_response");
 });
 
+test("audit history client sends filters and rejects malformed event pages", async () => {
+  const tenantId = "11111111-1111-1111-1111-111111111111";
+  const event = { id: "22222222-2222-4222-8222-222222222222", action: "transfer.received", entityType: "stock_document", entityId: null, occurredAt: "2026-12-08T10:00:00.000Z", actor: "owner@example.com", summary: { documentNumber: "TR-000001" } };
+  let requestUrl;
+  const client = createAuthClient({ fetchImpl: async (url) => { requestUrl = url; return response(200, { events: [event], nextCursor: "next-page" }); } });
+  assert.deepEqual(await client.auditEvents(tenantId, { from: "2026-12-01", to: "2026-12-08", action: event.action, entityType: event.entityType, actor: "owner@example.com", q: "TR-000001" }), { events: [event], nextCursor: "next-page" });
+  const query = new URL(requestUrl, "http://localhost").searchParams;
+  assert.equal(query.get("limit"), "50");
+  assert.equal(query.get("action"), event.action);
+  assert.equal(query.get("entityType"), event.entityType);
+  assert.equal(query.get("q"), "TR-000001");
+  const malformed = createAuthClient({ fetchImpl: async () => response(200, { events: [{ ...event, id: "bad" }], nextCursor: null }) });
+  await assert.rejects(malformed.auditEvents(tenantId), (error) => error instanceof AuthError && error.code === "invalid_response");
+});
+
 test("network failures and malformed CSRF responses become safe client errors", async () => {
   const offline = createAuthClient({ fetchImpl: async () => { throw new Error("private network detail"); } });
   await assert.rejects(offline.session(), (error) => error instanceof AuthError && error.code === "network_error");

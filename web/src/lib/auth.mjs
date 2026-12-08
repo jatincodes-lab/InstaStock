@@ -221,6 +221,12 @@ function isMovement(value) {
     (value.unitCost === undefined || (typeof value.unitCost === "number" && Number.isFinite(value.unitCost) && value.unitCost >= 0));
 }
 
+function isAuditEvent(value) {
+  return value && UUID.test(value.id) && typeof value.action === "string" && typeof value.entityType === "string" &&
+    (value.entityId === null || UUID.test(value.entityId)) && typeof value.occurredAt === "string" && Number.isFinite(Date.parse(value.occurredAt)) &&
+    typeof value.actor === "string" && value.summary && typeof value.summary === "object" && !Array.isArray(value.summary);
+}
+
 export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCookie } = {}) {
   async function request(path, { method = "GET", body, csrfToken, root = API } = {}) {
     let response;
@@ -756,6 +762,13 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/warehouses/${encodeURIComponent(warehouseId)}/stock-movements?${query}`, { root: "/api/v1" });
       if (!Array.isArray(result?.movements) || !result.movements.every((movement) => isMovement(movement) && (result.canReadCosts || movement.unitCost === undefined)) ||
         (result.nextCursor !== null && typeof result.nextCursor !== "string") || typeof result.canReadCosts !== "boolean") throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async auditEvents(tenantId, filters = {}) {
+      const query = new URLSearchParams({ limit: "50", ...Object.fromEntries(Object.entries(filters).filter(([, value]) => Boolean(value))) });
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/audit-events?${query}`, { root: "/api/v1" });
+      if (!Array.isArray(result?.events) || !result.events.every(isAuditEvent) || (result.nextCursor !== null && typeof result.nextCursor !== "string")) throw new AuthError(0, "invalid_response");
       return result;
     },
 

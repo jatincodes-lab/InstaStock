@@ -4912,6 +4912,52 @@ export async function createAuthApi(pool, options = {}) {
       return true;
     }
 
+    const auditEventsMatch = new RegExp(`^${API}/tenants/(${UUID})/audit-events$`, "i").exec(path);
+    if (method === "GET" && auditEventsMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const tenantId = auditEventsMatch[1].toLowerCase();
+      const params = new URL(req.url, "http://localhost").searchParams;
+      const limitText = params.get("limit") ?? "50";
+      const allowed = ["limit", "cursor", "from", "to", "action", "entityType", "actor", "q"];
+      const keys = [...params.keys()];
+      if (new Set(keys).size !== keys.length || keys.some((key) => !allowed.includes(key)) || !/^\d{1,3}$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 100) throw new HttpError(400, "validation_failed");
+      const from = params.get("from") || null; const to = params.get("to") || null;
+      const action = params.get("action") || null; const entityType = params.get("entityType") || null;
+      const actor = params.get("actor")?.trim() || null; const search = params.get("q")?.trim() || null;
+      if (from && !validDate(from) || to && !validDate(to) || from && to && to < from || action && !/^[a-z][a-z0-9_.-]{0,99}$/.test(action) || entityType && !/^[a-z][a-z0-9_]{0,59}$/.test(entityType) || actor && actor.length > 100 || search && search.length > 120) throw new HttpError(400, "validation_failed");
+      let cursorAt = null; let cursorId = null;
+      if (params.has("cursor")) {
+        try {
+          const cursor = JSON.parse(Buffer.from(params.get("cursor"), "base64url").toString("utf8"));
+          if (!cursor || typeof cursor.at !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(cursor.at) || !new RegExp(`^${UUID}$`, "i").test(cursor.id)) throw new Error("invalid cursor");
+          cursorAt = cursor.at; cursorId = cursor.id;
+        } catch { throw new HttpError(400, "validation_failed"); }
+      }
+      const result = await transaction(async (client) => {
+        await tenantAccess(client, session, tenantId, "audit.read");
+        const args = [tenantId, from, to, action, entityType, actor ? `%${actor}%` : null, search ? `%${search}%` : null, cursorAt, cursorId, Number(limitText) + 1];
+        const { rows } = await client.query(
+          `SELECT e.id,e.action,e.entity_type,e.entity_id,e.occurred_at,
+                  to_char(e.occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_timestamp,
+                  COALESCE(u.email,'System') AS actor,e.summary
+             FROM stockroom.audit_events e LEFT JOIN stockroom.users u ON u.id=e.actor_id
+             WHERE e.tenant_id=$1 AND ($2::date IS NULL OR e.occurred_at >= ($2::date::timestamp AT TIME ZONE 'UTC'))
+               AND ($3::date IS NULL OR e.occurred_at < (($3::date + interval '1 day')::timestamp AT TIME ZONE 'UTC'))
+              AND ($4::text IS NULL OR e.action=$4) AND ($5::text IS NULL OR e.entity_type=$5)
+              AND ($6::text IS NULL OR u.email ILIKE $6)
+              AND ($7::text IS NULL OR e.action ILIKE $7 OR e.entity_type ILIKE $7 OR e.summary::text ILIKE $7 OR e.entity_id::text ILIKE $7)
+              AND ($8::timestamptz IS NULL OR (e.occurred_at,e.id)<($8::timestamptz,$9::uuid))
+            ORDER BY e.occurred_at DESC,e.id DESC LIMIT $10`, args
+        );
+        const hasMore = rows.length > Number(limitText);
+        const pageRows = hasMore ? rows.slice(0, Number(limitText)) : rows;
+        const last = pageRows.at(-1);
+        return { events: pageRows.map((row) => ({ id: row.id, action: row.action, entityType: row.entity_type, entityId: row.entity_id, occurredAt: row.occurred_at.toISOString(), actor: row.actor, summary: row.summary || {} })), nextCursor: hasMore && last ? Buffer.from(JSON.stringify({ at: last.cursor_timestamp, id: last.id })).toString("base64url") : null };
+      });
+      json(res, 200, result); return true;
+    }
+
     const movementMatch = new RegExp(`^${API}/tenants/(${UUID})/warehouses/(${UUID})/stock-movements$`, "i").exec(path);
     if (method === "GET" && movementMatch) {
       const session = await currentSession(req, false);

@@ -185,6 +185,7 @@ export function createAuthClient(options?: {
   postOpeningStock(tenantId: string, warehouseId: string, input: OpeningStockRequest): Promise<OpeningStockSnapshot & { documentId: string; documentNumber: string }>;
   stockOnHand(tenantId: string, warehouseId: string): Promise<StockOnHandSnapshot>;
   stockMovements(tenantId: string, warehouseId: string, cursor?: string): Promise<StockMovementPage>;
+  auditEvents(tenantId: string, filters?: { cursor?: string; from?: string; to?: string; action?: string; entityType?: string; actor?: string; q?: string }): Promise<{ events: Array<{ id: string; action: string; entityType: string; entityId: string | null; occurredAt: string; actor: string; summary: Record<string, unknown> }>; nextCursor: string | null }>;
   transfers(tenantId: string): Promise<{ transfers: StockTransfer[]; hasMore: boolean }>;
   transfer(tenantId: string, transferId: string): Promise<StockTransfer>;
   createTransfer(tenantId: string, input: { sourceWarehouseId: string; destinationWarehouseId: string; businessDate: string; lines: Array<{ productId: string; batchId: string | null; quantity: string }>; idempotencyKey: string }): Promise<{ id: string; replay: boolean }>;
