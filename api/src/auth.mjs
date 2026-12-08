@@ -21,6 +21,12 @@ const UNIT_ALIASES = new Map([
   ["meter", "Meter"], ["meters", "Meter"], ["metre", "Meter"], ["metres", "Meter"], ["m", "Meter"],
 ]);
 const TEAM_ASSIGNABLE_ROLES = new Set(["branch_manager", "warehouse_operator", "sales_staff", "purchasing_staff", "viewer"]);
+const PLAN_CATALOG = {
+  free: { key: "free", name: "Free", monthlyPrice: 0, annualPrice: 0, teamMembers: 2, activeProducts: 500, monthlyInvoices: 200, branches: 1, warehouses: 1 },
+  starter: { key: "starter", name: "Starter", monthlyPrice: 499, annualPrice: 4999, teamMembers: 5, activeProducts: 5000, monthlyInvoices: 3000, branches: 1, warehouses: 3 },
+  business: { key: "business", name: "Business", monthlyPrice: 1499, annualPrice: 14999, teamMembers: 20, activeProducts: null, monthlyInvoices: null, branches: 5, warehouses: 10 },
+};
+const PLAN_RANK = { free: 0, starter: 1, business: 2 };
 const TEAM_RESERVED_PERMISSIONS = new Set(["members.manage", "ownership.transfer"]);
 const TEAM_PERMISSION_REQUIREMENTS = {
   "catalog.manage": "catalog.read", "contacts.manage": "contacts.read",
@@ -883,6 +889,23 @@ export async function createAuthApi(pool, options = {}) {
       );
     if (permissionKey && !permissions.some((item) => item.key === permissionKey)) throw new HttpError(404, "not_found");
     return { ...row, permissions: new Set(permissions.map((item) => item.key)) };
+  }
+
+  async function platformAdminAccess(client, session) {
+    const { rows: [admin] } = await client.query(
+      `SELECT u.id,u.email FROM stockroom.platform_admins a
+        JOIN stockroom.users u ON u.id=a.user_id
+       WHERE a.user_id=$1 AND a.status='active' AND u.status='active'`, [session.user_id]
+    );
+    if (!admin) throw new HttpError(404, "not_found");
+    return admin;
+  }
+
+  async function logPlatformAdminEvent(client, adminId, action, entityType, entityId, tenantId, details = {}) {
+    await client.query(
+      "INSERT INTO stockroom.platform_admin_events(admin_user_id,tenant_id,action,entity_type,entity_id,details) VALUES ($1,$2,$3,$4,$5,$6::jsonb)",
+      [adminId, tenantId, action, entityType, entityId, JSON.stringify(details)]
+    );
   }
 
   async function lockContactDirectory(client, tenantId) {
@@ -4910,6 +4933,203 @@ export async function createAuthApi(pool, options = {}) {
       });
       json(res, 200, snapshot);
       return true;
+    }
+
+    if (method === "GET" && path === `${API}/platform-admin/session`) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const admin = await transaction((client) => platformAdminAccess(client, session));
+      json(res, 200, { id: admin.id, email: admin.email }); return true;
+    }
+
+    if (method === "GET" && path === `${API}/platform-admin/plans`) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const plans = await transaction(async (client) => { await platformAdminAccess(client, session); return Object.values(PLAN_CATALOG); });
+      json(res, 200, { plans }); return true;
+    }
+
+    if (method === "GET" && path === `${API}/platform-admin/overview`) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const overview = await transaction(async (client) => {
+        await platformAdminAccess(client, session);
+        const { rows: [row] } = await client.query(
+          `SELECT (SELECT count(*)::int FROM stockroom.tenants) AS workspaces,
+                  (SELECT count(*)::int FROM stockroom.tenants WHERE status='active') AS active_workspaces,
+                  (SELECT count(*)::int FROM stockroom.users WHERE status='active') AS active_users,
+                  (SELECT count(*)::int FROM stockroom.upgrade_requests WHERE status IN ('new','contacted','offer_sent')) AS open_requests,
+                  (SELECT count(*)::int FROM stockroom.upgrade_requests WHERE status='new') AS new_requests,
+                  (SELECT count(*)::int FROM stockroom.tenants WHERE plan_key='free') AS free_workspaces,
+                  (SELECT count(*)::int FROM stockroom.tenants WHERE plan_key='starter') AS starter_workspaces,
+                  (SELECT count(*)::int FROM stockroom.tenants WHERE plan_key='business') AS business_workspaces`
+        );
+        return row;
+      });
+      json(res, 200, overview); return true;
+    }
+
+    const platformListMatch = new RegExp(`^${API}/platform-admin/(workspaces|users|upgrade-requests|activity)$`, "i").exec(path);
+    if (method === "GET" && platformListMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const params = new URL(req.url, "http://localhost").searchParams;
+      const keys = [...params.keys()];
+      const listType = platformListMatch[1].toLowerCase();
+      const allowed = listType === "upgrade-requests" ? ["status", "q", "limit", "offset"] : listType === "activity" ? ["limit", "offset"] : ["q", "limit", "offset"];
+      const limitText = params.get("limit") ?? "50"; const offsetText = params.get("offset") ?? "0";
+      const q = params.get("q")?.trim() || null; const status = params.get("status") || null;
+      if (new Set(keys).size !== keys.length || keys.some((key) => !allowed.includes(key)) || !/^\d{1,3}$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 100 || !/^\d{1,6}$/.test(offsetText) || Number(offsetText) > 100000 || q && q.length > 100 || status && !["new","contacted","offer_sent","upgraded","closed"].includes(status)) throw new HttpError(400, "validation_failed");
+      const data = await transaction(async (client) => {
+        const admin = await platformAdminAccess(client, session);
+        const limit = Number(limitText); const offset = Number(offsetText); const search = q ? `%${q}%` : null;
+        if (listType === "upgrade-requests") {
+          const { rows } = await client.query(
+            `SELECT r.id,r.tenant_id,t.name AS workspace,t.plan_key AS current_plan,r.current_plan_key,r.requested_plan_key,r.status,
+                    r.message,r.admin_notes,r.created_at,r.updated_at,requester.email AS requester,
+                    (SELECT count(*)::int FROM stockroom.memberships m WHERE m.tenant_id=t.id AND m.status='active') AS active_members,
+                    (SELECT count(*)::int FROM stockroom.products p WHERE p.tenant_id=t.id AND p.status='active') AS active_products,
+                     (SELECT count(*)::int FROM stockroom.sales_invoices i WHERE i.tenant_id=t.id AND i.status='issued' AND i.issued_on>=date_trunc('month',current_date)::date AND i.issued_on<(date_trunc('month',current_date)+interval '1 month')::date) AS invoices_this_month,
+                    (SELECT count(*)::int FROM stockroom.branches b WHERE b.tenant_id=t.id AND b.status='active') AS active_branches,
+                    (SELECT count(*)::int FROM stockroom.warehouses w WHERE w.tenant_id=t.id AND w.status='active') AS active_warehouses
+               FROM stockroom.upgrade_requests r JOIN stockroom.tenants t ON t.id=r.tenant_id
+               JOIN stockroom.users requester ON requester.id=r.requested_by
+              WHERE ($1::text IS NULL OR r.status=$1) AND ($2::text IS NULL OR t.name ILIKE $2 OR requester.email ILIKE $2)
+              ORDER BY CASE r.status WHEN 'new' THEN 0 WHEN 'contacted' THEN 1 WHEN 'offer_sent' THEN 2 ELSE 3 END,r.created_at DESC,r.id DESC
+              LIMIT $3 OFFSET $4`, [status, search, limit, offset]
+          );
+          return { requests: rows.map((row) => ({ id: row.id, tenantId: row.tenant_id, workspace: row.workspace, currentPlan: row.current_plan, requestedPlan: row.requested_plan_key, status: row.status, message: row.message, adminNotes: row.admin_notes, requester: row.requester, createdAt: row.created_at, updatedAt: row.updated_at, usage: { activeMembers: row.active_members, activeProducts: row.active_products, invoicesThisMonth: row.invoices_this_month, activeBranches: row.active_branches, activeWarehouses: row.active_warehouses } })) };
+        }
+        if (listType === "workspaces") {
+          const { rows } = await client.query(
+            `SELECT t.id,t.name,t.status,t.plan_key,t.created_at,owner.email AS owner_email,
+                    (SELECT count(*)::int FROM stockroom.memberships m WHERE m.tenant_id=t.id AND m.status='active') AS active_members,
+                    (SELECT count(*)::int FROM stockroom.products p WHERE p.tenant_id=t.id AND p.status='active') AS active_products,
+                     (SELECT count(*)::int FROM stockroom.sales_invoices i WHERE i.tenant_id=t.id AND i.status='issued' AND i.issued_on>=date_trunc('month',current_date)::date AND i.issued_on<(date_trunc('month',current_date)+interval '1 month')::date) AS invoices_this_month,
+                    (SELECT count(*)::int FROM stockroom.branches b WHERE b.tenant_id=t.id AND b.status='active') AS active_branches,
+                    (SELECT count(*)::int FROM stockroom.warehouses w WHERE w.tenant_id=t.id AND w.status='active') AS active_warehouses
+               FROM stockroom.tenants t LEFT JOIN stockroom.memberships m ON m.tenant_id=t.id AND m.status='active'
+               LEFT JOIN stockroom.roles role ON role.id=m.role_id AND role.key='tenant_owner'
+               LEFT JOIN stockroom.users owner ON owner.id=m.user_id AND role.id IS NOT NULL
+              WHERE ($1::text IS NULL OR t.name ILIKE $1 OR owner.email ILIKE $1)
+              GROUP BY t.id,owner.email ORDER BY t.created_at DESC,t.id LIMIT $2 OFFSET $3`, [search, limit, offset]
+          );
+          return { workspaces: rows.map((row) => ({ id: row.id, name: row.name, status: row.status, plan: row.plan_key, ownerEmail: row.owner_email, createdAt: row.created_at, usage: { activeMembers: row.active_members, activeProducts: row.active_products, invoicesThisMonth: row.invoices_this_month, activeBranches: row.active_branches, activeWarehouses: row.active_warehouses } })) };
+        }
+        if (listType === "users") {
+          const { rows } = await client.query(
+            `SELECT u.id,u.email,u.status,u.created_at,
+                    (SELECT max(e.occurred_at) FROM stockroom.security_events e WHERE e.user_id=u.id AND e.action IN ('login_succeeded','google_login_succeeded')) AS last_login,
+                    (SELECT count(*)::int FROM stockroom.security_events e WHERE e.user_id=u.id AND e.action='login_failed' AND e.occurred_at>=now()-interval '30 days') AS failed_logins_30d,
+                    (SELECT count(*)::int FROM stockroom.sessions s WHERE s.user_id=u.id AND s.revoked_at IS NULL AND s.expires_at>now() AND s.idle_expires_at>now()) AS active_sessions,
+                    EXISTS(SELECT 1 FROM stockroom.oauth_identities g WHERE g.user_id=u.id AND g.provider='google') AS google_connected,
+                    (SELECT COALESCE(json_agg(json_build_object('tenantId',t.id,'workspace',t.name,'role',role.key) ORDER BY t.name),'[]'::json)
+                       FROM stockroom.memberships m JOIN stockroom.tenants t ON t.id=m.tenant_id JOIN stockroom.roles role ON role.id=m.role_id
+                      WHERE m.user_id=u.id AND m.status='active' AND t.status='active') AS memberships
+               FROM stockroom.users u WHERE ($1::text IS NULL OR u.email ILIKE $1)
+              ORDER BY u.created_at DESC,u.id LIMIT $2 OFFSET $3`, [search, limit, offset]
+          );
+          return { users: rows.map((row) => ({ id: row.id, email: row.email, status: row.status, createdAt: row.created_at, lastLogin: row.last_login, failedLogins30d: row.failed_logins_30d, activeSessions: row.active_sessions, googleConnected: row.google_connected, memberships: row.memberships })) };
+        }
+        const { rows } = await client.query(
+          `SELECT e.id,e.admin_user_id,u.email AS admin_email,e.tenant_id,t.name AS workspace,e.action,e.entity_type,e.entity_id,e.details,e.occurred_at
+             FROM stockroom.platform_admin_events e LEFT JOIN stockroom.users u ON u.id=e.admin_user_id
+             LEFT JOIN stockroom.tenants t ON t.id=e.tenant_id
+            ORDER BY e.occurred_at DESC,e.id DESC LIMIT $1 OFFSET $2`, [Math.min(limit, 100), offset]
+        );
+        return { events: rows };
+      });
+      json(res, 200, data); return true;
+    }
+
+    const platformPlanMatch = new RegExp(`^${API}/platform-admin/workspaces/(${UUID})/plan$`, "i").exec(path);
+    if (method === "PATCH" && platformPlanMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const body = await readJson(req, false, 8192); requireKeys(body, ["planKey"]);
+      if (!Object.hasOwn(PLAN_CATALOG, body.planKey)) throw new HttpError(400, "validation_failed");
+      const tenantId = platformPlanMatch[1].toLowerCase();
+      const output = await transaction(async (client) => {
+        const admin = await platformAdminAccess(client, session);
+        const { rows: [tenant] } = await client.query("SELECT plan_key FROM stockroom.tenants WHERE id=$1 FOR UPDATE", [tenantId]);
+        if (!tenant) throw new HttpError(404, "not_found");
+        await client.query("UPDATE stockroom.tenants SET plan_key=$2,updated_at=now() WHERE id=$1", [tenantId, body.planKey]);
+        await logPlatformAdminEvent(client, admin.id, "workspace.plan_assigned", "tenant", tenantId, tenantId, { fromPlan: tenant.plan_key, toPlan: body.planKey });
+        return { plan: body.planKey };
+      });
+      json(res, 200, output); return true;
+    }
+
+    const platformRequestMatch = new RegExp(`^${API}/platform-admin/upgrade-requests/(${UUID})$`, "i").exec(path);
+    if (method === "PATCH" && platformRequestMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const body = await readJson(req, false, 8192); requireKeys(body, ["status"], ["adminNotes"]);
+      const statuses = ["new","contacted","offer_sent","upgraded","closed"];
+      if (!statuses.includes(body.status) || body.adminNotes !== undefined && (typeof body.adminNotes !== "string" || body.adminNotes.length > 2000)) throw new HttpError(400, "validation_failed");
+      const id = platformRequestMatch[1].toLowerCase();
+      const output = await transaction(async (client) => {
+        const admin = await platformAdminAccess(client, session);
+        const { rows: [request] } = await client.query("SELECT id,tenant_id,status,current_plan_key,requested_plan_key,admin_notes FROM stockroom.upgrade_requests WHERE id=$1 FOR UPDATE", [id]);
+        if (!request) throw new HttpError(404, "not_found");
+        const transitions = { new: ["contacted","closed"], contacted: ["offer_sent","upgraded","closed"], offer_sent: ["upgraded","closed"], upgraded: [], closed: [] };
+        if (body.status !== request.status && !transitions[request.status].includes(body.status)) throw new HttpError(409, "invalid_status_transition");
+        const notes = body.adminNotes === undefined ? request.admin_notes : body.adminNotes.trim();
+        await client.query("UPDATE stockroom.upgrade_requests SET status=$2,admin_notes=$3,assigned_to=COALESCE(assigned_to,$4),updated_at=now() WHERE id=$1", [id, body.status, notes, admin.id]);
+        if (body.status === "upgraded") await client.query("UPDATE stockroom.tenants SET plan_key=$2,updated_at=now() WHERE id=$1", [request.tenant_id, request.requested_plan_key]);
+        await logPlatformAdminEvent(client, admin.id, "upgrade_request.updated", "upgrade_request", id, request.tenant_id, { fromStatus: request.status, toStatus: body.status, plan: body.status === "upgraded" ? request.requested_plan_key : undefined });
+        return { id, status: body.status, adminNotes: notes };
+      });
+      json(res, 200, output); return true;
+    }
+
+    const tenantPlanMatch = new RegExp(`^${API}/tenants/(${UUID})/plan$`, "i").exec(path);
+    if (tenantPlanMatch && method === "GET") {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const tenantId = tenantPlanMatch[1].toLowerCase();
+      const output = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId);
+        const { rows: [row] } = await client.query(
+          `SELECT t.plan_key,
+                  (SELECT count(*)::int FROM stockroom.memberships m WHERE m.tenant_id=t.id AND m.status='active') AS active_members,
+                  (SELECT count(*)::int FROM stockroom.products p WHERE p.tenant_id=t.id AND p.status='active') AS active_products,
+                   (SELECT count(*)::int FROM stockroom.sales_invoices i WHERE i.tenant_id=t.id AND i.status='issued' AND i.issued_on>=date_trunc('month',current_date)::date AND i.issued_on<(date_trunc('month',current_date)+interval '1 month')::date) AS invoices_this_month,
+                  (SELECT count(*)::int FROM stockroom.branches b WHERE b.tenant_id=t.id AND b.status='active') AS active_branches,
+                  (SELECT count(*)::int FROM stockroom.warehouses w WHERE w.tenant_id=t.id AND w.status='active') AS active_warehouses
+             FROM stockroom.tenants t WHERE t.id=$1`, [tenantId]
+        );
+        const { rows: [request] } = await client.query("SELECT id,requested_plan_key,status,created_at FROM stockroom.upgrade_requests WHERE tenant_id=$1 AND status IN ('new','contacted','offer_sent')", [tenantId]);
+        return { plan: PLAN_CATALOG[row.plan_key], usage: { activeMembers: row.active_members, activeProducts: row.active_products, invoicesThisMonth: row.invoices_this_month, activeBranches: row.active_branches, activeWarehouses: row.active_warehouses }, canRequest: actor.role === "tenant_owner", request: request ? { id: request.id, plan: request.requested_plan_key, status: request.status, createdAt: request.created_at } : null };
+      });
+      json(res, 200, output); return true;
+    }
+
+    const tenantUpgradeRequestMatch = new RegExp(`^${API}/tenants/(${UUID})/upgrade-requests$`, "i").exec(path);
+    if (method === "POST" && tenantUpgradeRequestMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const body = await readJson(req, false, 8192); requireKeys(body, ["planKey"], ["message"]);
+      if (!["starter","business"].includes(body.planKey) || body.message !== undefined && (typeof body.message !== "string" || body.message.length > 500)) throw new HttpError(400, "validation_failed");
+      const tenantId = tenantUpgradeRequestMatch[1].toLowerCase(); const message = (body.message || "").trim();
+      try {
+        const output = await transaction(async (client) => {
+          const actor = await tenantAccess(client, session, tenantId);
+          if (actor.role !== "tenant_owner") throw new HttpError(404, "not_found");
+          const { rows: [tenant] } = await client.query("SELECT plan_key FROM stockroom.tenants WHERE id=$1 FOR UPDATE", [tenantId]);
+          if (!tenant || PLAN_RANK[body.planKey] <= PLAN_RANK[tenant.plan_key]) throw new HttpError(400, "upgrade_plan_not_higher");
+          const { rows: [request] } = await client.query("INSERT INTO stockroom.upgrade_requests(tenant_id,requested_by,current_plan_key,requested_plan_key,message) VALUES ($1,$2,$3,$4,$5) RETURNING id,status,requested_plan_key,created_at", [tenantId, session.user_id, tenant.plan_key, body.planKey, message]);
+          await client.query("INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,summary) VALUES ($1,$2,'subscription.upgrade_requested','upgrade_request',$3,$4::jsonb)", [tenantId, session.user_id, request.id, JSON.stringify({ fromPlan: tenant.plan_key, toPlan: body.planKey })]);
+          return { request: { id: request.id, plan: request.requested_plan_key, status: request.status, createdAt: request.created_at } };
+        });
+        json(res, 201, output); return true;
+      } catch (error) {
+        if (error?.code === "23505" && error.constraint === "upgrade_requests_one_open_per_tenant_idx") throw new HttpError(409, "upgrade_request_exists");
+        throw error;
+      }
     }
 
     const auditEventsMatch = new RegExp(`^${API}/tenants/(${UUID})/audit-events$`, "i").exec(path);

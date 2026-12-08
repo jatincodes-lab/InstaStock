@@ -772,6 +772,74 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       return result;
     },
 
+    async tenantPlan(tenantId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/plan`, { root: "/api/v1" });
+      if (!result?.plan || typeof result.plan.key !== "string" || !result.usage || typeof result.canRequest !== "boolean" || (result.request !== null && typeof result.request?.id !== "string")) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async requestUpgrade(tenantId, planKey, message = "") {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/upgrade-requests`, { root: "/api/v1", method: "POST", body: { planKey, message }, csrfToken: await csrfToken() });
+      if (typeof result?.request?.id !== "string" || typeof result.request.status !== "string") throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async platformAdminSession() {
+      const result = await request("/platform-admin/session", { root: "/api/v1" });
+      if (!UUID.test(result?.id) || typeof result.email !== "string") throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async platformAdminOverview() {
+      const result = await request("/platform-admin/overview", { root: "/api/v1" });
+      if (!result || !["workspaces", "active_workspaces", "active_users", "open_requests", "new_requests", "free_workspaces", "starter_workspaces", "business_workspaces"].every((key) => Number.isInteger(result[key]))) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async platformAdminPlans() {
+      const result = await request("/platform-admin/plans", { root: "/api/v1" });
+      if (!Array.isArray(result?.plans) || !result.plans.every((plan) => ["free", "starter", "business"].includes(plan.key))) throw new AuthError(0, "invalid_response");
+      return result.plans;
+    },
+
+    async platformAdminWorkspaces(filters = {}) {
+      const query = new URLSearchParams(Object.fromEntries(Object.entries(filters).filter(([, value]) => Boolean(value))));
+      const result = await request(`/platform-admin/workspaces?${query}`, { root: "/api/v1" });
+      if (!Array.isArray(result?.workspaces)) throw new AuthError(0, "invalid_response");
+      return result.workspaces;
+    },
+
+    async platformAdminUsers(filters = {}) {
+      const query = new URLSearchParams(Object.fromEntries(Object.entries(filters).filter(([, value]) => Boolean(value))));
+      const result = await request(`/platform-admin/users?${query}`, { root: "/api/v1" });
+      if (!Array.isArray(result?.users)) throw new AuthError(0, "invalid_response");
+      return result.users;
+    },
+
+    async platformAdminUpgradeRequests(filters = {}) {
+      const query = new URLSearchParams(Object.fromEntries(Object.entries(filters).filter(([, value]) => Boolean(value))));
+      const result = await request(`/platform-admin/upgrade-requests?${query}`, { root: "/api/v1" });
+      if (!Array.isArray(result?.requests)) throw new AuthError(0, "invalid_response");
+      return result.requests;
+    },
+
+    async platformAdminActivity(filters = {}) {
+      const query = new URLSearchParams(Object.fromEntries(Object.entries(filters).filter(([, value]) => Boolean(value))));
+      const result = await request(`/platform-admin/activity?${query}`, { root: "/api/v1" });
+      if (!Array.isArray(result?.events)) throw new AuthError(0, "invalid_response");
+      return result.events;
+    },
+
+    async platformAdminSetPlan(tenantId, planKey) {
+      const csrf = await csrfToken();
+      return request(`/platform-admin/workspaces/${encodeURIComponent(tenantId)}/plan`, { root: "/api/v1", method: "PATCH", body: { planKey }, csrfToken: csrf });
+    },
+
+    async platformAdminUpdateUpgradeRequest(requestId, status, adminNotes) {
+      const csrf = await csrfToken();
+      return request(`/platform-admin/upgrade-requests/${encodeURIComponent(requestId)}`, { root: "/api/v1", method: "PATCH", body: { status, ...(adminNotes === undefined ? {} : { adminNotes }) }, csrfToken: csrf });
+    },
+
     async transfers(tenantId) {
       return request(`/tenants/${encodeURIComponent(tenantId)}/transfers`, { root: "/api/v1" });
     },

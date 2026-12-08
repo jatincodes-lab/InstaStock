@@ -45,6 +45,12 @@ export type Session = {
   memberships: Membership[];
 };
 
+export type PlanTier = { key: "free" | "starter" | "business"; name: string; monthlyPrice: number; annualPrice: number; teamMembers: number; activeProducts: number | null; monthlyInvoices: number | null; branches: number; warehouses: number };
+export type PlanUsage = { activeMembers: number; activeProducts: number; invoicesThisMonth: number; activeBranches: number; activeWarehouses: number };
+export type UpgradeRequest = { id: string; tenantId: string; workspace: string; currentPlan: string; requestedPlan: string; status: "new" | "contacted" | "offer_sent" | "upgraded" | "closed"; message: string; adminNotes: string; requester: string; createdAt: string; updatedAt: string; usage: PlanUsage };
+export type PlatformAdminWorkspace = { id: string; name: string; status: string; plan: string; ownerEmail: string | null; createdAt: string; usage: PlanUsage };
+export type PlatformAdminUser = { id: string; email: string; status: string; createdAt: string; lastLogin: string | null; failedLogins30d: number; activeSessions: number; googleConnected: boolean; memberships: Array<{ tenantId: string; workspace: string; role: string }> };
+
 export type TeamMember = {
   id: string; userId?: string; canEdit?: boolean; name: string; email: string; mobile: string | null;
   role: string; roleName?: string; status: "active" | "suspended" | "removed"; createdAt?: string;
@@ -186,6 +192,17 @@ export function createAuthClient(options?: {
   stockOnHand(tenantId: string, warehouseId: string): Promise<StockOnHandSnapshot>;
   stockMovements(tenantId: string, warehouseId: string, cursor?: string): Promise<StockMovementPage>;
   auditEvents(tenantId: string, filters?: { cursor?: string; from?: string; to?: string; action?: string; entityType?: string; actor?: string; q?: string }): Promise<{ events: Array<{ id: string; action: string; entityType: string; entityId: string | null; occurredAt: string; actor: string; summary: Record<string, unknown> }>; nextCursor: string | null }>;
+  tenantPlan(tenantId: string): Promise<{ plan: PlanTier; usage: PlanUsage; canRequest: boolean; request: { id: string; plan: string; status: string; createdAt: string } | null }>;
+  requestUpgrade(tenantId: string, planKey: "starter" | "business", message?: string): Promise<{ request: { id: string; plan: string; status: string; createdAt: string } }>;
+  platformAdminSession(): Promise<{ id: string; email: string }>;
+  platformAdminOverview(): Promise<{ workspaces: number; active_workspaces: number; active_users: number; open_requests: number; new_requests: number; free_workspaces: number; starter_workspaces: number; business_workspaces: number }>;
+  platformAdminPlans(): Promise<PlanTier[]>;
+  platformAdminWorkspaces(filters?: { q?: string; limit?: number; offset?: number }): Promise<PlatformAdminWorkspace[]>;
+  platformAdminUsers(filters?: { q?: string; limit?: number; offset?: number }): Promise<PlatformAdminUser[]>;
+  platformAdminUpgradeRequests(filters?: { q?: string; status?: string; limit?: number; offset?: number }): Promise<UpgradeRequest[]>;
+  platformAdminActivity(filters?: { limit?: number; offset?: number }): Promise<Array<{ id: string; admin_user_id: string; admin_email: string; tenant_id: string | null; workspace: string | null; action: string; entity_type: string; entity_id: string | null; details: Record<string, unknown>; occurred_at: string }>>;
+  platformAdminSetPlan(tenantId: string, planKey: PlanTier["key"]): Promise<{ plan: string }>;
+  platformAdminUpdateUpgradeRequest(requestId: string, status: UpgradeRequest["status"], adminNotes?: string): Promise<{ id: string; status: string; adminNotes: string }>;
   transfers(tenantId: string): Promise<{ transfers: StockTransfer[]; hasMore: boolean }>;
   transfer(tenantId: string, transferId: string): Promise<StockTransfer>;
   createTransfer(tenantId: string, input: { sourceWarehouseId: string; destinationWarehouseId: string; businessDate: string; lines: Array<{ productId: string; batchId: string | null; quantity: string }>; idempotencyKey: string }): Promise<{ id: string; replay: boolean }>;
