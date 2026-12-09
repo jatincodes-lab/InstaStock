@@ -15,7 +15,8 @@
 .notification-filters button[aria-selected=true]{border-color:#263a2c;background:#263a2c;color:#fff}
 .notification-filters button span{color:inherit;opacity:.75;font-size:9px}
 .notification-feed{min-height:80px;overflow:auto;padding:3px 13px 4px;scrollbar-color:#d4ddd5 transparent;scrollbar-width:thin}
-.notification-feed.is-compact{padding-right:10px;padding-left:10px}
+.notification-feed.is-compact{padding-right:10px;padding-left:10px;scrollbar-width:none}
+.notification-feed.is-compact::-webkit-scrollbar{display:none}
 .notification-group{margin:9px 0 12px}
 .notification-group h3{display:flex;align-items:center;gap:7px;margin:0 3px 7px;color:#7b897f;font-size:9px;font-weight:700;letter-spacing:.09em;text-transform:uppercase}
 .notification-group h3 span{display:grid;place-items:center;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#eef4ee;color:#5d7463;font-size:9px;letter-spacing:0}
@@ -42,8 +43,8 @@
 .notification-spinner{width:18px;height:18px;border:2px solid #dce8dd;border-top-color:#16885c;border-radius:50%;animation:notification-spin .7s linear infinite}
 .notification-error{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:9px 12px 0;padding:8px 10px;border:1px solid #f0d4c1;border-radius:9px;background:#fff8f2;color:#83592f;font-size:10px}
 .notification-feed-footer{display:flex;justify-content:space-between;padding:8px 15px;border-top:1px solid #edf1ed;color:#8a978d;font-size:9px}
-.notification-view-all{display:flex;align-items:center;justify-content:center;gap:7px;min-height:39px;border:0;border-top:1px solid #e9eee9;background:#f9fbf9;color:#315f46;font:650 11px 'DM Sans Variable',sans-serif;cursor:pointer}
-.notification-view-all:hover{background:#f0f6f1}
+.notification-view-all{display:flex;align-items:center;justify-content:center;gap:7px;min-height:39px;border:0;border-top:1px solid #e9eee9;background:#f9fbf9;color:#315dfb;font:650 11px 'DM Sans Variable',sans-serif;cursor:pointer}
+.notification-view-all:hover{background:#f2f5ff}
 .notification-page{max-width:1000px;margin:0 auto;padding:8px 0 30px}
 .notification-page-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin:0 0 22px}
 .notification-eyebrow{margin:0 0 7px;color:#18875c;font-size:10px;font-weight:700;letter-spacing:.12em}

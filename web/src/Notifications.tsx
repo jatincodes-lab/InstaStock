@@ -72,7 +72,7 @@ function NotificationFeed({ feed, loading, error, refresh, filter, setFilter, on
       {newItems.length > 0 && <section className="notification-group"><h3>New <span>{newItems.length}</span></h3><NotificationItems items={newItems} onActivate={onActivate} /></section>}
       {earlierItems.length > 0 && <section className="notification-group"><h3>Earlier <span>{earlierItems.length}</span></h3><NotificationItems items={earlierItems} onActivate={onActivate} /></section>}
     </div>}
-    <footer className="notification-feed-footer"><span>{loading && feed ? "Updating…" : `${items.length} ${items.length === 1 ? "notification" : "notifications"}`}</span></footer>
+    {!compact && <footer className="notification-feed-footer"><span>{loading && feed ? "Updating…" : `${items.length} ${items.length === 1 ? "notification" : "notifications"}`}</span></footer>}
   </>;
 }
 
