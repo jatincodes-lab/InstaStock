@@ -17,27 +17,31 @@
     },
     {
       "source": "/login",
-      "destination": { "service": "web", "path": "/" }
+      "destination": { "service": "web", "path": "/index.html" }
     },
     {
       "source": "/signup",
-      "destination": { "service": "web", "path": "/" }
+      "destination": { "service": "web", "path": "/index.html" }
     },
     {
       "source": "/forgot-password",
-      "destination": { "service": "web", "path": "/" }
+      "destination": { "service": "web", "path": "/index.html" }
     },
     {
       "source": "/reset-password",
-      "destination": { "service": "web", "path": "/" }
+      "destination": { "service": "web", "path": "/index.html" }
     },
     {
       "source": "/access-denied",
-      "destination": { "service": "web", "path": "/" }
+      "destination": { "service": "web", "path": "/index.html" }
     },
     {
       "source": "/super-admin",
-      "destination": { "service": "web", "path": "/" }
+      "destination": { "service": "web", "path": "/index.html" }
+    },
+    {
+      "source": "/inventory-tour",
+      "destination": { "service": "web", "path": "/index.html" }
     },
     {
       "source": "/(.*)",
