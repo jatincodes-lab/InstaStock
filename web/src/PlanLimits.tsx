@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, Bell, BellRing, Building2, Package, Receipt, Sparkles, Users, Warehouse, X } from "lucide-react";
+import { ArrowUpRight, Bell, Building2, Package, Receipt, Sparkles, TriangleAlert, Users, Warehouse, X } from "lucide-react";
 import { Button } from "./components/ui/button";
+import { Alert, AlertDescription, AlertTitle } from "./components/ui/alert";
 import { createAuthClient, type PlanUsage } from "./lib/auth.mjs";
 import "./plan-limits.css";
 
@@ -157,9 +158,15 @@ export function CapacityNotifications() {
     <section className="quota-notification-panel" aria-label="Usage notifications">
       <header><div><h2>Notifications</h2><p>Plan usage and capacity</p></div><span>{alerts.length} {alerts.length === 1 ? "alert" : "alerts"}</span></header>
       {alerts.length ? <ul>{alerts.map(({ key, limit, used, unit, remaining, percent }) => <li key={key}>
-        <button type="button" className={`quota-notification-item${percent === 100 ? " is-full" : ""}`} onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); promptFor(key); }}>
-          <span className="quota-alert-icon"><BellRing size={15} /></span><span className="quota-alert-copy"><strong>{remaining ? "Capacity running low" : "Plan limit reached"}</strong><small>{used} of {limit} {unit} used</small><span className="quota-alert-track"><i style={{ width: `${percent}%` }} /></span><small className="quota-alert-action">{remaining} remaining · Review plans <ArrowUpRight size={12} /></small></span>
-        </button>
+        <Alert className={`quota-notification-item${percent === 100 ? " is-full" : ""}`} variant="warning" role="status">
+          <TriangleAlert className="quota-alert-icon" size={17} aria-hidden="true" />
+          <div className="quota-alert-copy">
+            <AlertTitle>{remaining ? "Capacity running low" : "Plan limit reached"}</AlertTitle>
+            <AlertDescription>{used} of {limit} {unit} used</AlertDescription>
+            <span className="quota-alert-track" role="progressbar" aria-label={`${used} of ${limit} ${unit} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><i style={{ width: `${percent}%` }} /></span>
+            <button type="button" className="quota-alert-action" onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); promptFor(key); }}>{remaining} remaining · Review plans <ArrowUpRight size={12} /></button>
+          </div>
+        </Alert>
       </li>)}</ul> : <div className="quota-notification-empty"><span><Bell size={18} /></span><strong>You’re all caught up</strong><p>No plan limits are close to full.</p></div>}
     </section>
   </details>;
