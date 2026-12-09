@@ -15,6 +15,37 @@
 }
 .quota-notice button { border: 0; background: transparent; color: #315dfb; font: inherit; font-weight: 650; cursor: pointer; }
 .quota-notice button:focus-visible { outline: 2px solid #315dfb; outline-offset: 2px; border-radius: 3px; }
+.quota-notifications{position:relative;z-index:20;flex:none}
+.quota-notifications>summary{position:relative;display:grid;place-items:center;width:37px;height:37px;border:1px solid #dfe6de;border-radius:11px;background:#fff;color:#4d6254;list-style:none;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.quota-notifications>summary::-webkit-details-marker{display:none}
+.quota-notifications>summary:hover,.quota-notifications[open]>summary{border-color:#c7dfcf;background:#eff7f0;color:#16865b}
+.quota-notifications>summary:focus-visible{outline:3px solid #72d8b1;outline-offset:2px}
+.quota-notifications-count{position:absolute;top:-5px;right:-5px;display:grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border:2px solid #e9ede7;border-radius:999px;background:#e48543;color:#fff;font-size:9px;font-weight:700;line-height:1}
+.quota-notification-panel{position:fixed;z-index:1200;top:calc(var(--dashboard-header-height, 76px) + 10px);right:34px;width:min(365px,calc(100vw - 28px));max-height:min(68vh,520px);overflow:auto;border:1px solid #dce6dd;border-radius:16px;background:#fff;box-shadow:0 20px 60px #18362429;animation:quota-panel-in .16s ease-out}
+.quota-notification-panel>header{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 17px;border-bottom:1px solid #edf1ed;background:#fff}
+.quota-notification-panel>header h2{margin:0;color:#20372a;font-size:15px;font-weight:700}
+.quota-notification-panel>header p{margin:4px 0 0;color:#819086;font-size:11px}
+.quota-notification-panel>header>span{padding:5px 8px;border-radius:999px;background:#edf6ef;color:#37734c;font-size:10px;font-weight:650;white-space:nowrap}
+.quota-notification-panel ul{display:grid;gap:8px;margin:0;padding:11px;list-style:none}
+.quota-notification-panel li{min-width:0}
+.quota-notification-item{display:flex;align-items:flex-start;gap:10px;width:100%;padding:11px;border:1px solid #e7eee8;border-radius:12px;background:#fbfdfb;text-align:left;cursor:pointer;transition:border-color .16s ease,background .16s ease,transform .16s ease}
+.quota-notification-item:hover{transform:translateY(-1px);border-color:#bcdcc6;background:#f4faf5}
+.quota-notification-item:focus-visible{outline:3px solid #72d8b1;outline-offset:2px}
+.quota-alert-icon{display:grid;place-items:center;flex:0 0 31px;width:31px;height:31px;border-radius:9px;background:#eaf5ed;color:#148758}
+.quota-notification-item.is-full .quota-alert-icon{background:#fff0e7;color:#c76b35}
+.quota-alert-copy{display:grid;gap:5px;min-width:0;flex:1}
+.quota-alert-copy>strong{color:#2c4033;font-size:12px;font-weight:650}
+.quota-alert-copy>small{color:#758379;font-size:10px;line-height:1.4}
+.quota-alert-track{display:block;height:5px;overflow:hidden;border-radius:999px;background:#e9eee9}
+.quota-alert-track i{display:block;height:100%;border-radius:inherit;background:#39a675;transition:width .35s ease}
+.quota-notification-item.is-full .quota-alert-track i{background:#d78042}
+.quota-alert-copy .quota-alert-action{display:flex;align-items:center;gap:4px;color:#147c53;font-weight:650}
+.quota-notification-empty{display:grid;justify-items:center;gap:7px;padding:27px 18px 30px;text-align:center}
+.quota-notification-empty>span{display:grid;place-items:center;width:40px;height:40px;border-radius:13px;background:#edf6ef;color:#17885c}
+.quota-notification-empty strong{color:#304638;font-size:12px}
+.quota-notification-empty p{margin:0;color:#819087;font-size:11px}
+@keyframes quota-panel-in{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.quota-notification-panel,.quota-notification-item,.quota-notification-item:hover{animation:none;transition:none;transform:none}}
 .quota-dialog {
   width: min(420px, calc(100% - 32px));
   max-height: 88dvh;
@@ -34,8 +65,37 @@
 .quota-sheet p, .quota-option span { font-size: 14px; line-height: 1.5; }
 .quota-plan { color: #386248; font-weight: 650; text-transform: capitalize; }
 .quota-sheet .button { min-height: 44px; }
-.quota-sheet .button-primary { background: #315dfb; color: white; }
+.quota-sheet .button-primary { display:flex;align-items:center;justify-content:center;gap:8px;background:#0e9f6e;color:#fff;box-shadow:0 8px 20px #0e9f6e2b;transition:transform .18s ease,background .18s ease,box-shadow .18s ease; }
+.quota-sheet .button-primary:hover:not(:disabled){background:#07875d;box-shadow:0 10px 24px #0e9f6e38;transform:translateY(-1px)}
+.quota-sheet .button-primary:focus-visible,.quota-sheet>.button-ghost:focus-visible{outline:3px solid #72d8b1;outline-offset:2px}
+.quota-sheet>.button-ghost{background:#f1f4f1}
+.quota-sheet>.button-ghost:hover:not(:disabled){background:#e8eee9}
+.quota-sheet [role="status"]{padding:10px 12px;border:1px solid #cfe8d8;border-radius:10px;background:#f0f8f2;color:#28643f}
+.quota-illustration{position:relative;display:grid;place-items:center;height:116px;overflow:hidden;border:1px solid #dbe9dd;border-radius:15px;background:#f0f7f1;isolation:isolate}
+.quota-illustration::before,.quota-illustration::after{position:absolute;z-index:-1;content:"";border:1px solid #d5e8d8;border-radius:50%;animation:quota-orbit 9s linear infinite}
+.quota-illustration::before{width:138px;height:138px}
+.quota-illustration::after{width:94px;height:94px;animation-direction:reverse;animation-duration:7s}
+.quota-illustration-glow{position:absolute;width:80px;height:80px;border-radius:50%;background:#cfead6;filter:blur(18px);opacity:.75}
+.quota-illustration-box{position:absolute;display:grid;place-items:center;border:1px solid #c9e4d0;border-radius:13px;background:#fff;color:#13885c;box-shadow:0 10px 20px #2848321a}
+.quota-box-back{width:48px;height:48px;transform:translate(-30px,-10px) rotate(-9deg);animation:quota-box-drift 3.6s ease-in-out infinite}
+.quota-box-front{width:54px;height:54px;transform:translate(13px,9px) rotate(7deg);animation:quota-box-lift 3.2s ease-in-out infinite}
+.quota-illustration-spark{position:absolute;top:24px;right:calc(50% - 64px);display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#dff2e4;color:#149568;animation:quota-spark-pop 2.2s ease-in-out infinite}
+.quota-illustration-pill{position:absolute;right:18px;bottom:16px;display:flex;align-items:center;gap:4px;padding:6px 9px;border:1px solid #dce9de;border-radius:999px;background:#fff;color:#42644d;font-size:10px;font-weight:650;box-shadow:0 4px 12px #28483212}
+.quota-plan{display:flex;align-items:center;gap:7px;color:#356849;font-size:12px;letter-spacing:.02em}
+.quota-plan-dot{width:8px;height:8px;border-radius:50%;background:#13a775;box-shadow:0 0 0 4px #e2f4e9}
+.quota-sheet h2{color:#192d20;font-size:24px;letter-spacing:-.035em}
+.quota-sheet>p{color:#65756a}
+.quota-option{gap:6px;border-radius:13px;background:#f0f6f1}
+.quota-option strong{color:#183e29;font-size:15px}
+.quota-option span{color:#334d3a}
+.quota-option small{color:#697a6e;font-size:12px}
+@keyframes quota-orbit{to{transform:rotate(360deg)}}
+@keyframes quota-box-drift{0%,100%{translate:0 0;rotate:-9deg}50%{translate:0 -6px;rotate:-5deg}}
+@keyframes quota-box-lift{0%,100%{translate:0 0;rotate:7deg}50%{translate:0 -9px;rotate:3deg}}
+@keyframes quota-spark-pop{0%,100%{transform:scale(.85);opacity:.65}50%{transform:scale(1.12);opacity:1}}
+@media(prefers-reduced-motion:reduce){.quota-illustration::before,.quota-illustration::after,.quota-box-back,.quota-box-front,.quota-illustration-spark,.quota-sheet .button-primary{animation:none;transition:none}}
 @media (max-width: 600px) {
+  .quota-notification-panel{top:72px;right:12px;width:min(365px,calc(100vw - 24px));max-height:calc(100dvh - 90px)}
   .quota-dialog {
     inset: auto 0 0;
     width: 100%;
@@ -44,6 +104,9 @@
     margin: 0;
     border-radius: 20px 20px 0 0;
   }
-  .quota-sheet { padding: 12px 20px calc(16px + env(safe-area-inset-bottom)); }
+  .quota-sheet { padding: 14px 20px calc(16px + env(safe-area-inset-bottom)); }
   .quota-handle { width: 38px; height: 4px; margin: 0 auto 6px; background: #ccd8cf; border-radius: 8px; }
+  .quota-illustration{height:88px}
+  .quota-illustration-pill{right:12px;bottom:10px}
+  .quota-illustration-spark{top:14px}
 }

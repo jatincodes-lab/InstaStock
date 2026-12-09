@@ -122,21 +122,6 @@ table{font-family:'Inter Variable',Inter,Arial,sans-serif;font-size:13px;font-va
 .inventory-submenu button{min-height:28px;padding:6px 8px;font-size:10px}
 .sidebar-bottom{display:grid;gap:8px;margin-top:auto;padding:10px 0 0;border-top:1px solid #e1e6e0}
 .sidebar-bottom>.sidebar-link{margin:0 0 0}
-.sidebar-workspace-picker{position:relative;min-width:0}
-.sidebar-workspace-picker summary{display:flex;align-items:center;gap:8px;min-height:38px;padding:5px 7px;border:1px solid #e1e6df;border-radius:9px;background:#fff;list-style:none;cursor:pointer}
-.sidebar-workspace-picker summary::-webkit-details-marker{display:none}
-.workspace-monogram{width:24px;height:24px;border-radius:50%;font-size:10px}
-.sidebar-workspace-copy{display:grid;flex:1;min-width:0;gap:2px}
-.sidebar-workspace-copy strong,.sidebar-workspace-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sidebar-workspace-copy strong{font-size:10px;font-weight:600}
-.sidebar-workspace-copy small{margin:0;font-size:9px}
-.sidebar-workspace-picker .workspace-chevron{flex:none;color:#79877d}
-.sidebar-workspace-menu{position:absolute;z-index:70;bottom:calc(100% + 7px);left:0;width:220px;max-height:min(55dvh,360px);overflow:auto;padding:8px;border:1px solid #e4e9e2;border-radius:10px;background:#fff;box-shadow:0 12px 30px #243d2d1c}
-.sidebar-workspace-menu section+section{margin-top:8px;padding-top:7px;border-top:1px solid #edf0eb}
-.sidebar-workspace-menu h3{margin:4px 7px;color:#778478;font-size:10px;font-weight:600}
-.sidebar-workspace-menu button{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:6px 7px;border:0;border-radius:6px;background:transparent;color:#536359;text-align:left;font:500 10px 'Inter Variable',sans-serif;cursor:pointer}
-.sidebar-workspace-menu button:hover,.sidebar-workspace-menu button[aria-pressed="true"]{background:#f1f5ed}
-.sidebar-workspace-menu button span{margin-left:auto;color:#6b845e;font-size:9px}
 .dashboard-shell.sidebar-collapsed .dash-sidebar{width:58px;padding:17px 7px 9px}
 .dashboard-shell.sidebar-collapsed .dash-sidebar-head{justify-content:center;margin:0 0 23px}
 .dashboard-shell.sidebar-collapsed .dash-sidebar-head .dash-brand{justify-content:center;gap:0}
@@ -154,10 +139,6 @@ table{font-family:'Inter Variable',Inter,Arial,sans-serif;font-size:13px;font-va
 .dashboard-shell.sidebar-collapsed .inventory-nav-group:hover>.inventory-submenu.collapsed-flyout,.dashboard-shell.sidebar-collapsed .inventory-nav-group:focus-within>.inventory-submenu.collapsed-flyout,.dashboard-shell.sidebar-collapsed .inventory-nav-group[data-flyout-open="true"]>.inventory-submenu.collapsed-flyout{display:grid}
 .dashboard-shell.sidebar-collapsed .inventory-submenu.collapsed-flyout button{min-height:29px;padding:7px 8px;white-space:nowrap}
 .dashboard-shell.sidebar-collapsed .sidebar-bottom{gap:7px;padding-top:8px}
-.dashboard-shell.sidebar-collapsed .sidebar-workspace-picker summary{justify-content:center;min-height:34px;padding:4px;border-color:transparent;background:transparent}
-.dashboard-shell.sidebar-collapsed .sidebar-workspace-picker summary:hover{background:#fff}
-.dashboard-shell.sidebar-collapsed .sidebar-workspace-copy,.dashboard-shell.sidebar-collapsed .sidebar-workspace-picker .workspace-chevron{display:none}
-.dashboard-shell.sidebar-collapsed .sidebar-workspace-menu{left:calc(100% + 8px);bottom:0}
 @media(max-width:850px){
   .dash-sidebar{width:min(300px,calc(100vw - 52px));padding:22px 16px 18px}
   .dash-sidebar-content{overflow-y:auto;padding-bottom:10px}
@@ -166,11 +147,10 @@ table{font-family:'Inter Variable',Inter,Arial,sans-serif;font-size:13px;font-va
   .dash-sidebar-toggle{display:none}
   .dashboard-shell.sidebar-collapsed .dash-sidebar{width:min(300px,calc(100vw - 52px));padding:22px 16px 18px}
   .dashboard-shell.sidebar-collapsed .dash-sidebar-head{justify-content:space-between;margin:0 0 22px}
-  .dashboard-shell.sidebar-collapsed .dash-brand-name,.dashboard-shell.sidebar-collapsed .dash-sidebar-content .nav-caption,.dashboard-shell.sidebar-collapsed .dash-sidebar nav button>span:not(.nav-active-dot),.dashboard-shell.sidebar-collapsed .sidebar-workspace-copy,.dashboard-shell.sidebar-collapsed .sidebar-workspace-picker .workspace-chevron{display:initial;max-width:initial;opacity:1;transform:none;pointer-events:auto}
+  .dashboard-shell.sidebar-collapsed .dash-brand-name,.dashboard-shell.sidebar-collapsed .dash-sidebar-content .nav-caption,.dashboard-shell.sidebar-collapsed .dash-sidebar nav button>span:not(.nav-active-dot){display:initial;max-width:initial;opacity:1;transform:none;pointer-events:auto}
   .dashboard-shell.sidebar-collapsed .dash-sidebar nav button,.dashboard-shell.sidebar-collapsed .sidebar-bottom>button{justify-content:flex-start;min-height:34px;padding:8px 9px}
   .dashboard-shell.sidebar-collapsed .dash-sidebar nav button[aria-current]::before{left:-1px}
   .dashboard-shell.sidebar-collapsed .inventory-submenu.collapsed-flyout{display:none}
-  .sidebar-workspace-picker summary{justify-content:flex-start}
 }
 @media(max-width:850px){
   .dashboard-shell{height:100%;min-height:0}

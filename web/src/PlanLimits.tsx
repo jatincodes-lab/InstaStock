@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUpRight, Bell, BellRing, Package, Sparkles } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { createAuthClient, type PlanUsage } from "./lib/auth.mjs";
 import "./plan-limits.css";
@@ -11,13 +12,13 @@ const resources = {
   monthlyInvoices: ["monthly invoices", "invoicesThisMonth"],
   teamMembers: ["team seats", "activeMembers"],
 } as const;
+const singularResources: Record<keyof typeof resources, string> = {
+  branches: "branch", warehouses: "warehouse", activeProducts: "active product",
+  monthlyInvoices: "monthly invoice", teamMembers: "team seat",
+};
 type Resource = keyof typeof resources;
 type Snapshot = Awaited<ReturnType<typeof api.tenantPlan>>;
 type Prompt = { resource: Resource; used: number; limit: number; requested: number; plan: string; soft?: boolean };
-const pages: Record<string, Resource[]> = {
-  Locations: ["branches", "warehouses"], Settings: ["branches", "warehouses"], Team: ["teamMembers"],
-  Products: ["activeProducts"], Sales: ["monthlyInvoices"], "Plan & usage": Object.keys(resources) as Resource[],
-};
 const Context = createContext<{
   snapshot: Snapshot | null,
   blocked: (resource: Resource, requested?: number) => boolean,
@@ -102,16 +103,17 @@ export function PlanLimits({ tenantId, children }: { tenantId: string; children:
     {prompt && <dialog ref={dialog} className="quota-dialog" aria-labelledby="quota-title" onCancel={event => { event.preventDefault(); if (!busy) setPrompt(null); }}>
       <div className="quota-sheet">
         <span className="quota-handle" aria-hidden="true" />
-        <small className="quota-plan">{snapshot?.plan.name || prompt.plan} plan</small>
+        <div className="quota-illustration" aria-hidden="true"><span className="quota-illustration-glow" /><span className="quota-illustration-box quota-box-back"><Package size={22} /></span><span className="quota-illustration-box quota-box-front"><Package size={26} /></span><span className="quota-illustration-spark"><Sparkles size={17} /></span><span className="quota-illustration-pill">More room <ArrowUpRight size={12} /></span></div>
+        <small className="quota-plan"><span className="quota-plan-dot" />{snapshot?.plan.name || prompt.plan} plan</small>
         <h2 id="quota-title">{fitsNow ? "Capacity is available" : prompt.soft ? "Plan ahead for " + resources[prompt.resource][0] : "More room for " + resources[prompt.resource][0]}</h2>
-        <p>{fitsNow ? "Close this message and retry your action." : `You’re using ${prompt.used} of ${prompt.limit} ${resources[prompt.resource][0]}.`}</p>
+        <p>{fitsNow ? "Close this message and retry your action." : `You’re using ${prompt.used} of ${prompt.limit} ${prompt.limit === 1 ? singularResources[prompt.resource] : resources[prompt.resource][0]}.`}</p>
         {prompt.resource === "monthlyInvoices" && snapshot?.invoiceResetOn && <p>Your allowance resets on {snapshot.invoiceResetOn}.</p>}
         {prompt.resource === "teamMembers" && <p>Pending invitations reserve a seat until they expire.</p>}
         {!fitsNow && nextPlan && <div className="quota-option"><strong>{nextPlan.name}</strong><span>{nextPlan[prompt.resource] ?? "Unlimited"} {resources[prompt.resource][0]}</span><small>₹{nextPlan.monthlyPrice.toLocaleString("en-IN")} / month before GST</small></div>}
         {!fitsNow && snapshot && !nextPlan && <p>No higher published plan covers this quantity.</p>}
         {snapshot?.request ? <p role="status">Your {snapshot.request.plan} request is {snapshot.request.status.replaceAll("_", " ")}.</p> :
           !fitsNow && nextPlan && (snapshot?.canRequest
-            ? <Button disabled={busy || feedback === "Upgrade request sent."} onClick={() => void request()}>{busy ? "Sending…" : "Request " + nextPlan.name + " upgrade"}</Button>
+            ? <Button disabled={busy || feedback === "Upgrade request sent."} onClick={() => void request()}>{busy ? "Sending…" : <>Request {nextPlan.name} upgrade <ArrowUpRight size={16} /></>}</Button>
             : <p>Ask your workspace owner to request an upgrade.</p>)}
         {feedback && <p role="status">{feedback}</p>}
         <Button variant="ghost" disabled={busy} onClick={() => setPrompt(null)}>Close</Button>
@@ -120,15 +122,32 @@ export function PlanLimits({ tenantId, children }: { tenantId: string; children:
   </Context.Provider>;
 }
 
-export function CapacityNotice({ page }: { page: string }) {
+export function CapacityNotifications() {
   const { snapshot, promptFor } = usePlanLimits();
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => { if (!menu.current?.contains(event.target as Node)) menu.current?.removeAttribute("open"); };
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") menu.current?.removeAttribute("open"); };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => { document.removeEventListener("pointerdown", closeOutside); document.removeEventListener("keydown", closeOnEscape); };
+  }, []);
   if (!snapshot) return null;
-  return <>{pages[page]?.map(key => {
-    const cap = snapshot.plan[key];
+  const alerts = (Object.keys(resources) as Resource[]).flatMap(key => {
+    const limit = snapshot.plan[key];
     const used = snapshot.usage[resources[key][1] as keyof PlanUsage];
-    if (cap === null || used < cap * 0.8) return null;
-    return <p className="quota-notice" key={key}><strong>{used} of {cap} {resources[key][0]} used</strong>
-      <span>{Math.max(0, cap - used)} remaining{key === "monthlyInvoices" && snapshot.invoiceResetOn ? " · Resets " + snapshot.invoiceResetOn : ""}</span>
-      <button type="button" onClick={() => promptFor(key)}>See plans</button></p>;
-  })}</>;
+    if (limit === null || limit < 1 || used < limit * 0.8) return [];
+    return [{ key, limit, used, unit: limit === 1 ? singularResources[key] : resources[key][0], remaining: Math.max(0, limit - used), percent: Math.min(100, Math.round(used / limit * 100)) }];
+  });
+  return <details className="quota-notifications" ref={menu}>
+    <summary aria-label={`Notifications${alerts.length ? `, ${alerts.length} capacity alerts` : ""}`}><Bell size={18} /><span className="sr-only">Notifications</span>{alerts.length > 0 && <span className="quota-notifications-count">{alerts.length > 9 ? "9+" : alerts.length}</span>}</summary>
+    <section className="quota-notification-panel" aria-label="Usage notifications">
+      <header><div><h2>Notifications</h2><p>Plan usage and capacity</p></div><span>{alerts.length} {alerts.length === 1 ? "alert" : "alerts"}</span></header>
+      {alerts.length ? <ul>{alerts.map(({ key, limit, used, unit, remaining, percent }) => <li key={key}>
+        <button type="button" className={`quota-notification-item${percent === 100 ? " is-full" : ""}`} onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); promptFor(key); }}>
+          <span className="quota-alert-icon"><BellRing size={15} /></span><span className="quota-alert-copy"><strong>{remaining ? "Capacity running low" : "Plan limit reached"}</strong><small>{used} of {limit} {unit} used</small><span className="quota-alert-track"><i style={{ width: `${percent}%` }} /></span><small className="quota-alert-action">{remaining} remaining · Review plans <ArrowUpRight size={12} /></small></span>
+        </button>
+      </li>)}</ul> : <div className="quota-notification-empty"><span><Bell size={18} /></span><strong>You’re all caught up</strong><p>No plan limits are close to full.</p></div>}
+    </section>
+  </details>;
 }
