@@ -36,6 +36,10 @@
       "destination": { "service": "web", "path": "/" }
     },
     {
+      "source": "/super-admin",
+      "destination": { "service": "web", "path": "/" }
+    },
+    {
       "source": "/(.*)",
       "destination": { "service": "web" }
     }
