@@ -145,5 +145,32 @@
 @media(max-width:560px){.sales-report-overlay{padding:12px}.sales-report-dialog{width:100%;max-height:calc(100dvh - 24px);border-radius:18px}.sales-report-detail-header{padding:21px 16px 14px!important}.sales-report-detail-content{gap:15px;padding:0 16px 16px}.sales-report-detail-metrics{padding:0}.sales-report-detail-metrics article{padding:10px 9px}.sales-report-detail-metrics article>span{gap:5px;font-size:10px}.sales-report-detail-metrics article>strong{font-size:14px}.sales-report-lines-scroll{max-height:34dvh}.sales-report-lines-scroll th,.sales-report-lines-scroll td{padding:9px 4px;font-size:9px}.sales-report-lines-scroll th:first-child,.sales-report-lines-scroll td:first-child{padding-left:8px}.sales-report-lines-scroll th:nth-child(2),.sales-report-lines-scroll td:nth-child(2){width:23%}.sales-report-lines-scroll th:nth-child(3),.sales-report-lines-scroll td:nth-child(3){width:17%}.sales-report-lines-scroll th:nth-child(4),.sales-report-lines-scroll td:nth-child(4){width:18%;padding-right:8px}.sales-report-lines-scroll td:first-child strong{font-size:9px}.sales-report-lines-scroll td small{font-size:8px}}
 @media(max-width:390px){.sales-report-detail-header>div>p:last-child{align-items:flex-start;flex-direction:column;gap:4px}.sales-report-dialog>header h2{gap:6px;font-size:18px}.sales-report-detail-metrics article>span svg{width:13px;height:13px}}
 .sales-report-drawer{display:flex;flex-direction:column;width:min(680px,100vw);height:100dvh;max-height:100dvh;max-width:100vw;margin:0;overflow:auto;border:0;border-left:1px solid #e3e9e4;border-radius:18px 0 0 18px;box-shadow:-18px 0 55px rgb(20 45 31 / 14%)}
+.sales-report-drawer{overflow:hidden;min-height:0;background:#fff}
 .sales-report-drawer>.sales-report-detail-header{flex:none}
-@media(max-width:560px){.sales-report-drawer{width:100vw;border-radius:0}}
+.sales-report-drawer .sales-report-detail-content{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.sales-report-balance-card{display:grid;gap:10px;padding:16px;border:1px solid #dfe9e1;border-radius:13px;background:linear-gradient(135deg,#f0f7f1,#e7f2e8)}
+.sales-report-balance-card>div:first-child{display:flex;align-items:baseline;justify-content:space-between;gap:12px;color:#526257;font-size:12px}
+.sales-report-balance-card>div:first-child strong{color:#145a32;font-size:25px;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.sales-report-balance-meta{display:flex;justify-content:space-between;gap:10px;color:#657369;font-size:11px}
+.sales-report-progress{height:6px;overflow:hidden;border-radius:99px;background:#d4e4d7}
+.sales-report-progress span{display:block;height:100%;border-radius:inherit;background:#168653;transition:width .25s ease}
+.sales-report-timeline{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:4px 0 2px}
+.sales-report-timeline>div{position:relative;display:grid;justify-items:center;gap:5px;color:#758078;text-align:center;font-size:10px}
+.sales-report-timeline>div:not(:last-child)::after{position:absolute;z-index:0;top:6px;left:calc(50% + 7px);width:calc(100% - 14px);height:1px;background:#dfe7e0;content:""}
+.sales-report-timeline i{z-index:1;width:13px;height:13px;border:3px solid #e5ebe6;border-radius:50%;background:#b8c5bb}
+.sales-report-timeline .is-complete{color:#344d3c}
+.sales-report-timeline .is-complete i{border-color:#d7eee0;background:#16945c}
+.sales-report-timeline small{color:#869087;font-size:9px}
+.sales-report-payment-history{display:grid;gap:0;border-top:1px solid #e6ebe6;padding-top:12px}
+.sales-report-payment-history h3{margin:0 0 8px;color:#25372b;font-size:13px}
+.sales-report-payment-history>div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid #edf0ed;color:#526157;font-size:11px}
+.sales-report-payment-history>div span{min-width:0}
+.sales-report-payment-history small{display:block;margin-top:3px;color:#9a5c4d}
+.sales-report-payment-history strong{color:#167446;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sales-report-payment-history strong.is-reversed{color:#89928b;text-decoration:line-through}
+.sales-report-actions{display:flex;flex:none;justify-content:flex-end;gap:9px;padding:13px 20px calc(13px + env(safe-area-inset-bottom));border-top:1px solid #e6ebe6;background:#fff}
+.sales-report-actions button{min-height:40px}
+.sales-report-actions button:last-child{margin-left:auto}
+.sales-report-detail-error{display:grid;gap:8px;margin:0 20px 20px;padding:12px;border:1px solid #f2d6d1;border-radius:9px;background:#fff7f5}
+.sales-report-detail-error p{margin:0}
+@media(max-width:560px){.sales-report-drawer{width:100vw;border-radius:0}.sales-report-detail-content{gap:14px}.sales-report-actions{display:grid;grid-template-columns:1fr 1fr;padding-right:16px;padding-left:16px}.sales-report-actions button:last-child{grid-column:1/-1;margin:0}.sales-report-actions button:only-child{grid-column:1/-1}}

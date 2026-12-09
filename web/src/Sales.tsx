@@ -151,13 +151,14 @@ function SalesProductPicker({ index, product, products, usedProductIds, invalid,
   </div>;
 }
 
-export default function Sales({ csvActions, orders, total, filters, loading, loadError, products, warehouses, defaultDiscountPercent = "0", invoiceProfile, onLoadStock, canReadPrices, canReadInvoices, canCreate, canConfirm, canDispatch, initialOrderId, onInitialOrderOpened, onFilter, onReload, onLoadOrder, onLoadInvoices, onSetLinePrices, onIssueInvoice, onLoadInvoice, onRecordPayment, onReversePayment, onSearchCustomers, onSaveOrder, onSetStatus, onDispatch }: {
+export default function Sales({ csvActions, orders, total, filters, loading, loadError, products, warehouses, defaultDiscountPercent = "0", invoiceProfile, onLoadStock, canReadPrices, canReadInvoices, canCreate, canConfirm, canDispatch, initialOrderId, onInitialOrderOpened, initialInvoiceRequest, onInitialInvoiceOpened, onFilter, onReload, onLoadOrder, onLoadInvoices, onSetLinePrices, onIssueInvoice, onLoadInvoice, onRecordPayment, onReversePayment, onSearchCustomers, onSaveOrder, onSetStatus, onDispatch }: {
   csvActions?: import("react").ReactNode;
   orders: SalesSummary[]; total: number; filters: SalesFilters; loading: boolean; loadError: string; products: Product[]; warehouses: WarehouseOption[];
   defaultDiscountPercent?: string;
   invoiceProfile: InvoiceProfile | null; onLoadStock: (warehouseId: string) => Promise<StockOnHandSnapshot>;
   canReadPrices: boolean; canReadInvoices: boolean; canCreate: boolean; canConfirm: boolean; canDispatch: boolean;
   initialOrderId?: string | null; onInitialOrderOpened?: () => void;
+  initialInvoiceRequest?: { id: string; orderId: string; invoiceId: string; action: "open" | "print" | "payment" } | null; onInitialInvoiceOpened?: () => void;
   onFilter: (filters: SalesFilters) => void; onReload: () => void; onLoadOrder: (id: string) => Promise<SalesOrder>;
   onLoadInvoices: (orderId: string) => Promise<{ dispatches: DispatchInvoiceRow[]; canIssue: boolean; canRecordPayments: boolean }>;
   onSetLinePrices: (orderId: string, input: SalesLinePriceInput) => Promise<{ updated: number }>;
@@ -185,7 +186,7 @@ export default function Sales({ csvActions, orders, total, filters, loading, loa
   const summaryDetailsRef = useRef<HTMLDetailsElement>(null);
   const [removedLine, setRemovedLine] = useState<{ line: SalesLineInput; index: number } | null>(null); const undoTimer = useRef<number | undefined>(undefined); const initialOrderRef = useRef("");
   const [statusConfirmation, setStatusConfirmation] = useState<"cancelled" | "closed">(); const [statusConfirmationError, setStatusConfirmationError] = useState(""); const statusConfirmationRef = useRef<HTMLDialogElement>(null);
-  const initialOrderHandledRef = useRef(""); const [searchQuery, setSearchQuery] = useState(filters.q);
+  const initialOrderHandledRef = useRef(""); const [routedInvoiceRequest, setRoutedInvoiceRequest] = useState<typeof initialInvoiceRequest>(null); const [searchQuery, setSearchQuery] = useState(filters.q);
 
   useEffect(() => { const dialog = dialogRef.current; if (dialogMode && dialog && !dialog.open) { dialog.showModal(); if (dialogMode === "edit") dialog.querySelector<HTMLElement>("[data-dialog-initial-focus]")?.focus({ preventScroll: true }); } if (!dialogMode && dialog?.open) dialog.close(); }, [dialogMode]);
   useEffect(() => { if (dialogMode === "invoice" && selectedInvoice && printInvoiceAfterLoad) { setPrintInvoiceAfterLoad(false); window.requestAnimationFrame(() => window.print()); } }, [dialogMode, selectedInvoice, printInvoiceAfterLoad]);
@@ -255,6 +256,16 @@ export default function Sales({ csvActions, orders, total, filters, loading, loa
     setSelectedId(initialOrderId); setSelectedOrder(undefined); setFormError(""); setDialogMode("detail");
     onInitialOrderOpened?.();
   }, [initialOrderId, onInitialOrderOpened]);
+  useEffect(() => { if (initialInvoiceRequest) setRoutedInvoiceRequest(initialInvoiceRequest); }, [initialInvoiceRequest]);
+  useEffect(() => {
+    const request = routedInvoiceRequest;
+    if (!request || dialogMode !== "detail" || selectedId !== request.orderId || invoicesLoading || !selectedOrder) return;
+    const match = dispatchInvoices.find((row) => row.invoice?.id === request.invoiceId);
+    setRoutedInvoiceRequest(null); onInitialInvoiceOpened?.();
+    if (!match?.invoice) { setFormError("This invoice is no longer available on the order. Refresh the order and try again."); return; }
+    if (request.action === "payment" && !invoiceActions.canRecordPayments) { setFormError("You do not have permission to record payments for this invoice."); return; }
+    void openInvoice(request.invoiceId, request.action === "print", request.action === "payment");
+  }, [routedInvoiceRequest, dialogMode, selectedId, invoicesLoading, selectedOrder, dispatchInvoices, invoiceActions.canRecordPayments, onInitialInvoiceOpened]);
 
   function openNew() {
     setEditingId(undefined); setCustomerSearch(""); setCustomerListOpen(false); setCustomerActiveIndex(-1); setCustomerError(""); setFormError("");
@@ -354,9 +365,9 @@ export default function Sales({ csvActions, orders, total, filters, loading, loa
     catch (error) { setFormError(invoiceErrorMessage(error)); }
     finally { setBusy(false); }
   }
-  async function openInvoice(invoiceId: string, printAfterLoad = false) {
+  async function openInvoice(invoiceId: string, printAfterLoad = false, paymentAfterLoad = false) {
     setBusy(true); setFormError("");
-    try { setSelectedInvoice(await onLoadInvoice(invoiceId)); setPaymentAmount(""); setPaymentDate(today()); setPaymentReference(""); setMobilePaymentOpen(false); setDesktopPaymentVisible(true); setPrintInvoiceAfterLoad(printAfterLoad); setDialogMode("invoice"); }
+    try { const invoice = await onLoadInvoice(invoiceId); setSelectedInvoice(invoice); setPaymentAmount(""); setPaymentDate(today()); setPaymentReference(""); setMobilePaymentOpen(paymentAfterLoad && window.matchMedia("(max-width: 760px)").matches && invoice.status === "issued" && Number(invoice.totals.balanceDue) > 0); setDesktopPaymentVisible(true); setPrintInvoiceAfterLoad(printAfterLoad); setDialogMode("invoice"); }
     catch (error) { setPrintInvoiceAfterLoad(false); setFormError(invoiceErrorMessage(error)); }
     finally { setBusy(false); }
   }

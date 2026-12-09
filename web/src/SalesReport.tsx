@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { RotateCw, Search, X, Eye, CalendarDays, Receipt, Tag, Wallet } from "lucide-react";
+import { RotateCw, Search, X, Eye, CalendarDays, CreditCard, Printer, ExternalLink, RefreshCw } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
@@ -34,6 +34,31 @@ function sumMoney(...values: string[]) {
   return `${paise / 100n}.${(paise % 100n).toString().padStart(2, "0")}`;
 }
 const dateLabel = (value: string) => new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
+function minorUnits(value: string) {
+  if (!/^\d+(?:\.\d+)?$/.test(value)) return null;
+  const [whole, fraction = ""] = value.split(".");
+  let amount = BigInt(whole) * 100n + BigInt(fraction.padEnd(3, "0").slice(0, 2));
+  if (fraction[2] >= "5") amount += 1n;
+  return amount;
+}
+
+function paidPercent(invoice: SalesInvoice) {
+  const total = minorUnits(invoice.totals.total);
+  const paid = minorUnits(invoice.totals.paid);
+  if (total === null || paid === null) return 0;
+  if (total === 0n) return minorUnits(invoice.totals.balanceDue) === 0n ? 100 : 0;
+  return Math.max(0, Math.min(100, Number(paid * 10000n / total) / 100));
+}
+
+function paymentStatus(invoice: SalesInvoice) {
+  if (invoice.status === "voided") return { label: "Voided", className: "is-voided" };
+  if (invoice.paymentStatus === "overdue") return { label: "Overdue", className: "is-overdue" };
+  if (Number(invoice.totals.balanceDue) <= 0) return { label: "Paid", className: "is-paid" };
+  if (Number(invoice.totals.paid) > 0) return { label: "Part paid", className: "is-partially-paid" };
+  return { label: "Unpaid", className: "is-unpaid" };
+}
+
+export type SalesReportInvoiceAction = "open" | "print" | "payment";
 
 function errorMessage(error: unknown) {
   if (error instanceof AuthError) {
@@ -44,7 +69,7 @@ function errorMessage(error: unknown) {
   return "The sales report could not be loaded. Check your connection and try again.";
 }
 
-export default function SalesReport({ tenantId, warehouses, currentWarehouseId }: { tenantId: string; warehouses: WarehouseOption[]; currentWarehouseId: string }) {
+export default function SalesReport({ tenantId, warehouses, currentWarehouseId, canRecordPayments, onOpenInvoice }: { tenantId: string; warehouses: WarehouseOption[]; currentWarehouseId: string; canRecordPayments: boolean; onOpenInvoice: (orderId: string, invoiceId: string, action: SalesReportInvoiceAction) => void }) {
   const [warehouseId, setWarehouseId] = useState(currentWarehouseId);
   const [from, setFrom] = useState(() => daysAgo(6));
   const [to, setTo] = useState(today);
@@ -61,6 +86,7 @@ export default function SalesReport({ tenantId, warehouses, currentWarehouseId }
   const [invoice, setInvoice] = useState<SalesInvoice>();
   const [invoiceLoading, setInvoiceLoading] = useState(false);
   const [invoiceError, setInvoiceError] = useState("");
+  const [invoiceReload, setInvoiceReload] = useState(0);
   const openerRef = useRef<HTMLButtonElement>(null);
   const warehouse = warehouses.find((item) => item.id === warehouseId);
 
@@ -87,7 +113,7 @@ export default function SalesReport({ tenantId, warehouses, currentWarehouseId }
       if (active) setInvoiceError(errorMessage(cause));
     }).finally(() => { if (active) setInvoiceLoading(false); });
     return () => { active = false; };
-  }, [tenantId, selectedInvoiceId]);
+  }, [tenantId, selectedInvoiceId, invoiceReload]);
 
   const page = Math.floor(offset / LIMIT) + 1;
   const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / LIMIT));
@@ -109,17 +135,22 @@ export default function SalesReport({ tenantId, warehouses, currentWarehouseId }
         <Drawer open={Boolean(selectedInvoiceId)} onOpenChange={(open) => { if (!open) setSelectedInvoiceId(""); }} direction="right" handleOnly>
           <DrawerContent className="sales-report-dialog sales-report-drawer" aria-describedby="sales-report-dialog-description" onCloseAutoFocus={(event) => { event.preventDefault(); openerRef.current?.focus(); }}>
             <header className="sales-report-detail-header">
-              <div><p className="dash-eyebrow">SALES DETAILS</p><DrawerTitle id="sales-report-dialog-title">{invoice?.invoiceNumber ?? "Invoice details"} {invoice && <span className={`sales-report-payment ${Number(invoice.totals.balanceDue) === 0 ? "is-paid" : "is-unpaid"}`}>{invoice.paymentStatus.replaceAll("_", " ")}</span>}</DrawerTitle>
+              <div><p className="dash-eyebrow">SALES DETAILS</p><DrawerTitle id="sales-report-dialog-title">{invoice?.invoiceNumber ?? "Invoice details"} {invoice && <span className={`sales-report-payment ${paymentStatus(invoice).className}`}>{paymentStatus(invoice).label}</span>}</DrawerTitle>
                 <DrawerDescription id="sales-report-dialog-description">{invoice ? <><span>{invoice.customer.name}</span><span className="sales-report-issued-date"><CalendarDays size={13} />{dateLabel(invoice.issuedOn)}</span></> : "Review invoice items and totals."}</DrawerDescription>
               </div><DrawerClose asChild><button type="button" className="sales-report-close" aria-label="Close sale details"><X size={19} /></button></DrawerClose>
             </header>
-            {invoiceLoading ? <div className="reports-skeleton sales-report-detail-loading" role="status" aria-label="Loading invoice details">{[0, 1, 2, 3].map((item) => <span key={item} />)}</div> : invoiceError ? <p className="sales-report-detail-error" role="alert">{invoiceError}</p> : invoice && <div className="sales-report-detail-content">
-              <div className="sales-report-detail-metrics"><article><span><Receipt size={15} />Invoiced</span><strong>{money(invoice.totals.total)}</strong></article><article><span><Tag size={15} />Discount</span><strong>{money(invoice.totals.discount)}</strong></article><article><span><Wallet size={15} />Balance due</span><strong>{money(invoice.totals.balanceDue)}</strong></article></div>
-              <section className="sales-report-items"><div className="sales-report-items-heading"><h3>Items <span>({invoice.lines.length})</span></h3><span className="sales-report-items-accent" /></div>
-                <div className="sales-report-lines-scroll"><table><thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Line total</th></tr></thead><tbody>{invoice.lines.map((line) => <tr key={line.id}><td><strong>{line.description}</strong><small>SKU: {line.sku}</small></td><td>{line.quantity} {line.unit}</td><td>{money(line.unitPrice)}</td><td>{money(line.total)}</td></tr>)}</tbody></table></div>
-              </section>
-              <dl className="sales-report-totals"><div><dt>Subtotal</dt><dd>{money(invoice.totals.subtotal)}</dd></div><div><dt>Discount</dt><dd>{money(invoice.totals.discount)}</dd></div><div><dt>Tax</dt><dd>{money(sumMoney(invoice.totals.cgst, invoice.totals.sgst, invoice.totals.igst, invoice.totals.cess))}</dd></div><div className="sales-report-grand-total"><dt>Invoice total</dt><dd>{money(invoice.totals.total)}</dd></div></dl>
-            </div>}
+            {invoiceLoading ? <div className="reports-skeleton sales-report-detail-loading" role="status" aria-label="Loading invoice details">{[0, 1, 2, 3].map((item) => <span key={item} />)}</div> : invoiceError ? <div className="sales-report-detail-error" role="alert"><p>{invoiceError}</p><Button type="button" variant="ghost" onClick={() => setInvoiceReload((value) => value + 1)}><RefreshCw size={14} />Try again</Button></div> : invoice && <>
+              <div className="sales-report-detail-content">
+                <section className="sales-report-balance-card" aria-label="Invoice payment summary"><div><span>Balance due</span><strong>{money(invoice.totals.balanceDue)}</strong></div><div className="sales-report-balance-meta"><span>{money(invoice.totals.paid)} paid</span><span>{money(invoice.totals.total)} total</span></div><div className="sales-report-progress" role="progressbar" aria-label="Invoice amount paid" aria-valuemin={0} aria-valuemax={100} aria-valuenow={paidPercent(invoice)}><span style={{ width: `${paidPercent(invoice)}%` }} /></div></section>
+                <section className="sales-report-timeline" aria-label="Invoice status"><div className="is-complete"><i /><span>Ordered</span><small>{invoice.order.number}</small></div><div className="is-complete"><i /><span>Dispatched</span><small>{dateLabel(invoice.dispatch.date)}</small></div><div className="is-complete"><i /><span>Invoiced</span><small>{dateLabel(invoice.issuedOn)}</small></div><div className={Number(invoice.totals.balanceDue) <= 0 ? "is-complete" : ""}><i /><span>{Number(invoice.totals.balanceDue) <= 0 ? "Paid" : "Payment due"}</span><small>{invoice.dueOn ? `Due ${dateLabel(invoice.dueOn)}` : invoice.paymentStatus.replaceAll("_", " ")}</small></div></section>
+                <section className="sales-report-items"><div className="sales-report-items-heading"><h3>Items <span>({invoice.lines.length})</span></h3><span className="sales-report-items-accent" /></div>
+                  <div className="sales-report-lines-scroll"><table><thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Line total</th></tr></thead><tbody>{invoice.lines.map((line) => <tr key={line.id}><td><strong>{line.description}</strong><small>SKU: {line.sku}</small></td><td>{line.quantity} {line.unit}</td><td>{money(line.unitPrice)}</td><td>{money(line.total)}</td></tr>)}</tbody></table></div>
+                </section>
+                <dl className="sales-report-totals"><div><dt>Subtotal</dt><dd>{money(invoice.totals.subtotal)}</dd></div>{Number(invoice.totals.discount) > 0 && <div><dt>Discount</dt><dd>−{money(invoice.totals.discount)}</dd></div>}<div><dt>Tax</dt><dd>{money(sumMoney(invoice.totals.cgst, invoice.totals.sgst, invoice.totals.igst, invoice.totals.cess))}</dd></div><div className="sales-report-grand-total"><dt>Invoice total</dt><dd>{money(invoice.totals.total)}</dd></div></dl>
+                {invoice.payments.length > 0 && <section className="sales-report-payment-history"><h3>Payments</h3>{invoice.payments.map((item) => <div key={item.id}><span>{dateLabel(item.paidOn)} · {item.method.replaceAll("_", " ")}{item.reference ? ` · ${item.reference}` : ""}{item.status === "reversed" && <small>Reversed{item.reversalReason ? ` · ${item.reversalReason}` : ""}</small>}</span><strong className={item.status === "reversed" ? "is-reversed" : ""}>{money(item.amount)}</strong></div>)}</section>}
+              </div>
+              <footer className="sales-report-actions"><Button type="button" variant="ghost" onClick={() => onOpenInvoice(invoice.order.id, invoice.id, "print")}><Printer size={15} />Print invoice</Button><Button type="button" variant="ghost" onClick={() => onOpenInvoice(invoice.order.id, invoice.id, "open")}><ExternalLink size={15} />Open invoice</Button>{canRecordPayments && invoice.status === "issued" && Number(invoice.totals.balanceDue) > 0 && <Button type="button" onClick={() => onOpenInvoice(invoice.order.id, invoice.id, "payment")}><CreditCard size={15} />Record payment</Button>}</footer>
+            </>}
           </DrawerContent>
         </Drawer>
   </div>;
