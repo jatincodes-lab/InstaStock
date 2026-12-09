@@ -60,18 +60,17 @@ export default function DashboardSalesChart({ data, days, loading, error, onRetr
   const chartData: ChartDay[] = parsed.map((day) => ({ ...day, salesPlot: normalized(day.salesAmount, maximum), paymentsPlot: normalized(day.paymentsAmount, maximum) }));
   const ticks = [0, 333_333, 666_667, 1_000_000];
   const interval = Math.max(0, Math.ceil(safeData.length / 14) - 1);
-  const ariaDescriptionId = "overview-sales-chart-description";
-
-  return <div className="overview-chart-plot" role="group" aria-label={`Daily sales and collections for the last ${days} days`} aria-describedby={ariaDescriptionId}>
-    <span id={ariaDescriptionId} className="overview-chart-sr-only">Grouped bars compare issued invoices with posted customer payments for each day. Use the chart keyboard controls to inspect each date.</span>
+  return <div className="overview-chart-plot" role="group" aria-label={`Grouped bars compare issued invoices with posted customer payments for each day during the last ${days} days. Use the chart keyboard controls to inspect each date.`}>
     <ResponsiveContainer width="100%" height="100%" minHeight={220}>
       <BarChart data={chartData} margin={{ top: 8, right: 6, bottom: 0, left: 0 }} barCategoryGap="22%" accessibilityLayer>
         <CartesianGrid vertical={false} stroke="#e8ece7" />
         <XAxis dataKey="label" interval={interval} tickLine={false} axisLine={{ stroke: "#e3e9e2" }} tick={{ fill: "#849084", fontSize: 9 }} minTickGap={8} />
         <YAxis domain={[0, Number(PLOT_MAX)]} ticks={ticks} tickLine={false} axisLine={false} width={48} tick={{ fill: "#849084", fontSize: 9 }} tickFormatter={(tick: number) => compactMoney(maximum * BigInt(Math.max(0, Math.min(1_000_000, Math.round(tick)))) / PLOT_MAX)} />
-        <Tooltip cursor={{ fill: "#f5f8f4" }} content={({ active, payload }) => {
+        <Tooltip cursor={{ fill: "#f5f8f4" }} wrapperStyle={{ zIndex: 30, pointerEvents: "none" }} content={({ active, payload }) => {
           const point = payload?.[0]?.payload as ChartDay | undefined;
-          return active && point ? <div className="overview-chart-tooltip"><strong>{point.label}</strong><span><i className="sales-legend" />Sales invoiced <b>{exactMoney(point.salesAmount)}</b></span><span><i className="payments-legend" />Payments received <b>{exactMoney(point.paymentsAmount)}</b></span></div> : null;
+          const rowStyle = { display: "grid", gridTemplateColumns: "8px minmax(0, 1fr) auto", alignItems: "center", gap: 7, color: "#526150", fontSize: 10 } as const;
+          const valueStyle = { color: "#273a2b", fontWeight: 650, fontVariantNumeric: "tabular-nums" } as const;
+          return active && point ? <div className="overview-chart-tooltip" style={{ display: "grid", gap: 8, minWidth: 190, padding: "10px 12px", border: "1px solid #dfe8dd", borderRadius: 9, background: "#fff", color: "#526150", boxShadow: "0 8px 22px #1f36221f", fontSize: 10 }}><strong style={{ paddingBottom: 5, borderBottom: "1px solid #edf1ec", color: "#25372b", fontSize: 11 }}>{point.label}</strong><span style={rowStyle}><i className="sales-legend" style={{ width: 8, height: 8, borderRadius: 3 }} />Sales invoiced <b style={valueStyle}>{exactMoney(point.salesAmount)}</b></span><span style={rowStyle}><i className="payments-legend" style={{ width: 8, height: 8, borderRadius: 3 }} />Payments received <b style={valueStyle}>{exactMoney(point.paymentsAmount)}</b></span></div> : null;
         }} />
         <Bar dataKey="salesPlot" name="Sales invoiced" fill="#5f8152" maxBarSize={12} radius={[3, 3, 0, 0]} />
         <Bar dataKey="paymentsPlot" name="Payments received" fill="#d6a45f" maxBarSize={12} radius={[3, 3, 0, 0]} />

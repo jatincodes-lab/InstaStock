@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { RotateCw, Search, X, Eye, CalendarDays, CreditCard, Printer, ExternalLink, RefreshCw } from "lucide-react";
+import { RotateCw, Search, X, Eye, CalendarDays, CreditCard, Wallet, Printer, ExternalLink, RefreshCw } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
@@ -19,7 +19,7 @@ const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" 
 const monthStart = () => `${today().slice(0, 8)}01`;
 const daysAgo = (days: number) => { const date = new Date(`${today()}T00:00:00Z`); date.setUTCDate(date.getUTCDate() - days); return date.toISOString().slice(0, 10); };
 function money(value: string) {
-  if (!/^\d+(?:\.\d+)?$/.test(value)) return "—";
+  if (typeof value !== "string" || value.length > 80 || !/^\d+(?:\.\d+)?$/.test(value)) return "—";
   const [wholeText, fraction = ""] = value.split(".");
   let whole = BigInt(wholeText); let paise = BigInt(fraction.padEnd(3, "0").slice(0, 2));
   if (fraction[2] >= "5") paise += 1n;
@@ -27,15 +27,18 @@ function money(value: string) {
   return `₹${whole.toLocaleString("en-IN")}.${paise.toString().padStart(2, "0")}`;
 }
 function sumMoney(...values: string[]) {
-  const paise = values.reduce((sum, value) => {
-    const [whole, fraction = ""] = value.split(".");
-    return sum + BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0").slice(0, 2));
-  }, 0n);
+  const amounts = values.map(minorUnits);
+  if (amounts.some((amount) => amount === null)) return "—";
+  const paise = amounts.reduce<bigint>((sum, amount) => sum + (amount ?? 0n), 0n);
   return `${paise / 100n}.${(paise % 100n).toString().padStart(2, "0")}`;
 }
-const dateLabel = (value: string) => new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
-function minorUnits(value: string) {
-  if (!/^\d+(?:\.\d+)?$/.test(value)) return null;
+const dateLabel = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return "Date unavailable";
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? "Date unavailable" : new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(date);
+};
+function minorUnits(value: unknown) {
+  if (typeof value !== "string" || value.length > 80 || !/^\d+(?:\.\d+)?$/.test(value)) return null;
   const [whole, fraction = ""] = value.split(".");
   let amount = BigInt(whole) * 100n + BigInt(fraction.padEnd(3, "0").slice(0, 2));
   if (fraction[2] >= "5") amount += 1n;
@@ -50,11 +53,52 @@ function paidPercent(invoice: SalesInvoice) {
   return Math.max(0, Math.min(100, Number(paid * 10000n / total) / 100));
 }
 
+function itemsSummary(lines: SalesInvoice["lines"]) {
+  if (!lines.length) return "0 items";
+  const unit = typeof lines[0]?.unit === "string" ? lines[0].unit.trim() : "";
+  if (!unit || lines.some((line) => !line || typeof line.unit !== "string" || line.unit.trim().toLocaleLowerCase() !== unit.toLocaleLowerCase())) return `${lines.length} items`;
+  let quantity = 0n;
+  for (const line of lines) {
+    if (!line || typeof line.quantity !== "string" || line.quantity.length > 32 || !/^\d+(?:\.\d{1,3})?$/.test(line.quantity)) return `${lines.length} items`;
+    const [whole, fraction = ""] = line.quantity.split(".");
+    quantity += BigInt(whole) * 1000n + BigInt(fraction.padEnd(3, "0"));
+  }
+  const whole = (quantity / 1000n).toLocaleString("en-IN");
+  const fraction = (quantity % 1000n).toString().padStart(3, "0").replace(/0+$/, "");
+  const label = unit.toLocaleLowerCase();
+  const plural = ({ piece: "pieces", box: "boxes", batch: "batches", case: "cases" } as Record<string, string>)[label] ?? (/^(kg|g|mg|l|ml|m|cm|mm)$/.test(label) || label.endsWith("s") ? label : `${label}s`);
+  return `${lines.length} items · ${whole}${fraction ? `.${fraction}` : ""} ${plural}`;
+}
+
+function quantityLabel(value: unknown, unit: unknown) {
+  const quantityValue = typeof value === "string" ? value : "";
+  const unitValue = typeof unit === "string" ? unit.trim() : "";
+  if (quantityValue.length > 32 || !/^\d+(?:\.\d{1,3})?$/.test(quantityValue)) return `${quantityValue || "—"} ${unitValue}`.trim();
+  const [wholeText, fraction = ""] = quantityValue.split(".");
+  const whole = BigInt(wholeText);
+  const fractional = fraction.padEnd(3, "0");
+  const displayValue = `${whole.toLocaleString("en-IN")}${fractional.replace(/0+$/, "") ? `.${fractional.replace(/0+$/, "")}` : ""}`;
+  const label = unitValue.toLocaleLowerCase();
+  const isSingular = whole === 1n && !/[1-9]/.test(fractional);
+  const unitText = ({ piece: isSingular ? "piece" : "pieces", box: isSingular ? "box" : "boxes", batch: isSingular ? "batch" : "batches", case: isSingular ? "case" : "cases" } as Record<string, string>)[label]
+    ?? (/^(kg|g|mg|l|ml|m|cm|mm)$/.test(label) || label.endsWith("s") ? label : `${label}${isSingular ? "" : "s"}`);
+  return `${displayValue} ${unitText}`.trim();
+}
+
+function paymentMethodLabel(value: unknown) {
+  const method = typeof value === "string" ? value.trim().toLocaleLowerCase() : "other";
+  if (!method) return "Other";
+  if (method === "upi") return "UPI";
+  return method.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toLocaleUpperCase());
+}
+
 function paymentStatus(invoice: SalesInvoice) {
   if (invoice.status === "voided") return { label: "Voided", className: "is-voided" };
+  const balance = minorUnits(invoice.totals.balanceDue);
+  const paid = minorUnits(invoice.totals.paid);
+  if (balance === 0n) return { label: "Paid", className: "is-paid" };
   if (invoice.paymentStatus === "overdue") return { label: "Overdue", className: "is-overdue" };
-  if (Number(invoice.totals.balanceDue) <= 0) return { label: "Paid", className: "is-paid" };
-  if (Number(invoice.totals.paid) > 0) return { label: "Part paid", className: "is-partially-paid" };
+  if (paid !== null && paid > 0n) return { label: "Part paid", className: "is-partially-paid" };
   return { label: "Unpaid", className: "is-unpaid" };
 }
 
@@ -117,6 +161,14 @@ export default function SalesReport({ tenantId, warehouses, currentWarehouseId, 
 
   const page = Math.floor(offset / LIMIT) + 1;
   const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / LIMIT));
+  const invoiceLines = Array.isArray(invoice?.lines) ? invoice.lines : [];
+  const invoicePayments = Array.isArray(invoice?.payments) ? invoice.payments : [];
+  const invoiceTax = invoice ? sumMoney(invoice.totals.cgst, invoice.totals.sgst, invoice.totals.igst, invoice.totals.cess) : "0.00";
+  const invoiceDiscount = invoice ? minorUnits(invoice.totals.discount) : null;
+  const invoiceTaxAmount = minorUnits(invoiceTax);
+  const invoiceBalance = invoice ? minorUnits(invoice.totals.balanceDue) : null;
+  const invoicePaymentStatus = invoice ? paymentStatus(invoice) : null;
+  const invoiceCanRecordPayment = Boolean(invoice && canRecordPayments && invoice.status === "issued" && invoiceBalance !== null && invoiceBalance > 0n);
 
   return <div className="sales-report-page">
     <div className="dash-page-heading sales-report-heading"><div><p className="dash-eyebrow">SALES</p><h1>Sales report</h1><p>Browse issued invoices and open one to see its items.</p></div><Button type="button" variant="ghost" onClick={() => setReload((value) => value + 1)} disabled={loading}><RotateCw size={14} />Refresh</Button></div>
@@ -135,21 +187,21 @@ export default function SalesReport({ tenantId, warehouses, currentWarehouseId, 
         <Drawer open={Boolean(selectedInvoiceId)} onOpenChange={(open) => { if (!open) setSelectedInvoiceId(""); }} direction="right" handleOnly>
           <DrawerContent className="sales-report-dialog sales-report-drawer" aria-describedby="sales-report-dialog-description" onCloseAutoFocus={(event) => { event.preventDefault(); openerRef.current?.focus(); }}>
             <header className="sales-report-detail-header">
-              <div><p className="dash-eyebrow">SALES DETAILS</p><DrawerTitle id="sales-report-dialog-title">{invoice?.invoiceNumber ?? "Invoice details"} {invoice && <span className={`sales-report-payment ${paymentStatus(invoice).className}`}>{paymentStatus(invoice).label}</span>}</DrawerTitle>
+              <div><p className="dash-eyebrow">SALE DETAILS</p><DrawerTitle id="sales-report-dialog-title">{invoice?.invoiceNumber ?? "Invoice details"} {invoice && invoicePaymentStatus && <span className={`sales-report-payment ${invoicePaymentStatus.className}`}>{invoicePaymentStatus.label}</span>}</DrawerTitle>
                 <DrawerDescription id="sales-report-dialog-description">{invoice ? <><span>{invoice.customer.name}</span><span className="sales-report-issued-date"><CalendarDays size={13} />{dateLabel(invoice.issuedOn)}</span></> : "Review invoice items and totals."}</DrawerDescription>
               </div><DrawerClose asChild><button type="button" className="sales-report-close" aria-label="Close sale details"><X size={19} /></button></DrawerClose>
             </header>
             {invoiceLoading ? <div className="reports-skeleton sales-report-detail-loading" role="status" aria-label="Loading invoice details">{[0, 1, 2, 3].map((item) => <span key={item} />)}</div> : invoiceError ? <div className="sales-report-detail-error" role="alert"><p>{invoiceError}</p><Button type="button" variant="ghost" onClick={() => setInvoiceReload((value) => value + 1)}><RefreshCw size={14} />Try again</Button></div> : invoice && <>
               <div className="sales-report-detail-content">
-                <section className="sales-report-balance-card" aria-label="Invoice payment summary"><div><span>Balance due</span><strong>{money(invoice.totals.balanceDue)}</strong></div><div className="sales-report-balance-meta"><span>{money(invoice.totals.paid)} paid</span><span>{money(invoice.totals.total)} total</span></div><div className="sales-report-progress" role="progressbar" aria-label="Invoice amount paid" aria-valuemin={0} aria-valuemax={100} aria-valuenow={paidPercent(invoice)}><span style={{ width: `${paidPercent(invoice)}%` }} /></div></section>
-                <section className="sales-report-timeline" aria-label="Invoice status"><div className="is-complete"><i /><span>Ordered</span><small>{invoice.order.number}</small></div><div className="is-complete"><i /><span>Dispatched</span><small>{dateLabel(invoice.dispatch.date)}</small></div><div className="is-complete"><i /><span>Invoiced</span><small>{dateLabel(invoice.issuedOn)}</small></div><div className={Number(invoice.totals.balanceDue) <= 0 ? "is-complete" : ""}><i /><span>{Number(invoice.totals.balanceDue) <= 0 ? "Paid" : "Payment due"}</span><small>{invoice.dueOn ? `Due ${dateLabel(invoice.dueOn)}` : invoice.paymentStatus.replaceAll("_", " ")}</small></div></section>
-                <section className="sales-report-items"><div className="sales-report-items-heading"><h3>Items <span>({invoice.lines.length})</span></h3><span className="sales-report-items-accent" /></div>
-                  <div className="sales-report-lines-scroll"><table><thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Line total</th></tr></thead><tbody>{invoice.lines.map((line) => <tr key={line.id}><td><strong>{line.description}</strong><small>SKU: {line.sku}</small></td><td>{line.quantity} {line.unit}</td><td>{money(line.unitPrice)}</td><td>{money(line.total)}</td></tr>)}</tbody></table></div>
+                <section className="sales-report-balance-card" aria-label="Invoice payment summary"><div className="sales-report-balance-head"><div><span>Balance due</span><strong>{money(invoice.totals.balanceDue)}</strong></div>{invoiceCanRecordPayment && <Button type="button" className="sales-report-inline-payment" onClick={() => onOpenInvoice(invoice.order.id, invoice.id, "payment")}>Record payment</Button>}</div><div className="sales-report-progress" role="progressbar" aria-label="Invoice amount paid" aria-valuemin={0} aria-valuemax={100} aria-valuenow={paidPercent(invoice)}><span style={{ width: `${paidPercent(invoice)}%` }} /></div><div className="sales-report-balance-meta"><span>Paid {money(invoice.totals.paid)}</span><span>Invoiced {money(invoice.totals.total)}</span></div></section>
+                <section className="sales-report-timeline" aria-label="Invoice status"><div className="is-complete"><i /><span>Ordered</span><small>{invoice.order.number}</small></div><div className="is-complete"><i /><span>Dispatched</span><small>{invoice.dispatch?.number || "Dispatch record"}</small></div><div className="is-complete"><i /><span>Invoiced</span><small>{invoice.invoiceNumber}</small></div><div className={invoice.status === "voided" ? "is-voided" : invoiceBalance === 0n ? "is-complete" : "is-current"} aria-current={invoiceBalance !== 0n && invoice.status !== "voided" ? "step" : undefined}><i /><span>{invoice.status === "voided" ? "Voided" : "Paid"}</span><small>{invoicePaymentStatus?.label === "Paid" ? "Paid in full" : invoicePaymentStatus?.label}</small></div></section>
+                <section className="sales-report-items"><div className="sales-report-items-heading"><h3>Items</h3><span className="sales-report-items-summary">{itemsSummary(invoiceLines)}</span><span className="sales-report-items-accent" /></div>
+                  <div className="sales-report-lines-scroll"><table><thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Line total</th></tr></thead><tbody>{invoiceLines.map((line) => <tr key={line.id}><td><strong>{line.description}</strong><small>SKU: {line.sku}</small><small className="sales-report-mobile-line-price">{quantityLabel(line.quantity, line.unit)} × {money(line.unitPrice)}</small></td><td>{quantityLabel(line.quantity, line.unit)}</td><td>{money(line.unitPrice)}</td><td>{money(line.total)}</td></tr>)}</tbody></table></div>
                 </section>
-                <dl className="sales-report-totals"><div><dt>Subtotal</dt><dd>{money(invoice.totals.subtotal)}</dd></div>{Number(invoice.totals.discount) > 0 && <div><dt>Discount</dt><dd>−{money(invoice.totals.discount)}</dd></div>}<div><dt>Tax</dt><dd>{money(sumMoney(invoice.totals.cgst, invoice.totals.sgst, invoice.totals.igst, invoice.totals.cess))}</dd></div><div className="sales-report-grand-total"><dt>Invoice total</dt><dd>{money(invoice.totals.total)}</dd></div></dl>
-                {invoice.payments.length > 0 && <section className="sales-report-payment-history"><h3>Payments</h3>{invoice.payments.map((item) => <div key={item.id}><span>{dateLabel(item.paidOn)} · {item.method.replaceAll("_", " ")}{item.reference ? ` · ${item.reference}` : ""}{item.status === "reversed" && <small>Reversed{item.reversalReason ? ` · ${item.reversalReason}` : ""}</small>}</span><strong className={item.status === "reversed" ? "is-reversed" : ""}>{money(item.amount)}</strong></div>)}</section>}
+                <dl className="sales-report-totals"><div><dt>Subtotal</dt><dd>{money(invoice.totals.subtotal)}</dd></div>{invoiceDiscount === null ? <div><dt>Discount</dt><dd>—</dd></div> : invoiceDiscount > 0n && <div><dt>Discount</dt><dd>−{money(invoice.totals.discount)}</dd></div>}{invoiceTaxAmount === null ? <div><dt>Tax</dt><dd>—</dd></div> : invoiceTaxAmount > 0n && <div><dt>Tax</dt><dd>{money(invoiceTax)}</dd></div>}{invoiceDiscount === 0n && invoiceTaxAmount === 0n && <div className="sales-report-no-adjustments"><dt>No discount or tax on this invoice</dt></div>}<div className="sales-report-grand-total"><dt>Invoice total</dt><dd>{money(invoice.totals.total)}</dd></div></dl>
+                {invoicePayments.length > 0 && <section className="sales-report-payment-history"><h3>Payments</h3>{invoicePayments.map((item) => <div className="sales-report-payment-row" key={item.id}><span className="sales-report-payment-icon"><Wallet size={16} aria-hidden="true" /></span><div className="sales-report-payment-copy"><strong>{paymentMethodLabel(item.method)}</strong><small>{dateLabel(item.paidOn)}{item.reference ? ` · Ref ${item.reference}` : ""}</small>{item.status === "reversed" && <small className="sales-report-reversal-note">Reversed{item.reversalReason ? ` · ${item.reversalReason}` : ""}</small>}</div><strong className={`sales-report-payment-amount${item.status === "reversed" ? " is-reversed" : ""}`}>{item.status === "reversed" ? "−" : "+"}{money(item.amount)}</strong></div>)}</section>}
               </div>
-              <footer className="sales-report-actions"><Button type="button" variant="ghost" onClick={() => onOpenInvoice(invoice.order.id, invoice.id, "print")}><Printer size={15} />Print invoice</Button><Button type="button" variant="ghost" onClick={() => onOpenInvoice(invoice.order.id, invoice.id, "open")}><ExternalLink size={15} />Open invoice</Button>{canRecordPayments && invoice.status === "issued" && Number(invoice.totals.balanceDue) > 0 && <Button type="button" onClick={() => onOpenInvoice(invoice.order.id, invoice.id, "payment")}><CreditCard size={15} />Record payment</Button>}</footer>
+              <footer className="sales-report-actions"><Button type="button" variant="ghost" onClick={() => onOpenInvoice(invoice.order.id, invoice.id, "print")}><Printer size={15} />Print invoice</Button><Button type="button" variant="ghost" onClick={() => onOpenInvoice(invoice.order.id, invoice.id, "open")}><ExternalLink size={15} />Open invoice</Button>{invoiceCanRecordPayment && <Button type="button" onClick={() => onOpenInvoice(invoice.order.id, invoice.id, "payment")}><CreditCard size={15} />Record payment</Button>}</footer>
             </>}
           </DrawerContent>
         </Drawer>

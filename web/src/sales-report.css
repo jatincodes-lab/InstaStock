@@ -174,3 +174,78 @@
 .sales-report-detail-error{display:grid;gap:8px;margin:0 20px 20px;padding:12px;border:1px solid #f2d6d1;border-radius:9px;background:#fff7f5}
 .sales-report-detail-error p{margin:0}
 @media(max-width:560px){.sales-report-drawer{width:100vw;border-radius:0}.sales-report-detail-content{gap:14px}.sales-report-actions{display:grid;grid-template-columns:1fr 1fr;padding-right:16px;padding-left:16px}.sales-report-actions button:last-child{grid-column:1/-1;margin:0}.sales-report-actions button:only-child{grid-column:1/-1}}
+.sales-report-detail-header{padding:16px 20px 12px!important;border-bottom:1px solid #e8ece8!important}
+.sales-report-dialog>header h2{gap:8px;font-size:20px}
+.sales-report-dialog>header h2 .sales-report-payment{padding:5px 9px;border-radius:999px;background:#fff0dc;color:#a85a16;font-size:10px;font-weight:650;letter-spacing:0;text-transform:none}
+.sales-report-dialog>header h2 .sales-report-payment.is-paid{background:#e7f3ea;color:#257543}
+.sales-report-dialog>header h2 .sales-report-payment.is-overdue,.sales-report-dialog>header h2 .sales-report-payment.is-voided{background:#fff0ed;color:#aa483b}
+.sales-report-payment.is-paid{background:#e7f3ea;color:#257543}
+.sales-report-payment.is-overdue,.sales-report-payment.is-voided{background:#fff0ed;color:#aa483b}
+.sales-report-balance-card{gap:8px;padding:13px 14px;border-color:#f0dfba;border-radius:12px;background:#fffaf0}
+.sales-report-balance-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.sales-report-balance-card .sales-report-balance-head>div:first-child{display:grid;gap:2px;align-items:start;color:#745f38;font-size:11px}
+.sales-report-balance-card .sales-report-balance-head>div:first-child strong{color:#14202b;font-size:24px;line-height:1.15}
+.sales-report-inline-payment{flex:none;min-height:38px;padding:0 15px;border-radius:8px;background:#2454e8;color:#fff;font-size:11px;font-weight:650;box-shadow:none}
+.sales-report-inline-payment:hover{background:#1f49cf}
+.sales-report-balance-meta{color:#7c6844;font-size:10px}
+.sales-report-balance-meta span:first-child{color:#426b51}
+.sales-report-progress{height:5px;background:#f0e5cb}
+.sales-report-progress span{background:#2c9c69}
+.sales-report-timeline{padding:3px 0 0}
+.sales-report-timeline>div{gap:4px;color:#1f2933;font-size:10px;font-weight:650}
+.sales-report-timeline>div:not(:last-child)::after{top:7px;left:calc(50% + 8px);width:calc(100% - 16px);background:#d9e0db}
+.sales-report-timeline i{display:grid;place-items:center;width:15px;height:15px;border:1px solid #9ba99f;background:#fff;font-size:9px;font-style:normal}
+.sales-report-timeline .is-complete i{border-color:#287949;background:#287949}
+.sales-report-timeline .is-complete i::after{color:#fff;content:"✓";font-size:9px;line-height:1}
+.sales-report-timeline .is-current i{border:2px solid #d87a00;background:#fff}
+.sales-report-timeline .is-voided i{border:2px solid #b94b3f;background:#fff}
+.sales-report-timeline .is-voided{color:#9e4036}
+.sales-report-timeline small{max-width:100%;overflow:hidden;color:#2454d8;font-size:9px;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
+.sales-report-items-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px;padding:0 0 8px}
+.sales-report-items-heading h3{font-size:14px}
+.sales-report-items-summary{color:#64716a;font-size:10px;white-space:nowrap}
+.sales-report-items-accent{display:none}
+.sales-report-mobile-line-price{display:none!important}
+.sales-report-totals{gap:6px!important;padding-top:10px!important}
+.sales-report-totals .sales-report-grand-total{margin-top:1px;padding:8px 0 0;border-top:1px solid #e6ebe6;border-radius:0;background:transparent;color:#14202b;font-size:14px}
+.sales-report-totals .sales-report-grand-total dt,.sales-report-totals .sales-report-grand-total dd{color:#14202b;font-weight:700}
+.sales-report-no-adjustments dt{color:#849087!important;font-size:10px}
+.sales-report-payment-history{gap:0;padding-top:11px}
+.sales-report-payment-history>div.sales-report-payment-row{align-items:center;justify-content:initial;gap:9px;padding:9px 10px;border:1px solid #e8ece8;border-radius:10px;background:#fff}
+.sales-report-payment-icon{display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:8px;background:#edf4ee;color:#32724e}
+.sales-report-payment-copy{display:grid;gap:2px;min-width:0;flex:1;color:#26362c;font-size:11px}
+.sales-report-payment-copy strong{font-weight:650}
+.sales-report-payment-copy small{overflow-wrap:anywhere;color:#738078;font-size:9px}
+.sales-report-payment-copy .sales-report-reversal-note{color:#a3443c}
+.sales-report-payment-amount{flex:none;color:#13834d;font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sales-report-payment-amount.is-reversed{color:#9a534b;text-decoration:line-through}
+.sales-report-actions{gap:7px;padding:9px 18px calc(9px + env(safe-area-inset-bottom))}
+.sales-report-actions button{min-width:0;min-height:38px;padding:0 11px;font-size:11px;white-space:nowrap}
+@media(max-width:560px){
+  .sales-report-detail-header{padding:13px 20px 10px!important}
+  .sales-report-dialog>header h2{font-size:18px}
+  .sales-report-detail-content{gap:12px;padding:0 20px 16px}
+  .sales-report-balance-card{padding:12px 13px}
+  .sales-report-balance-card .sales-report-balance-head>div:first-child strong{font-size:23px}
+  .sales-report-inline-payment{min-height:36px;padding:0 13px}
+  .sales-report-timeline{grid-template-columns:repeat(4,minmax(0,1fr));gap:0}
+  .sales-report-timeline>div{font-size:9px}
+  .sales-report-timeline small{font-size:8px}
+  .sales-report-lines-scroll{max-height:none;overflow:visible;border:0;border-radius:0}
+  .sales-report-lines-scroll table,.sales-report-lines-scroll tbody{display:block;width:100%}
+  .sales-report-lines-scroll thead{display:none}
+  .sales-report-lines-scroll tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0;padding:8px 0;border-bottom:1px solid #e8ece8}
+  .sales-report-lines-scroll td{display:block;padding:0!important;border:0;font-size:10px;text-align:right}
+  .sales-report-lines-scroll td:first-child{width:auto;padding-right:12px!important;text-align:left}
+  .sales-report-lines-scroll td:first-child strong{font-size:11px;line-height:1.3}
+  .sales-report-lines-scroll td:first-child small{font-size:9px}
+  .sales-report-lines-scroll .sales-report-mobile-line-price{display:block!important;margin-top:4px;color:#68766c;font-size:9px}
+  .sales-report-lines-scroll td:nth-child(2),.sales-report-lines-scroll td:nth-child(3){display:none}
+  .sales-report-lines-scroll td:last-child{width:auto;padding-right:0!important;font-size:10px;font-weight:650;white-space:nowrap}
+  .sales-report-totals{width:100%;margin:0}
+  .sales-report-no-adjustments dt{font-size:9px}
+  .sales-report-actions{display:flex;gap:6px;padding:9px 12px calc(9px + env(safe-area-inset-bottom))}
+  .sales-report-actions button{flex:1 1 0;gap:4px;justify-content:center;padding:0 6px;font-size:10px}
+  .sales-report-actions button:last-child{margin:0}
+}
+@media(max-width:360px){.sales-report-actions{display:grid;grid-template-columns:1fr 1fr}.sales-report-actions button:last-child{grid-column:1/-1}.sales-report-inline-payment{padding:0 10px;font-size:10px}}
