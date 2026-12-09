@@ -7,41 +7,19 @@
     },
     "web": {
       "root": "web",
-      "framework": "vite"
+      "framework": "vite",
+      "rewrites": [
+        {
+          "source": "/(.*)",
+          "destination": "/index.html"
+        }
+      ]
     }
   },
   "rewrites": [
     {
       "source": "/api/(.*)",
       "destination": { "service": "api" }
-    },
-    {
-      "source": "/login",
-      "destination": { "service": "web", "path": "/index.html" }
-    },
-    {
-      "source": "/signup",
-      "destination": { "service": "web", "path": "/index.html" }
-    },
-    {
-      "source": "/forgot-password",
-      "destination": { "service": "web", "path": "/index.html" }
-    },
-    {
-      "source": "/reset-password",
-      "destination": { "service": "web", "path": "/index.html" }
-    },
-    {
-      "source": "/access-denied",
-      "destination": { "service": "web", "path": "/index.html" }
-    },
-    {
-      "source": "/super-admin",
-      "destination": { "service": "web", "path": "/index.html" }
-    },
-    {
-      "source": "/inventory-tour",
-      "destination": { "service": "web", "path": "/index.html" }
     },
     {
       "source": "/(.*)",
