@@ -910,6 +910,83 @@ export async function createAuthApi(pool, options = {}) {
     return { ...row, permissions: new Set(permissions.map((item) => item.key)) };
   }
 
+  async function workspaceNotifications(client, tenantId, actor, userId) {
+    const { rows: [tenant] } = await client.query(
+      `SELECT t.plan_key, ${quotaUsage.teamMembers} AS active_members,
+              ${quotaUsage.activeProducts} AS active_products,
+              ${quotaUsage.monthlyInvoices} AS invoices_this_month,
+              ${quotaUsage.branches} AS active_branches,
+              ${quotaUsage.warehouses} AS active_warehouses
+         FROM stockroom.tenants t WHERE t.id=$1`, [tenantId]
+    );
+    if (!tenant) throw new HttpError(404, "not_found");
+    const definitions = [
+      ["branches", "active_branches", "branches", "branches"],
+      ["warehouses", "active_warehouses", "warehouses", "warehouses"],
+      ["activeProducts", "active_products", "activeProducts", "active products"],
+      ["monthlyInvoices", "invoices_this_month", "monthlyInvoices", "invoices this month"],
+      ["teamMembers", "active_members", "teamMembers", "team members"],
+    ];
+    const plan = PLAN_CATALOG[tenant.plan_key];
+    const notifications = definitions.flatMap(([resource, column, planKey, label]) => {
+      const limit = plan[planKey];
+      const used = Number(tenant[column]);
+      if (limit === null || limit < 1 || used / limit < 0.8) return [];
+      return [{ id: `plan:${resource}`, category: "plan_usage", title: used >= limit ? `${label} limit reached` : `${label} limit nearly reached`, description: `You’re using ${used.toLocaleString("en-IN")} of ${limit.toLocaleString("en-IN")} ${label} on ${plan.name}.`, actionLabel: "Review plans", action: { type: "plan", resource }, severity: used >= limit ? "warning" : "info", createdAt: new Date().toISOString() }];
+    });
+    const allLocations = ["tenant_owner", "administrator"].includes(actor.role);
+    const { rows: locations } = await client.query(
+      `SELECT w.id AS warehouse_id,w.branch_id
+         FROM stockroom.warehouses w JOIN stockroom.branches b ON b.tenant_id=w.tenant_id AND b.id=w.branch_id
+        WHERE w.tenant_id=$1 AND w.status='active' AND b.status='active'
+          AND ($3::boolean OR EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes bs WHERE bs.tenant_id=w.tenant_id AND bs.membership_id=$2 AND bs.branch_id=w.branch_id)
+            OR EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ws WHERE ws.tenant_id=w.tenant_id AND ws.membership_id=$2 AND ws.warehouse_id=w.id))`,
+      [tenantId, actor.membership_id, allLocations]
+    );
+    const warehouseIds = locations.map((item) => item.warehouse_id);
+    if (warehouseIds.length && actor.permissions.has("stock.read")) {
+      const { rows: [stock] } = await client.query(
+        `SELECT count(*)::int AS total,(array_agg(s.warehouse_id ORDER BY COALESCE(b.quantity,0),p.name))[1] AS warehouse_id
+           FROM stockroom.product_warehouse_settings s
+           JOIN stockroom.warehouses w ON w.tenant_id=s.tenant_id AND w.id=s.warehouse_id AND w.status='active'
+           JOIN stockroom.products p ON p.tenant_id=s.tenant_id AND p.id=s.product_id AND p.status='active'
+           LEFT JOIN (SELECT tenant_id,warehouse_id,product_id,sum(quantity_on_hand) AS quantity FROM stockroom.stock_balances WHERE tenant_id=$1 GROUP BY tenant_id,warehouse_id,product_id) b
+             ON b.tenant_id=s.tenant_id AND b.warehouse_id=s.warehouse_id AND b.product_id=s.product_id
+          WHERE s.tenant_id=$1 AND s.warehouse_id=ANY($2::uuid[]) AND COALESCE(b.quantity,0)<=s.reorder_point`, [tenantId, warehouseIds]
+      );
+      if (stock.total > 0) notifications.push({ id: "stock:low", category: "stock_sales", title: `${stock.total} ${stock.total === 1 ? "product is" : "products are"} low on stock`, description: "Current quantity is at or below the reorder point.", actionLabel: "View low stock", action: { type: "stock", warehouseId: stock.warehouse_id }, severity: "warning", createdAt: new Date().toISOString() });
+    }
+    if (warehouseIds.length && actor.permissions.has("sales.read")) {
+      const { rows: [dispatch] } = await client.query(
+        `SELECT count(*)::int AS total,(array_agg(so.id ORDER BY so.ordered_on,so.created_at))[1] AS order_id,
+                (array_agg(so.warehouse_id ORDER BY so.ordered_on,so.created_at))[1] AS warehouse_id
+           FROM stockroom.sales_orders so
+          WHERE so.tenant_id=$1 AND so.warehouse_id=ANY($2::uuid[]) AND so.status IN ('confirmed','partially_dispatched')
+            AND EXISTS(SELECT 1 FROM stockroom.sales_order_lines sol WHERE sol.tenant_id=so.tenant_id AND sol.sales_order_id=so.id
+              AND sol.ordered_quantity>COALESCE((SELECT sum(sdl.quantity) FROM stockroom.dispatch_lines dl
+                JOIN stockroom.stock_document_lines sdl ON sdl.tenant_id=dl.tenant_id AND sdl.id=dl.stock_document_line_id
+                JOIN stockroom.stock_documents sd ON sd.tenant_id=sdl.tenant_id AND sd.id=sdl.document_id
+                WHERE dl.tenant_id=sol.tenant_id AND dl.sales_order_line_id=sol.id AND sd.document_type='dispatch' AND sd.status='posted'),0))`, [tenantId, warehouseIds]
+      );
+      if (dispatch.total > 0) notifications.push({ id: "sales:dispatch", category: "stock_sales", title: `${dispatch.total} sales ${dispatch.total === 1 ? "order is" : "orders are"} ready to dispatch`, description: "Confirmed orders still have items waiting to leave the warehouse.", actionLabel: "Open dispatch", action: { type: "dispatch", orderId: dispatch.order_id, warehouseId: dispatch.warehouse_id }, severity: "info", createdAt: new Date().toISOString() });
+    }
+    if (warehouseIds.length && actor.permissions.has("invoices.read")) {
+      const { rows: [invoices] } = await client.query(
+        `SELECT count(*)::int AS total,COALESCE(sum(greatest(i.total-COALESCE(p.paid,0),0)),0)::numeric(18,2)::text AS balance_due
+           FROM stockroom.sales_invoices i JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
+           LEFT JOIN LATERAL (SELECT sum(amount) AS paid FROM stockroom.sales_invoice_payments WHERE tenant_id=i.tenant_id AND invoice_id=i.id AND status='posted') p ON true
+          WHERE i.tenant_id=$1 AND so.warehouse_id=ANY($2::uuid[]) AND i.status='issued' AND i.total>COALESCE(p.paid,0)`, [tenantId, warehouseIds]
+      );
+      if (invoices.total > 0) notifications.push({ id: "sales:unpaid", category: "stock_sales", title: `${invoices.total} unpaid ${invoices.total === 1 ? "invoice" : "invoices"}`, description: `${invoices.balance_due} remains to collect from issued invoices.`, actionLabel: "Review sales", action: { type: "sales" }, severity: "info", createdAt: new Date().toISOString() });
+    }
+    const activeIds = notifications.map(({ id }) => id);
+    await client.query("DELETE FROM stockroom.notification_reads WHERE tenant_id=$1 AND user_id=$2 AND NOT (notification_key=ANY($3::text[]))", [tenantId, userId, activeIds]);
+    const { rows: reads } = await client.query("SELECT notification_key,read_at FROM stockroom.notification_reads WHERE tenant_id=$1 AND user_id=$2", [tenantId, userId]);
+    const readAt = new Map(reads.map((row) => [row.notification_key, row.read_at]));
+    const items = notifications.map((item) => ({ ...item, readAt: readAt.get(item.id) ?? null }));
+    return { notifications: items, unreadCount: items.filter((item) => !item.readAt).length };
+  }
+
   async function platformAdminAccess(client, session) {
     const { rows: [admin] } = await client.query(
       `SELECT u.id,u.email FROM stockroom.platform_admins a
@@ -5133,6 +5210,43 @@ export async function createAuthApi(pool, options = {}) {
         );
         const { rows: [request] } = await client.query("SELECT id,requested_plan_key,status,created_at FROM stockroom.upgrade_requests WHERE tenant_id=$1 AND status IN ('new','contacted','offer_sent')", [tenantId]);
         return { invoiceResetOn: row.resets_on, plans: Object.values(PLAN_CATALOG), plan: PLAN_CATALOG[row.plan_key], usage: { activeMembers: row.active_members, activeProducts: row.active_products, invoicesThisMonth: row.invoices_this_month, activeBranches: row.active_branches, activeWarehouses: row.active_warehouses }, canRequest: actor.role === "tenant_owner", request: request ? { id: request.id, plan: request.requested_plan_key, status: request.status, createdAt: request.created_at } : null };
+      });
+      json(res, 200, output); return true;
+    }
+
+    const notificationsMatch = new RegExp(`^${API}/tenants/(${UUID})/notifications(?:/(read|read-all))?$`, "i").exec(path);
+    if (notificationsMatch && method === "GET" && !notificationsMatch[2]) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      const tenantId = notificationsMatch[1].toLowerCase();
+      const output = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId);
+        return workspaceNotifications(client, tenantId, actor, session.user_id);
+      });
+      json(res, 200, output); return true;
+    }
+    if (notificationsMatch && method === "POST" && notificationsMatch[2]) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const mode = notificationsMatch[2].toLowerCase();
+      const body = await readJson(req, false, 8192);
+      if (mode === "read-all") requireKeys(body, []);
+      else {
+        requireKeys(body, ["ids"]);
+        if (!Array.isArray(body.ids) || body.ids.length > 8 || body.ids.some((id) => typeof id !== "string" || !/^(?:plan:(?:branches|warehouses|activeProducts|monthlyInvoices|teamMembers)|stock:low|sales:(?:dispatch|unpaid))$/.test(id)) || new Set(body.ids).size !== body.ids.length) throw new HttpError(400, "validation_failed");
+      }
+      const tenantId = notificationsMatch[1].toLowerCase();
+      const output = await transaction(async (client) => {
+        const actor = await tenantAccess(client, session, tenantId);
+        const current = await workspaceNotifications(client, tenantId, actor, session.user_id);
+        const ids = mode === "read-all" ? current.notifications.map((item) => item.id) : body.ids.filter((id) => current.notifications.some((item) => item.id === id));
+        if (ids.length) await client.query(
+          `INSERT INTO stockroom.notification_reads(tenant_id,user_id,notification_key)
+           SELECT $1,$2,notification_key FROM unnest($3::text[]) AS items(notification_key)
+           ON CONFLICT(tenant_id,user_id,notification_key) DO UPDATE SET read_at=now()`, [tenantId, session.user_id, ids]
+        );
+        return workspaceNotifications(client, tenantId, actor, session.user_id);
       });
       json(res, 200, output); return true;
     }

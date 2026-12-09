@@ -1,8 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUpRight, Bell, Building2, Package, Receipt, Sparkles, TriangleAlert, Users, Warehouse, X } from "lucide-react";
+import { ArrowUpRight, Building2, Package, Receipt, Sparkles, Users, Warehouse, X } from "lucide-react";
 import { Button } from "./components/ui/button";
-import { Alert, AlertDescription, AlertTitle } from "./components/ui/alert";
-import { createAuthClient, type PlanUsage } from "./lib/auth.mjs";
+import { createAuthClient } from "./lib/auth.mjs";
 import "./plan-limits.css";
 
 const api = createAuthClient();
@@ -20,7 +19,8 @@ const singularResources: Record<keyof typeof resources, string> = {
 function capacityLabel(limit: number | null, singular: string, plural: string) {
   return limit === null ? `Unlimited ${plural}` : `${limit} ${limit === 1 ? singular : plural}`;
 }
-type Resource = keyof typeof resources;
+export type PlanResource = keyof typeof resources;
+type Resource = PlanResource;
 type Snapshot = Awaited<ReturnType<typeof api.tenantPlan>>;
 type Prompt = { resource: Resource; used: number; limit: number; requested: number; plan: string; soft?: boolean };
 const Context = createContext<{
@@ -134,40 +134,4 @@ export function PlanLimits({ tenantId, children }: { tenantId: string; children:
       </div>
     </dialog>}
   </Context.Provider>;
-}
-
-export function CapacityNotifications() {
-  const { snapshot, promptFor } = usePlanLimits();
-  const menu = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const closeOutside = (event: PointerEvent) => { if (!menu.current?.contains(event.target as Node)) menu.current?.removeAttribute("open"); };
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") menu.current?.removeAttribute("open"); };
-    document.addEventListener("pointerdown", closeOutside);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => { document.removeEventListener("pointerdown", closeOutside); document.removeEventListener("keydown", closeOnEscape); };
-  }, []);
-  if (!snapshot) return null;
-  const alerts = (Object.keys(resources) as Resource[]).flatMap(key => {
-    const limit = snapshot.plan[key];
-    const used = snapshot.usage[resources[key][1] as keyof PlanUsage];
-    if (limit === null || limit < 1 || used < limit * 0.8) return [];
-    return [{ key, limit, used, unit: limit === 1 ? singularResources[key] : resources[key][0], remaining: Math.max(0, limit - used), percent: Math.min(100, Math.round(used / limit * 100)) }];
-  });
-  return <details className="quota-notifications" ref={menu}>
-    <summary aria-label={`Notifications${alerts.length ? `, ${alerts.length} capacity alerts` : ""}`}><Bell size={18} /><span className="sr-only">Notifications</span>{alerts.length > 0 && <span className="quota-notifications-count">{alerts.length > 9 ? "9+" : alerts.length}</span>}</summary>
-    <section className="quota-notification-panel" aria-label="Usage notifications">
-      <header><div><h2>Notifications</h2><p>Plan usage and capacity</p></div><span>{alerts.length} {alerts.length === 1 ? "alert" : "alerts"}</span></header>
-      {alerts.length ? <ul>{alerts.map(({ key, limit, used, unit, remaining, percent }) => <li key={key}>
-        <Alert className={`quota-notification-item${percent === 100 ? " is-full" : ""}`} variant="warning" role="status">
-          <TriangleAlert className="quota-alert-icon" size={17} aria-hidden="true" />
-          <div className="quota-alert-copy">
-            <AlertTitle>{remaining ? "Capacity running low" : "Plan limit reached"}</AlertTitle>
-            <AlertDescription>{used} of {limit} {unit} used</AlertDescription>
-            <span className="quota-alert-track" role="progressbar" aria-label={`${used} of ${limit} ${unit} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><i style={{ width: `${percent}%` }} /></span>
-            <button type="button" className="quota-alert-action" onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); promptFor(key); }}>{remaining} remaining · Review plans <ArrowUpRight size={12} /></button>
-          </div>
-        </Alert>
-      </li>)}</ul> : <div className="quota-notification-empty"><span><Bell size={18} /></span><strong>You’re all caught up</strong><p>No plan limits are close to full.</p></div>}
-    </section>
-  </details>;
 }

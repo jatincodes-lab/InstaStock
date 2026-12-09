@@ -227,6 +227,23 @@ function isAuditEvent(value) {
     typeof value.actor === "string" && value.summary && typeof value.summary === "object" && !Array.isArray(value.summary);
 }
 
+const notificationIds = /^(?:plan:(?:branches|warehouses|activeProducts|monthlyInvoices|teamMembers)|stock:low|sales:(?:dispatch|unpaid))$/;
+function isNotification(value) {
+  if (!value || typeof value.id !== "string" || !notificationIds.test(value.id) ||
+    !["plan_usage", "stock_sales"].includes(value.category) || typeof value.title !== "string" || typeof value.description !== "string" ||
+    typeof value.actionLabel !== "string" || !["info", "warning"].includes(value.severity) || !Number.isFinite(Date.parse(value.createdAt)) ||
+    !(value.readAt === null || Number.isFinite(Date.parse(value.readAt)))) return false;
+  if (value.action?.type === "plan") return value.category === "plan_usage" && value.action.resource === value.id.slice(5);
+  if (value.action?.type === "stock") return value.id === "stock:low" && UUID.test(value.action.warehouseId);
+  if (value.action?.type === "dispatch") return value.id === "sales:dispatch" && UUID.test(value.action.orderId) && UUID.test(value.action.warehouseId);
+  return value.action?.type === "sales" && value.id === "sales:unpaid";
+}
+function isNotificationFeed(value) {
+  return value && Array.isArray(value.notifications) && value.notifications.length <= 8 && value.notifications.every(isNotification) &&
+    new Set(value.notifications.map((item) => item.id)).size === value.notifications.length && Number.isInteger(value.unreadCount) &&
+    value.unreadCount === value.notifications.filter((item) => !item.readAt).length;
+}
+
 export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCookie } = {}) {
   async function request(path, { method = "GET", body, csrfToken, root = API } = {}) {
     let response;
@@ -783,6 +800,24 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
     async tenantPlan(tenantId) {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/plan`, { root: "/api/v1" });
       if (!result?.plan || typeof result.plan.key !== "string" || !Array.isArray(result.plans) || typeof result.invoiceResetOn !== "string" || !result.usage || typeof result.canRequest !== "boolean" || !(result.request === null || typeof result.request?.id === "string")) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async notifications(tenantId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/notifications`, { root: "/api/v1" });
+      if (!isNotificationFeed(result)) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async markNotificationsRead(tenantId, ids) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/notifications/read`, { root: "/api/v1", method: "POST", body: { ids }, csrfToken: await csrfToken() });
+      if (!isNotificationFeed(result)) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async markAllNotificationsRead(tenantId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/notifications/read-all`, { root: "/api/v1", method: "POST", body: {}, csrfToken: await csrfToken() });
+      if (!isNotificationFeed(result)) throw new AuthError(0, "invalid_response");
       return result;
     },
 

@@ -8,7 +8,8 @@ import Reports from "./Reports";
 import StockStatementReport from "./StockStatementReport";
 import StockMovementLedger from "./StockMovementLedger";
 import AuditHistory from "./AuditHistory";
-import { PlanLimits, CapacityNotifications } from "./PlanLimits";
+import { PlanLimits } from "./PlanLimits";
+import { NotificationCenter, NotificationsPage } from "./Notifications";
 import PlanUsage from "./PlanUsage";
 import CustomerAnalysisReport from "./CustomerAnalysisReport";
 import SalesReport from "./SalesReport";
@@ -27,7 +28,7 @@ import Transfers from "./Transfers";
 import StockCounts from "./StockCounts";
 import Returns from "./Returns";
 import type { BranchLocation, Workspace } from "./Workspace";
-import { AuthError, createAuthClient, type InvoiceProfile } from "./lib/auth.mjs";
+import { AuthError, createAuthClient, type InvoiceProfile, type WorkspaceNotification } from "./lib/auth.mjs";
 import "./dashboard.css";
 
 const navigation = [
@@ -51,6 +52,7 @@ const reportPages = ["Sales report", "Category reports", "Stock statement", "Sto
 function pageAllowed(page: string, permissions: string[]) {
   if (page === "Settings") return true;
   if (page === "Plan & usage") return true;
+  if (page === "Notifications") return true;
   if (page === "Overview") return ["catalog.read", "stock.read", "purchases.read", "sales.read"].some((key) => permissions.includes(key));
   const required: Record<string, string> = {
     Products: "catalog.read", Categories: "catalog.read", "Opening stock": "stock.read", "Stock on hand": "stock.read", "Stock counts": "stock.read", Transfers: "stock.read",
@@ -344,21 +346,34 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
   const reverseSalesInvoicePayment = useCallback((invoiceId: string, paymentId: string, reason: string) => auth.reverseInvoicePayment(workspace.tenantId, invoiceId, paymentId, reason), [workspace.tenantId]);
   const searchSalesCustomers = useCallback(async (filters: Partial<ContactFilters>) => (await auth.contacts(workspace.tenantId, filters)).contacts, [workspace.tenantId]);
   async function navigate(next: string) {
-    if (permissionKeys === null || !pageAllowed(next, permissionKeys)) return;
-    if (page === "Opening stock" && next !== page && openingStockDirty && !await confirm({ title: "Leave opening stock?", message: "Your unsaved opening stock changes will be lost.", confirmLabel: "Leave page", danger: true })) return;
+    if (permissionKeys === null || !pageAllowed(next, permissionKeys)) return false;
+    if (page === "Opening stock" && next !== page && openingStockDirty && !await confirm({ title: "Leave opening stock?", message: "Your unsaved opening stock changes will be lost.", confirmLabel: "Leave page", danger: true })) return false;
     if (next !== page) setOpeningStockDirty(false);
     setPage(next); setNavOpen(false); setCollapsedFlyout(null); if (["Products", "Opening stock", "Stock on hand", "Stock counts", "Transfers"].includes(next)) setInventoryOpen(true); if (reportPages.includes(next)) setReportsOpen(true);
+    return true;
   }
   async function openSalesOrderFromDashboard(orderId: string) {
     setSalesFilters((current) => ({ ...current, status: "all", q: "", offset: 0 }));
-    setPendingSalesOrderId(orderId);
-    await navigate("Sales");
+    if (await navigate("Sales")) setPendingSalesOrderId(orderId);
   }
   async function selectLocation(branchId: string, warehouseId: string) {
-    if (warehouseId === currentWarehouse.id) return;
-    if (page === "Opening stock" && openingStockDirty && !await confirm({ title: "Switch warehouse?", message: "Your unsaved opening stock changes will be lost.", confirmLabel: "Switch warehouse", danger: true })) return;
+    if (warehouseId === currentWarehouse.id) return true;
+    if (page === "Opening stock" && openingStockDirty && !await confirm({ title: "Switch warehouse?", message: "Your unsaved opening stock changes will be lost.", confirmLabel: "Switch warehouse", danger: true })) return false;
     setOpeningStockDirty(false);
     setActiveBranchId(branchId); setActiveWarehouseId(warehouseId);
+    return true;
+  }
+  async function handleNotificationAction(action: WorkspaceNotification["action"]) {
+    if (action.type === "stock" || action.type === "dispatch") {
+      const branch = branches.find((item) => item.active && item.warehouses.some((warehouse) => warehouse.active && warehouse.id === action.warehouseId));
+      if (branch && !await selectLocation(branch.id, action.warehouseId)) return;
+    }
+    if (action.type === "stock") await navigate("Stock on hand");
+    else if (action.type === "dispatch") await openSalesOrderFromDashboard(action.orderId);
+    else if (action.type === "sales") {
+      const destination = pageAllowed("Sales", permissionKeys || []) ? "Sales" : pageAllowed("Sales report", permissionKeys || []) ? "Sales report" : null;
+      if (destination) await navigate(destination);
+    }
   }
   async function createProduct(input: Parameters<typeof auth.createProduct>[1]) {
     const product = await auth.createProduct(workspace.tenantId, input);
@@ -560,11 +575,11 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
         <header className="dash-topbar">
           <button className="dash-mobile-menu" type="button" aria-label={navOpen ? "Close navigation" : "Open navigation"} aria-controls="workspace-navigation" aria-expanded={navOpen} onClick={() => setNavOpen(!navOpen)}>{navOpen ? <X size={20} /> : <Menu size={20} />}</button>
           <span className="dash-breadcrumb">{workspace.businessName} <span>/</span> <strong>{page}</strong></span>
-          <div className="dash-top-actions"><details className="location-picker"><summary aria-label={`Current stock location: ${currentBranch.name}, ${currentWarehouse.name}`}><Building2 size={15} /><span><strong>{currentBranch.name}</strong><small>{currentWarehouse.name}</small></span><ChevronDown size={13} /></summary><div className="location-picker-menu">{branches.filter((branch) => branch.active && branch.warehouses.some((warehouse) => warehouse.active)).map((branch) => <section key={branch.id}><h3>{branch.name}</h3>{branch.warehouses.filter((warehouse) => warehouse.active).map((warehouse) => <button key={warehouse.id} type="button" aria-pressed={warehouse.id === currentWarehouse.id} onClick={(event) => { selectLocation(branch.id, warehouse.id); event.currentTarget.closest("details")?.removeAttribute("open"); }}><Warehouse size={14} />{warehouse.name}{warehouse.id === currentWarehouse.id && <span>Current</span>}</button>)}</section>)}</div></details><CapacityNotifications /><span className="top-divider" /><details className="profile-menu"><summary aria-label="Account menu"><span className="profile-avatar">{workspace.businessName.charAt(0).toUpperCase()}</span><ChevronDown size={13} /></summary><div><strong>{workspace.businessName}</strong><button type="button" onClick={() => navigate("Settings")}>Workspace settings</button><button type="button" onClick={onSignOut}>Back to sign in</button></div></details></div>
+          <div className="dash-top-actions"><details className="location-picker"><summary aria-label={`Current stock location: ${currentBranch.name}, ${currentWarehouse.name}`}><Building2 size={15} /><span><strong>{currentBranch.name}</strong><small>{currentWarehouse.name}</small></span><ChevronDown size={13} /></summary><div className="location-picker-menu">{branches.filter((branch) => branch.active && branch.warehouses.some((warehouse) => warehouse.active)).map((branch) => <section key={branch.id}><h3>{branch.name}</h3>{branch.warehouses.filter((warehouse) => warehouse.active).map((warehouse) => <button key={warehouse.id} type="button" aria-pressed={warehouse.id === currentWarehouse.id} onClick={(event) => { selectLocation(branch.id, warehouse.id); event.currentTarget.closest("details")?.removeAttribute("open"); }}><Warehouse size={14} />{warehouse.name}{warehouse.id === currentWarehouse.id && <span>Current</span>}</button>)}</section>)}</div></details><NotificationCenter tenantId={workspace.tenantId} onViewAll={() => void navigate("Notifications")} onAction={(action) => void handleNotificationAction(action)} /><span className="top-divider" /><details className="profile-menu"><summary aria-label="Account menu"><span className="profile-avatar">{workspace.businessName.charAt(0).toUpperCase()}</span><ChevronDown size={13} /></summary><div><strong>{workspace.businessName}</strong><button type="button" onClick={() => navigate("Settings")}>Workspace settings</button><button type="button" onClick={onSignOut}>Back to sign in</button></div></details></div>
         </header>
         <section className="dash-content" id="dashboard-content" tabIndex={-1}>
           {permissionsError && <p className="team-feedback is-error" role="alert">Workspace access could not be loaded. Only account settings are available until you refresh.</p>}
-          {page === "Transfers" ? <Transfers tenantId={workspace.tenantId} warehouses={branches.flatMap((branch) => branch.active ? branch.warehouses.filter((warehouse) => warehouse.active).map((warehouse) => ({ id: warehouse.id, name: warehouse.name, branchName: branch.name })) : [])} /> : page === "Overview" ? <>
+          {page === "Notifications" ? <NotificationsPage tenantId={workspace.tenantId} onAction={(action) => void handleNotificationAction(action)} /> : page === "Transfers" ? <Transfers tenantId={workspace.tenantId} warehouses={branches.flatMap((branch) => branch.active ? branch.warehouses.filter((warehouse) => warehouse.active).map((warehouse) => ({ id: warehouse.id, name: warehouse.name, branchName: branch.name })) : [])} /> : page === "Overview" ? <>
             <div className="overview-heading"><div className="dash-page-heading"><div><p className="dash-eyebrow">{currentOverviewCopy.eyebrow}</p><h1>{currentOverviewCopy.title}</h1><p>{currentOverviewCopy.description}</p></div></div><div className="overview-actions">{permissionKeys?.includes("members.manage") && <label className="overview-scope-control"><span className="sr-only">Dashboard location scope</span><select value={overviewAllLocations ? "all" : "selected"} onChange={(event) => setOverviewAllLocations(event.target.value === "all")} aria-label="Dashboard location scope"><option value="all">All locations</option><option value="selected">Selected warehouse</option></select></label>}<span className="overview-period">Month to date · {overviewMonthLabel}</span></div></div>
             <div className="dash-scope"><Warehouse size={14} /><span>{overviewAllLocations ? `${branches.filter((branch) => branch.active).length} branches · all authorized locations` : `${currentBranch.name} · ${currentWarehouse.name}`}</span></div>
             {!productsLoading && !productsLoadError && products.length === 0 && permissionKeys?.includes("catalog.manage") && <section className="overview-first-product"><div><p className="dash-eyebrow">FIRST STEP</p><h2>Bring your products into Stockroom</h2><p>Import a product CSV or add your first product. You can enter opening stock after that.</p></div><div><Button variant="ghost" onClick={() => navigate("Products")}>Import from Excel</Button><Button onClick={() => navigate("Products")}>Add a product<ArrowRight size={15} /></Button></div></section>}

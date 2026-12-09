@@ -47,6 +47,14 @@ export type Session = {
 
 export type PlanTier = { key: "free" | "starter" | "business"; name: string; monthlyPrice: number; annualPrice: number; teamMembers: number; activeProducts: number | null; monthlyInvoices: number | null; branches: number; warehouses: number };
 export type PlanUsage = { activeMembers: number; activeProducts: number; invoicesThisMonth: number; activeBranches: number; activeWarehouses: number };
+export type NotificationResource = "branches" | "warehouses" | "activeProducts" | "monthlyInvoices" | "teamMembers";
+export type WorkspaceNotification = {
+  id: string; category: "plan_usage" | "stock_sales"; title: string; description: string; actionLabel: string;
+  severity: "info" | "warning"; createdAt: string; readAt: string | null;
+  action: { type: "plan"; resource: NotificationResource } | { type: "stock"; warehouseId: string } |
+    { type: "dispatch"; orderId: string; warehouseId: string } | { type: "sales" };
+};
+export type WorkspaceNotificationFeed = { notifications: WorkspaceNotification[]; unreadCount: number };
 export type UpgradeRequest = { id: string; tenantId: string; workspace: string; currentPlan: string; requestedPlan: string; status: "new" | "contacted" | "offer_sent" | "upgraded" | "closed"; message: string; adminNotes: string; requester: string; createdAt: string; updatedAt: string; usage: PlanUsage };
 export type PlatformAdminWorkspace = { id: string; name: string; status: string; plan: string; ownerEmail: string | null; createdAt: string; usage: PlanUsage };
 export type PlatformAdminUser = { id: string; email: string; status: string; createdAt: string; lastLogin: string | null; failedLogins30d: number; activeSessions: number; googleConnected: boolean; memberships: Array<{ tenantId: string; workspace: string; role: string }> };
@@ -193,6 +201,9 @@ export function createAuthClient(options?: {
   stockMovements(tenantId: string, warehouseId: string, cursor?: string): Promise<StockMovementPage>;
   auditEvents(tenantId: string, filters?: { cursor?: string; from?: string; to?: string; action?: string; entityType?: string; actor?: string; q?: string }): Promise<{ events: Array<{ id: string; action: string; entityType: string; entityId: string | null; occurredAt: string; actor: string; summary: Record<string, unknown> }>; nextCursor: string | null }>;
   tenantPlan(tenantId: string): Promise<{ invoiceResetOn: string; plans: PlanTier[]; plan: PlanTier; usage: PlanUsage; canRequest: boolean; request: { id: string; plan: string; status: string; createdAt: string } | null }>;
+  notifications(tenantId: string): Promise<WorkspaceNotificationFeed>;
+  markNotificationsRead(tenantId: string, ids: string[]): Promise<WorkspaceNotificationFeed>;
+  markAllNotificationsRead(tenantId: string): Promise<WorkspaceNotificationFeed>;
   requestUpgrade(tenantId: string, planKey: "starter" | "business", message?: string): Promise<{ request: { id: string; plan: string; status: string; createdAt: string } }>;
   platformAdminSession(): Promise<{ id: string; email: string }>;
   platformAdminOverview(): Promise<{ workspaces: number; active_workspaces: number; active_users: number; open_requests: number; new_requests: number; free_workspaces: number; starter_workspaces: number; business_workspaces: number }>;
