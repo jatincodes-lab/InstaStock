@@ -111,7 +111,6 @@
 .team-no-invitations{margin:0;padding:14px 0 0;border-top:1px solid #edf0eb}
 .team-loading,.team-error{padding:20px;color:#748174;font-size:12px}.team-error{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .team-drawer{position:fixed;inset:0 0 0 auto;width:min(390px,100vw);max-width:100vw;height:100dvh;max-height:100dvh;margin:0;padding:0;border:0;background:#fff;color:#27342b;box-shadow:-12px 0 40px #1f2a251c}
-.team-drawer::backdrop{background:#17221d60}
 .team-drawer-form{display:flex;flex-direction:column;width:100%;height:100%;min-height:0}
 .team-drawer-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:17px 19px 14px;border-bottom:1px solid #e9ede8}
 .team-drawer-header h2{margin:0;color:#29372d;font:600 15px 'Manrope Variable',sans-serif}

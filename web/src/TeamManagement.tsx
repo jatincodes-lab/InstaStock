@@ -1,9 +1,10 @@
 import { usePlanLimits } from "./PlanLimits";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Check, KeyRound, Mail, MailPlus, PencilLine, Plus, RefreshCw, Search, ShieldCheck, Trash2, Users, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
+import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle } from "./components/ui/drawer";
 import { useConfirmDialog } from "./components/ConfirmDialog";
 import { AuthError, createAuthClient, type TeamInvitation, type TeamMember, type TeamRole } from "./lib/auth.mjs";
 import "./team-management.css";
@@ -95,7 +96,6 @@ export default function TeamManagement({ tenantId, locations }: { tenantId: stri
   const [busy, setBusy] = useState("");
   const [activeTab, setActiveTab] = useState<TeamTab>("members");
   const [createOpen, setCreateOpen] = useState(false);
-  const createDialogRef = useRef<HTMLDialogElement>(null);
   const [search, setSearch] = useState("");
   const [fallbackInvite, setFallbackInvite] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", mobile: "", password: "", role: "viewer", branches: [] as string[], warehouses: [] as string[] });
@@ -116,14 +116,6 @@ export default function TeamManagement({ tenantId, locations }: { tenantId: stri
   }, [tenantId]);
 
   useEffect(() => { void reload(); }, [reload]);
-  useEffect(() => {
-    const dialog = createDialogRef.current;
-    if (!dialog) return;
-    if (createOpen && !dialog.open) dialog.showModal();
-    if (!createOpen && dialog.open) dialog.close();
-    return () => { if (dialog.open) dialog.close(); };
-  }, [createOpen]);
-
   const roleRows = useMemo(() => data ? [
     ...data.roles,
     { key: "tenant_owner", name: "Owner", permissions: [...data.permissions.map((permission) => permission.key), "members.manage", "ownership.transfer"].sort(), protected: true },
@@ -279,7 +271,7 @@ export default function TeamManagement({ tenantId, locations }: { tenantId: stri
   ];
 
   return <div className="team-management-page">
-    <header className="team-page-heading"><div><p className="dash-eyebrow">WORKSPACE ACCESS</p><h1>Team</h1><p>Add staff and control what each person can use.</p></div><div className="team-page-actions"><span className="team-count"><Users size={15} /><strong>{activeCount}</strong> active</span>{data.canManage && <Button onClick={() => { if (!blocked("teamMembers")) { setError(""); setCreateOpen(true); } }}><Plus size={16} />Add team member</Button>}</div></header>
+    <header className="team-page-heading"><div><p className="dash-eyebrow">WORKSPACE ACCESS</p><h1>Team</h1><p>Add staff and control what each person can use.</p></div><div className="team-page-actions"><span className="team-count"><Users size={15} /><strong>{activeCount}</strong> active</span>{data.canManage && <Button id="team-add-member" onClick={() => { if (!blocked("teamMembers")) { setError(""); setCreateOpen(true); } }}><Plus size={16} />Add team member</Button>}</div></header>
     <nav className="team-tabs" aria-label="Team sections" role="tablist">{tabs.map((tab) => <button key={tab.key} className="team-tab" type="button" role="tab" aria-selected={activeTab === tab.key} onClick={() => { setActiveTab(tab.key); setError(""); }}>{tab.label}{tab.count !== undefined && <span>{tab.count}</span>}</button>)}</nav>
     {error && <p className="team-feedback is-error" role="alert">{error}</p>}{message && <p className="team-feedback" role="status">{message}</p>}
 
@@ -329,9 +321,10 @@ export default function TeamManagement({ tenantId, locations }: { tenantId: stri
       {invitations.length ? <div className="team-invitation-list">{invitations.map((invitation) => <article className="team-invitation-row" key={invitation.id}><span className="team-invitation-icon"><Mail size={16} /></span><div><strong>{invitation.email}</strong><small>{invitation.role.replaceAll("_", " ")} · {invitation.status}{invitation.status === "pending" || invitation.status === "expired" ? ` · expires ${new Date(invitation.expiresAt).toLocaleDateString()}` : ""}</small></div>{(invitation.status === "pending" || invitation.status === "expired") && <div className="team-invitation-actions"><Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => void inviteAction(invitation, "resend")}>{busy === `resend:${invitation.id}` ? "Sending…" : "Resend"}</Button><Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => void inviteAction(invitation, "revoke")}>{busy === `revoke:${invitation.id}` ? "Revoking…" : "Revoke"}</Button></div>}</article>)}</div> : <div className="team-empty"><MailPlus size={24} /><strong>No invitations yet</strong><span>Invitations to existing accounts will appear here.</span></div>}
     </section>}
 
-    {data.canManage && <dialog ref={createDialogRef} className="team-drawer" aria-labelledby="team-drawer-title" onCancel={(event) => { event.preventDefault(); closeCreate(); }} onClose={() => setCreateOpen(false)} onClick={(event) => { if (event.target === event.currentTarget) closeCreate(); }}>
+    {data.canManage && <Drawer open={createOpen} onOpenChange={(open) => { if (open) setCreateOpen(true); else closeCreate(); }} direction="right" handleOnly repositionInputs>
+      <DrawerContent className="team-drawer" aria-describedby="team-drawer-description" onCloseAutoFocus={(event) => { event.preventDefault(); document.getElementById("team-add-member")?.focus(); }}>
       <form className="team-drawer-form" onSubmit={submitMember}>
-        <header className="team-drawer-header"><div><h2 id="team-drawer-title">Add team member</h2><p>They’ll be asked to set a new password at first sign-in.</p></div><button type="button" className="team-drawer-close" aria-label="Close add team member" onClick={closeCreate}><X size={17} /></button></header>
+        <DrawerHeader className="team-drawer-header"><div><DrawerTitle id="team-drawer-title">Add team member</DrawerTitle><DrawerDescription id="team-drawer-description">They’ll be asked to set a new password at first sign-in.</DrawerDescription></div><DrawerClose asChild><button type="button" className="team-drawer-close" aria-label="Close add team member" disabled={Boolean(busy)}><X size={17} /></button></DrawerClose></DrawerHeader>
         <div className="team-drawer-content">
           <div className="team-field"><Label htmlFor="team-member-name">Full name <span aria-hidden="true">*</span></Label><Input id="team-member-name" autoComplete="name" maxLength={150} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></div>
           <div className="team-drawer-pair"><div className="team-field"><Label htmlFor="team-member-email">Email <span aria-hidden="true">*</span></Label><Input id="team-member-email" type="email" autoComplete="email" maxLength={254} value={form.email} onChange={(event) => { setForm({ ...form, email: event.target.value }); setFallbackInvite(false); }} required /></div><div className="team-field"><Label htmlFor="team-member-mobile">Mobile <span aria-hidden="true">*</span></Label><Input id="team-member-mobile" type="tel" autoComplete="tel" maxLength={25} value={form.mobile} onChange={(event) => setForm({ ...form, mobile: event.target.value })} required /></div></div>
@@ -341,8 +334,9 @@ export default function TeamManagement({ tenantId, locations }: { tenantId: stri
           {error && <p className="team-feedback is-error" role="alert">{error}</p>}
           {fallbackInvite && <div className="team-existing-account"><Mail size={16} /><span>This email already has a Stockroom account. Send an invitation instead; their password stays unchanged.</span><Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => void inviteExisting()}>{busy === "invite" ? "Sending…" : "Send invitation"}<MailPlus size={14} /></Button></div>}
         </div>
-        <footer className="team-drawer-footer"><Button type="button" variant="ghost" onClick={closeCreate} disabled={Boolean(busy)}>Cancel</Button><Button type="submit" disabled={Boolean(busy) || !data.roles.length || !locations.length}>{busy === "create" ? "Creating…" : "Create account"}</Button></footer>
+        <DrawerFooter className="team-drawer-footer"><Button type="button" variant="ghost" onClick={closeCreate} disabled={Boolean(busy)}>Cancel</Button><Button type="submit" disabled={Boolean(busy) || !data.roles.length || !locations.length}>{busy === "create" ? "Creating…" : "Create account"}</Button></DrawerFooter>
       </form>
-    </dialog>}
+      </DrawerContent>
+    </Drawer>}
   </div>;
 }

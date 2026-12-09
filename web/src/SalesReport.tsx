@@ -3,6 +3,7 @@ import { RotateCw, Search, X, Eye, CalendarDays, Receipt, Tag, Wallet } from "lu
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
+import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerTitle } from "./components/ui/drawer";
 import { AuthError, createAuthClient } from "./lib/auth.mjs";
 import type { SalesInvoice } from "./Sales";
 import "./sales-report.css";
@@ -60,7 +61,6 @@ export default function SalesReport({ tenantId, warehouses, currentWarehouseId }
   const [invoice, setInvoice] = useState<SalesInvoice>();
   const [invoiceLoading, setInvoiceLoading] = useState(false);
   const [invoiceError, setInvoiceError] = useState("");
-  const dialogRef = useRef<HTMLElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
   const warehouse = warehouses.find((item) => item.id === warehouseId);
 
@@ -89,21 +89,6 @@ export default function SalesReport({ tenantId, warehouses, currentWarehouseId }
     return () => { active = false; };
   }, [tenantId, selectedInvoiceId]);
 
-  useEffect(() => {
-    if (!selectedInvoiceId) { openerRef.current?.focus(); return; }
-    dialogRef.current?.querySelector<HTMLElement>("button")?.focus();
-    const keepFocusInDialog = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { setSelectedInvoiceId(""); return; }
-      if (event.key !== "Tab" || !dialogRef.current) return;
-      const items = [...dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
-      const first = items[0]; const last = items.at(-1);
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-    };
-    window.addEventListener("keydown", keepFocusInDialog);
-    return () => window.removeEventListener("keydown", keepFocusInDialog);
-  }, [selectedInvoiceId]);
-
   const page = Math.floor(offset / LIMIT) + 1;
   const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / LIMIT));
 
@@ -121,21 +106,21 @@ export default function SalesReport({ tenantId, warehouses, currentWarehouseId }
         {loading ? <div className="reports-skeleton" role="status" aria-label="Loading sales report">{[0, 1, 2, 3, 4].map((item) => <span key={item} />)}</div> : !data?.rows.length ? <div className="sales-report-empty"><strong>No sales found</strong><span>Try another date range, warehouse, or search.</span></div> : <div className="sales-report-table-scroll"><table><thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Payment</th><th>Total</th><th></th></tr></thead><tbody>{data.rows.map((row) => <tr key={row.id}><td><button type="button" className="sales-report-invoice-link" aria-haspopup="dialog" onClick={(event) => { openerRef.current = event.currentTarget; setSelectedInvoiceId(row.id); }}>{row.invoiceNumber}</button><small>{row.orderNumber}</small></td><td>{dateLabel(row.issuedOn)}</td><td>{row.customerName}</td><td><span className={`sales-report-payment ${Number(row.balanceDue) > 0 ? "is-unpaid" : "is-paid"}`}>{Number(row.balanceDue) > 0 ? Number(row.paid) > 0 ? "Part paid" : "Unpaid" : "Paid"}</span></td><td>{money(row.total)}</td><td><button type="button" className="sales-report-view" aria-label={`View invoice ${row.invoiceNumber}`} onClick={(event) => { openerRef.current = event.currentTarget; setSelectedInvoiceId(row.id); }}><Eye size={14} />View</button></td></tr>)}</tbody></table></div>}
         {!loading && data && data.total > LIMIT && <footer className="sales-report-pagination"><span>{offset + 1}–{Math.min(offset + data.rows.length, data.total)} of {data.total}</span><div><Button variant="ghost" disabled={offset === 0} onClick={() => setOffset((value) => Math.max(0, value - LIMIT))}>Previous</Button><span>Page {page} of {pageCount}</span><Button variant="ghost" disabled={offset + LIMIT >= data.total} onClick={() => setOffset((value) => value + LIMIT)}>Next</Button></div></footer>}
       </section></>}
-        {selectedInvoiceId && <div className="sales-report-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedInvoiceId(""); }}>
-      <section ref={dialogRef} className="sales-report-dialog" role="dialog" aria-modal="true" aria-labelledby="sales-report-dialog-title">
-        <header className="sales-report-detail-header">
-          <div><p className="dash-eyebrow">SALES DETAILS</p><h2 id="sales-report-dialog-title">{invoice?.invoiceNumber ?? "Invoice details"} {invoice && <span className={`sales-report-payment ${Number(invoice.totals.balanceDue) === 0 ? "is-paid" : "is-unpaid"}`}>{invoice.paymentStatus.replaceAll("_", " ")}</span>}</h2>
-            <p>{invoice ? <><span>{invoice.customer.name}</span><span className="sales-report-issued-date"><CalendarDays size={13} />{dateLabel(invoice.issuedOn)}</span></> : "Invoice items and totals"}</p>
-          </div><button type="button" className="sales-report-close" aria-label="Close sale details" onClick={() => setSelectedInvoiceId("")}><X size={19} /></button>
-        </header>
-        {invoiceLoading ? <div className="reports-skeleton sales-report-detail-loading" role="status" aria-label="Loading invoice details">{[0, 1, 2, 3].map((item) => <span key={item} />)}</div> : invoiceError ? <p className="sales-report-detail-error" role="alert">{invoiceError}</p> : invoice && <div className="sales-report-detail-content">
-          <div className="sales-report-detail-metrics"><article><span><Receipt size={15} />Invoiced</span><strong>{money(invoice.totals.total)}</strong></article><article><span><Tag size={15} />Discount</span><strong>{money(invoice.totals.discount)}</strong></article><article><span><Wallet size={15} />Balance due</span><strong>{money(invoice.totals.balanceDue)}</strong></article></div>
-          <section className="sales-report-items"><div className="sales-report-items-heading"><h3>Items <span>({invoice.lines.length})</span></h3><span className="sales-report-items-accent" /></div>
-            <div className="sales-report-lines-scroll"><table><thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Line total</th></tr></thead><tbody>{invoice.lines.map((line) => <tr key={line.id}><td><strong>{line.description}</strong><small>SKU: {line.sku}</small></td><td>{line.quantity} {line.unit}</td><td>{money(line.unitPrice)}</td><td>{money(line.total)}</td></tr>)}</tbody></table></div>
-          </section>
-          <dl className="sales-report-totals"><div><dt>Subtotal</dt><dd>{money(invoice.totals.subtotal)}</dd></div><div><dt>Discount</dt><dd>{money(invoice.totals.discount)}</dd></div><div><dt>Tax</dt><dd>{money(sumMoney(invoice.totals.cgst, invoice.totals.sgst, invoice.totals.igst, invoice.totals.cess))}</dd></div><div className="sales-report-grand-total"><dt>Invoice total</dt><dd>{money(invoice.totals.total)}</dd></div></dl>
-        </div>}
-      </section>
-    </div>}
+        <Drawer open={Boolean(selectedInvoiceId)} onOpenChange={(open) => { if (!open) setSelectedInvoiceId(""); }} direction="right" handleOnly>
+          <DrawerContent className="sales-report-dialog sales-report-drawer" aria-describedby="sales-report-dialog-description" onCloseAutoFocus={(event) => { event.preventDefault(); openerRef.current?.focus(); }}>
+            <header className="sales-report-detail-header">
+              <div><p className="dash-eyebrow">SALES DETAILS</p><DrawerTitle id="sales-report-dialog-title">{invoice?.invoiceNumber ?? "Invoice details"} {invoice && <span className={`sales-report-payment ${Number(invoice.totals.balanceDue) === 0 ? "is-paid" : "is-unpaid"}`}>{invoice.paymentStatus.replaceAll("_", " ")}</span>}</DrawerTitle>
+                <DrawerDescription id="sales-report-dialog-description">{invoice ? <><span>{invoice.customer.name}</span><span className="sales-report-issued-date"><CalendarDays size={13} />{dateLabel(invoice.issuedOn)}</span></> : "Review invoice items and totals."}</DrawerDescription>
+              </div><DrawerClose asChild><button type="button" className="sales-report-close" aria-label="Close sale details"><X size={19} /></button></DrawerClose>
+            </header>
+            {invoiceLoading ? <div className="reports-skeleton sales-report-detail-loading" role="status" aria-label="Loading invoice details">{[0, 1, 2, 3].map((item) => <span key={item} />)}</div> : invoiceError ? <p className="sales-report-detail-error" role="alert">{invoiceError}</p> : invoice && <div className="sales-report-detail-content">
+              <div className="sales-report-detail-metrics"><article><span><Receipt size={15} />Invoiced</span><strong>{money(invoice.totals.total)}</strong></article><article><span><Tag size={15} />Discount</span><strong>{money(invoice.totals.discount)}</strong></article><article><span><Wallet size={15} />Balance due</span><strong>{money(invoice.totals.balanceDue)}</strong></article></div>
+              <section className="sales-report-items"><div className="sales-report-items-heading"><h3>Items <span>({invoice.lines.length})</span></h3><span className="sales-report-items-accent" /></div>
+                <div className="sales-report-lines-scroll"><table><thead><tr><th>Item</th><th>Quantity</th><th>Unit price</th><th>Line total</th></tr></thead><tbody>{invoice.lines.map((line) => <tr key={line.id}><td><strong>{line.description}</strong><small>SKU: {line.sku}</small></td><td>{line.quantity} {line.unit}</td><td>{money(line.unitPrice)}</td><td>{money(line.total)}</td></tr>)}</tbody></table></div>
+              </section>
+              <dl className="sales-report-totals"><div><dt>Subtotal</dt><dd>{money(invoice.totals.subtotal)}</dd></div><div><dt>Discount</dt><dd>{money(invoice.totals.discount)}</dd></div><div><dt>Tax</dt><dd>{money(sumMoney(invoice.totals.cgst, invoice.totals.sgst, invoice.totals.igst, invoice.totals.cess))}</dd></div><div className="sales-report-grand-total"><dt>Invoice total</dt><dd>{money(invoice.totals.total)}</dd></div></dl>
+            </div>}
+          </DrawerContent>
+        </Drawer>
   </div>;
 }
