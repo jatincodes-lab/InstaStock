@@ -110,3 +110,36 @@
   .quota-illustration-pill{right:12px;bottom:10px}
   .quota-illustration-spark{top:14px}
 }
+.quota-dialog{position:fixed;inset:0;width:min(420px,calc(100vw - 28px));max-height:min(90dvh,680px);margin:auto;overflow:auto;border-radius:18px}
+.quota-sheet{gap:12px;padding:18px 24px 22px}
+.quota-sheet-top{display:grid;grid-template-columns:1fr auto 32px;align-items:center;gap:10px;min-height:54px}
+.quota-recommended{justify-self:start;padding:6px 10px;border-radius:999px;background:#e7f3e9;color:#246640;font-size:11px;font-weight:700}
+.quota-close{display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:transparent;color:#58645b;cursor:pointer}
+.quota-close:hover:not(:disabled){background:#edf2ed;color:#193b29}
+.quota-close:focus-visible{outline:3px solid #72d8b1;outline-offset:2px}
+.quota-close:disabled{opacity:.5;cursor:wait}
+.quota-illustration{width:74px;height:48px;border:0;border-radius:0;background:transparent;overflow:visible}
+.quota-illustration::before{width:51px;height:51px}
+.quota-illustration::after{width:36px;height:36px}
+.quota-illustration-glow{width:36px;height:36px;filter:blur(10px)}
+.quota-illustration-box{border-radius:8px;box-shadow:0 5px 12px #28483216}
+.quota-box-back{width:27px;height:27px;transform:translate(-12px,-3px) rotate(-9deg)}
+.quota-box-front{width:31px;height:31px;transform:translate(8px,5px) rotate(7deg)}
+.quota-illustration-spark{top:1px;right:2px;width:20px;height:20px}
+.quota-illustration-pill{display:none}
+.quota-sheet h2{font-size:22px;line-height:1.2}
+.quota-sheet .quota-description{color:#69776d;font-size:12px;line-height:1.45}
+.quota-current-plan{display:flex;align-items:center;justify-content:center;gap:5px;min-height:34px;padding:7px 12px;border:1px solid #b9d8c2;border-radius:999px;background:#f5faf6;color:#40634a;font-size:11px}
+.quota-current-plan strong{color:#1f5734;font-weight:700}
+.quota-option{padding:0 0 12px;border:0;border-bottom:1px solid #e6ece6;border-radius:0;background:transparent}
+.quota-price{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap}
+.quota-price>strong{color:#17251c;font-size:25px;line-height:1.1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.quota-price>span{color:#758178;font-size:12px}
+.quota-benefits{display:grid;gap:7px;margin:0;padding:0;list-style:none}
+.quota-benefits li{display:flex;align-items:center;gap:9px;min-height:27px;color:#34443a;font-size:11px;line-height:1.35}
+.quota-benefits li>span{display:grid;place-items:center;flex:0 0 25px;width:25px;height:25px;border-radius:8px;background:#eaf4ec;color:#3d7950}
+.quota-sheet .button-primary{width:100%;min-height:42px;margin-top:2px;border-radius:10px;background:#17874d;box-shadow:0 5px 14px #14754220}
+.quota-sheet .button-primary:hover:not(:disabled){background:#106f3e}
+.quota-context-note{color:#68766c;font-size:11px;line-height:1.45}
+.quota-sheet .quota-request-status{margin:0;padding:9px 11px;border:1px solid #cfe8d8;border-radius:9px;background:#f0f8f2;color:#28643f;font-size:11px;line-height:1.4}
+@media(max-width:600px){.quota-dialog{position:fixed;inset:0;width:min(420px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);margin:auto;border-radius:18px}.quota-sheet{padding:16px 18px 18px}.quota-sheet-top{min-height:48px}.quota-sheet h2{font-size:21px}.quota-benefits{gap:6px}}

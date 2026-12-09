@@ -526,23 +526,6 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
     { title: "Outstanding invoices", detail: "Balance still to collect", icon: CircleHelp, destination: "Sales", permission: "invoices.read", value: formatMoney(overviewMetrics?.outstandingInvoices ?? null) },
   ].filter(({ destination, permission }) => pageAllowed(destination, permissionKeys || []) && permissionKeys?.includes(permission))
     .sort((left, right) => overviewAlertOrder[overviewMode].indexOf(left.title) - overviewAlertOrder[overviewMode].indexOf(right.title));
-  const overviewActionOrder: Record<OverviewMode, Array<{ label: string; permission: string; destination: string }>> = {
-    owner: [{ label: "+ New sales order", permission: "sales.create", destination: "Sales" }, { label: "+ New transfer", permission: "transfers.create", destination: "Transfers" }, { label: "+ New purchase order", permission: "purchases.create", destination: "Purchases" }],
-    manager: [{ label: "+ New sales order", permission: "sales.create", destination: "Sales" }, { label: "+ New transfer", permission: "transfers.create", destination: "Transfers" }, { label: "+ New purchase order", permission: "purchases.create", destination: "Purchases" }],
-    warehouse: [{ label: "+ New transfer", permission: "transfers.create", destination: "Transfers" }, { label: "Adjust stock", permission: "adjustments.post", destination: "Stock on hand" }],
-    sales: [{ label: "+ New sales order", permission: "sales.create", destination: "Sales" }, { label: "Issue invoice", permission: "invoices.issue", destination: "Sales" }, { label: "Record payment", permission: "payments.record", destination: "Sales" }],
-    purchasing: [{ label: "+ New purchase order", permission: "purchases.create", destination: "Purchases" }, { label: "Receive stock", permission: "receipts.post", destination: "Purchases" }],
-    viewer: [],
-    workspace: [
-      { label: "+ New sales order", permission: "sales.create", destination: "Sales" },
-      { label: "+ New purchase order", permission: "purchases.create", destination: "Purchases" },
-      { label: "+ New transfer", permission: "transfers.create", destination: "Transfers" },
-      { label: "Adjust stock", permission: "adjustments.post", destination: "Stock on hand" },
-    ],
-  };
-  const overviewActions = overviewActionOrder[overviewMode]
-    .filter(({ permission, destination }) => permissionKeys?.includes(permission) && pageAllowed(destination, permissionKeys || []))
-    .slice(0, 2);
   const overviewInitialLoading = overviewMetricsLoading && !overviewMetrics;
   const trendMaximum = Math.max(1, ...overviewTrend.flatMap((day) => [Number(day.sales), Number(day.payments)]));
   const trendAxisMaximum = Math.max(3, Math.ceil(trendMaximum / 3) * 3);
@@ -579,7 +562,7 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
         <section className="dash-content" id="dashboard-content" tabIndex={-1}>
           {permissionsError && <p className="team-feedback is-error" role="alert">Workspace access could not be loaded. Only account settings are available until you refresh.</p>}
           {page === "Transfers" ? <Transfers tenantId={workspace.tenantId} warehouses={branches.flatMap((branch) => branch.active ? branch.warehouses.filter((warehouse) => warehouse.active).map((warehouse) => ({ id: warehouse.id, name: warehouse.name, branchName: branch.name })) : [])} /> : page === "Overview" ? <>
-            <div className="overview-heading"><div className="dash-page-heading"><div><p className="dash-eyebrow">{currentOverviewCopy.eyebrow}</p><h1>{currentOverviewCopy.title}</h1><p>{currentOverviewCopy.description}</p></div></div><div className="overview-actions">{permissionKeys?.includes("members.manage") && <label className="overview-scope-control"><span className="sr-only">Dashboard location scope</span><select value={overviewAllLocations ? "all" : "selected"} onChange={(event) => setOverviewAllLocations(event.target.value === "all")} aria-label="Dashboard location scope"><option value="all">All locations</option><option value="selected">Selected warehouse</option></select></label>}<span className="overview-period">Month to date · {overviewMonthLabel}</span>{overviewActions.map(({ label, destination }, index) => index === 0 ? <Button key={label} onClick={() => navigate(destination)}>{label}</Button> : <Button key={label} variant="ghost" onClick={() => navigate(destination)}>{label}</Button>)}</div></div>
+            <div className="overview-heading"><div className="dash-page-heading"><div><p className="dash-eyebrow">{currentOverviewCopy.eyebrow}</p><h1>{currentOverviewCopy.title}</h1><p>{currentOverviewCopy.description}</p></div></div><div className="overview-actions">{permissionKeys?.includes("members.manage") && <label className="overview-scope-control"><span className="sr-only">Dashboard location scope</span><select value={overviewAllLocations ? "all" : "selected"} onChange={(event) => setOverviewAllLocations(event.target.value === "all")} aria-label="Dashboard location scope"><option value="all">All locations</option><option value="selected">Selected warehouse</option></select></label>}<span className="overview-period">Month to date · {overviewMonthLabel}</span></div></div>
             <div className="dash-scope"><Warehouse size={14} /><span>{overviewAllLocations ? `${branches.filter((branch) => branch.active).length} branches · all authorized locations` : `${currentBranch.name} · ${currentWarehouse.name}`}</span></div>
             {!productsLoading && !productsLoadError && products.length === 0 && permissionKeys?.includes("catalog.manage") && <section className="overview-first-product"><div><p className="dash-eyebrow">FIRST STEP</p><h2>Bring your products into Stockroom</h2><p>Import a product CSV or add your first product. You can enter opening stock after that.</p></div><div><Button variant="ghost" onClick={() => navigate("Products")}>Import from Excel</Button><Button onClick={() => navigate("Products")}>Add a product<ArrowRight size={15} /></Button></div></section>}
             {overviewMetricsError && <div className="overview-metrics-error" role="alert"><span>{overviewMetricsError}</span><Button variant="ghost" onClick={() => setOverviewMetricsReload((version) => version + 1)}>Try again</Button></div>}
