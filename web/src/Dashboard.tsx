@@ -8,6 +8,7 @@ import Reports from "./Reports";
 import StockStatementReport from "./StockStatementReport";
 import StockMovementLedger from "./StockMovementLedger";
 import AuditHistory from "./AuditHistory";
+import { PlanLimits, CapacityNotice } from "./PlanLimits";
 import PlanUsage from "./PlanUsage";
 import CustomerAnalysisReport from "./CustomerAnalysisReport";
 import SalesReport from "./SalesReport";
@@ -540,7 +541,7 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
   const trendAxisMaximum = Math.max(3, Math.ceil(trendMaximum / 3) * 3);
   const branchSalesMaximum = Math.max(1, ...(overviewMetrics?.branches || []).map((branch) => Number(branch.sales)));
 
-  return <main className="dashboard-frame">
+  return <PlanLimits tenantId={workspace.tenantId} key={workspace.tenantId}><main className="dashboard-frame">
     <a className="dash-skip" href="#dashboard-content">Skip to content</a>
     <div className={`dashboard-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
       {navOpen && <button className="dash-mobile-backdrop" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
@@ -570,6 +571,7 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
           <div className="dash-top-actions"><details className="location-picker"><summary aria-label={`Current stock location: ${currentBranch.name}, ${currentWarehouse.name}`}><Building2 size={15} /><span><strong>{currentBranch.name}</strong><small>{currentWarehouse.name}</small></span><ChevronDown size={13} /></summary><div className="location-picker-menu">{branches.filter((branch) => branch.active && branch.warehouses.some((warehouse) => warehouse.active)).map((branch) => <section key={branch.id}><h3>{branch.name}</h3>{branch.warehouses.filter((warehouse) => warehouse.active).map((warehouse) => <button key={warehouse.id} type="button" aria-pressed={warehouse.id === currentWarehouse.id} onClick={(event) => { selectLocation(branch.id, warehouse.id); event.currentTarget.closest("details")?.removeAttribute("open"); }}><Warehouse size={14} />{warehouse.name}{warehouse.id === currentWarehouse.id && <span>Current</span>}</button>)}</section>)}</div></details><span className="top-divider" /><details className="profile-menu"><summary aria-label="Account menu"><span className="profile-avatar">{workspace.businessName.charAt(0).toUpperCase()}</span><ChevronDown size={13} /></summary><div><strong>{workspace.businessName}</strong><button type="button" onClick={() => navigate("Settings")}>Workspace settings</button><button type="button" onClick={onSignOut}>Back to sign in</button></div></details></div>
         </header>
         <section className="dash-content" id="dashboard-content" tabIndex={-1}>
+          <CapacityNotice page={page} />
           {permissionsError && <p className="team-feedback is-error" role="alert">Workspace access could not be loaded. Only account settings are available until you refresh.</p>}
           {page === "Transfers" ? <Transfers tenantId={workspace.tenantId} warehouses={branches.flatMap((branch) => branch.active ? branch.warehouses.filter((warehouse) => warehouse.active).map((warehouse) => ({ id: warehouse.id, name: warehouse.name, branchName: branch.name })) : [])} /> : page === "Overview" ? <>
             <div className="overview-heading"><div className="dash-page-heading"><div><p className="dash-eyebrow">{currentOverviewCopy.eyebrow}</p><h1>{currentOverviewCopy.title}</h1><p>{currentOverviewCopy.description}</p></div></div><div className="overview-actions">{permissionKeys?.includes("members.manage") && <label className="overview-scope-control"><span className="sr-only">Dashboard location scope</span><select value={overviewAllLocations ? "all" : "selected"} onChange={(event) => setOverviewAllLocations(event.target.value === "all")} aria-label="Dashboard location scope"><option value="all">All locations</option><option value="selected">Selected warehouse</option></select></label>}<span className="overview-period">This month</span>{overviewActions.map(({ label, destination }, index) => index === 0 ? <Button key={label} onClick={() => navigate(destination)}>{label}</Button> : <Button key={label} variant="ghost" onClick={() => navigate(destination)}>{label}</Button>)}</div></div>
@@ -601,5 +603,5 @@ export default function Dashboard({ workspace, onSignOut }: { workspace: Workspa
         </section>
       </div>
     </div>
-  </main>;
+  </main></PlanLimits>;
 }

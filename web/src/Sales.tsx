@@ -1,3 +1,4 @@
+import { usePlanLimits } from "./PlanLimits";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from "react";
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Eye, FileText, LoaderCircle, MapPin, Package, Pencil, Phone, Plus, Printer, Receipt, Search, Trash2, Truck, Undo2, UserRound, Warehouse, X } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -335,7 +336,9 @@ export default function Sales({ csvActions, orders, total, filters, loading, loa
     setBusy(true); setFormError("");
     try { await requestInvoice(dispatchId); } catch (error) { setFormError(invoiceErrorMessage(error)); } finally { setBusy(false); }
   }
+  const { blocked } = usePlanLimits();
   function beginIssueInvoice(dispatch: DispatchInvoiceRow) {
+    if (blocked("monthlyInvoices")) return;
     if (dispatch.missingPriceLines.length) {
       setPriceDispatchId(dispatch.id); setInvoicePriceInputs(Object.fromEntries(dispatch.missingPriceLines.map((line) => [line.salesOrderLineId, ""]))); setFormError(""); setDialogMode("invoice-prices");
     } else void issueInvoice(dispatch.id);

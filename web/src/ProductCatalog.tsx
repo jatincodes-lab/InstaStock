@@ -1,3 +1,4 @@
+import { usePlanLimits } from "./PlanLimits";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import CsvExportButton from "./CsvExportButton";
 import { FileSpreadsheet, Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
@@ -91,7 +92,9 @@ export default function ProductCatalog({ csvTenantId, products, units, categorie
     if (!deletingProduct && dialog?.open) dialog.close();
   }, [deletingProduct]);
 
+  const { blocked } = usePlanLimits();
   function beginCreate() {
+    if (blocked("activeProducts")) return;
     setSku(`SKU-${crypto.randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase()}`);
     setError("");
     setCategoryId("");

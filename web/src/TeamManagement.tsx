@@ -1,3 +1,4 @@
+import { usePlanLimits } from "./PlanLimits";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Check, KeyRound, Mail, MailPlus, PencilLine, Plus, RefreshCw, Search, ShieldCheck, Trash2, Users, X } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -84,6 +85,7 @@ function scopeLabel(member: TeamMember, locations: Location[]) {
 }
 
 export default function TeamManagement({ tenantId, locations }: { tenantId: string; locations: Location[] }) {
+  const { blocked } = usePlanLimits();
   const { confirm } = useConfirmDialog();
   const [data, setData] = useState<TeamData | null>(null);
   const [invitations, setInvitations] = useState<TeamInvitation[]>([]);
@@ -277,7 +279,7 @@ export default function TeamManagement({ tenantId, locations }: { tenantId: stri
   ];
 
   return <div className="team-management-page">
-    <header className="team-page-heading"><div><p className="dash-eyebrow">WORKSPACE ACCESS</p><h1>Team</h1><p>Add staff and control what each person can use.</p></div><div className="team-page-actions"><span className="team-count"><Users size={15} /><strong>{activeCount}</strong> active</span>{data.canManage && <Button onClick={() => { setError(""); setCreateOpen(true); }}><Plus size={16} />Add team member</Button>}</div></header>
+    <header className="team-page-heading"><div><p className="dash-eyebrow">WORKSPACE ACCESS</p><h1>Team</h1><p>Add staff and control what each person can use.</p></div><div className="team-page-actions"><span className="team-count"><Users size={15} /><strong>{activeCount}</strong> active</span>{data.canManage && <Button onClick={() => { if (!blocked("teamMembers")) { setError(""); setCreateOpen(true); } }}><Plus size={16} />Add team member</Button>}</div></header>
     <nav className="team-tabs" aria-label="Team sections" role="tablist">{tabs.map((tab) => <button key={tab.key} className="team-tab" type="button" role="tab" aria-selected={activeTab === tab.key} onClick={() => { setActiveTab(tab.key); setError(""); }}>{tab.label}{tab.count !== undefined && <span>{tab.count}</span>}</button>)}</nav>
     {error && <p className="team-feedback is-error" role="alert">{error}</p>}{message && <p className="team-feedback" role="status">{message}</p>}
 

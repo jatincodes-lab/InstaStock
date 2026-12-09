@@ -35,7 +35,8 @@ function salesPool({ permissions = ["sales.read", "sales.create", "sales.confirm
           if (sql === "BEGIN") return { rows: [], rowCount: 0 };
           if (sql === "COMMIT") { Object.assign(state, pending, { audits: [...state.audits, ...pending.audits], committed: true }); return { rows: [], rowCount: 0 }; }
           if (sql === "ROLLBACK") { state.rolledBack = true; return { rows: [], rowCount: 0 }; }
-          if (sql.includes("SELECT m.id AS membership_id, r.key AS role")) return { rows: [{ membership_id: "membership-1", role }] };
+          if (sql.includes("AS used FROM stockroom.tenants")) return { rows: [{ plan_key: "business", used: 0 }], rowCount: 1 };
+          if (sql.includes("SELECT m.id AS membership_id, m.role_id, r.key AS role")) return { rows: [{ membership_id: "membership-1", role }] };
           if (sql.includes("SELECT p.key FROM stockroom.role_permissions")) return { rows: permissions.map((key) => ({ key })) };
           if (sql.includes("FROM stockroom.warehouses w JOIN stockroom.branches")) return { rows: [{ id: warehouseId, branch_id: "branch-1", status: "active", branch_status: "active" }] };
           if (sql.includes("SELECT EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes")) return { rows: [{ allowed: scopeAllowed }] };

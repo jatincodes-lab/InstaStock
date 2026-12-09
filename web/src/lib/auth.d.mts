@@ -192,7 +192,7 @@ export function createAuthClient(options?: {
   stockOnHand(tenantId: string, warehouseId: string): Promise<StockOnHandSnapshot>;
   stockMovements(tenantId: string, warehouseId: string, cursor?: string): Promise<StockMovementPage>;
   auditEvents(tenantId: string, filters?: { cursor?: string; from?: string; to?: string; action?: string; entityType?: string; actor?: string; q?: string }): Promise<{ events: Array<{ id: string; action: string; entityType: string; entityId: string | null; occurredAt: string; actor: string; summary: Record<string, unknown> }>; nextCursor: string | null }>;
-  tenantPlan(tenantId: string): Promise<{ plan: PlanTier; usage: PlanUsage; canRequest: boolean; request: { id: string; plan: string; status: string; createdAt: string } | null }>;
+  tenantPlan(tenantId: string): Promise<{ invoiceResetOn: string; plans: PlanTier[]; plan: PlanTier; usage: PlanUsage; canRequest: boolean; request: { id: string; plan: string; status: string; createdAt: string } | null }>;
   requestUpgrade(tenantId: string, planKey: "starter" | "business", message?: string): Promise<{ request: { id: string; plan: string; status: string; createdAt: string } }>;
   platformAdminSession(): Promise<{ id: string; email: string }>;
   platformAdminOverview(): Promise<{ workspaces: number; active_workspaces: number; active_users: number; open_requests: number; new_requests: number; free_workspaces: number; starter_workspaces: number; business_workspaces: number }>;

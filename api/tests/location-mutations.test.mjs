@@ -30,7 +30,8 @@ function locationPool({ permissions = [{ key: "locations.manage" }], role = "ten
           if (sql === "COMMIT") { state.branchStatus = pending.branchStatus; state.warehouseStatus = pending.warehouseStatus; state.branches.push(...pending.branches); state.warehouses.push(...pending.warehouses); state.audits.push(...pending.audits); state.committed = true; return { rows: [], rowCount: 0 }; }
           if (sql === "ROLLBACK") { state.rolledBack = true; return { rows: [], rowCount: 0 }; }
           if (sql.includes("SELECT id FROM stockroom.tenants")) return { rows: [{ id: tenantId }], rowCount: 1 };
-          if (sql.includes("SELECT m.id AS membership_id, r.key AS role")) return { rows: [{ membership_id: "member-1", role }], rowCount: 1 };
+          if (sql.includes("AS used FROM stockroom.tenants")) return { rows: [{ plan_key: "business", used: 1 }], rowCount: 1 };
+          if (sql.includes("SELECT m.id AS membership_id, m.role_id, r.key AS role")) return { rows: [{ membership_id: "member-1", role }], rowCount: 1 };
           if (sql.includes("SELECT p.key FROM stockroom.role_permissions")) return { rows: permissions, rowCount: permissions.length };
           if (sql.includes("SELECT EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes")) return { rows: [{ allowed: scopeAllowed }], rowCount: 1 };
           if (sql.startsWith("SELECT id,status FROM stockroom.branches")) return { rows: [{ id: branchId, status: pending.branchStatus }], rowCount: 1 };

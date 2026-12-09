@@ -34,7 +34,7 @@ function poolFor({ permissions = ["stock.read", "adjustments.post", "reports.cos
         async query(sql, params = []) {
           statements.push({ sql, params });
           if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return { rows: [], rowCount: 0 };
-          if (sql.includes("SELECT m.id AS membership_id, r.key AS role")) return { rows: [{ membership_id: "mid", role }] };
+          if (sql.includes("SELECT m.id AS membership_id, m.role_id, r.key AS role")) return { rows: [{ membership_id: "mid", role }] };
           if (sql.includes("SELECT p.key FROM stockroom.role_permissions")) return { rows: permissions.map((key) => ({ key })) };
           if (sql.includes("FROM stockroom.warehouses w JOIN stockroom.branches")) return { rows: [{ id: warehouseId, branch_id: "bid", status: "active", branch_status: "active" }] };
           if (sql.includes("SELECT EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes")) return { rows: [{ allowed: scopeAllowed }] };

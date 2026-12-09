@@ -1,3 +1,4 @@
+import { usePlanLimits } from "./PlanLimits";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Building2, MapPin, Plus, Warehouse as WarehouseIcon } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -105,7 +106,9 @@ export default function Locations({ branches, products, currentWarehouseId, canM
     finally { setSaving(false); }
   }
 
+  const { blocked } = usePlanLimits();
   async function toggleBranch(branch: BranchLocation) {
+    if (!branch.active && blocked("branches")) return;
     if (saving) return;
     setSaving(true); setPageError("");
     try { await onSetBranchActive(branch.id, !branch.active); }
@@ -114,6 +117,7 @@ export default function Locations({ branches, products, currentWarehouseId, canM
   }
 
   async function toggleWarehouse(branchId: string, warehouse: WarehouseLocation) {
+    if (!warehouse.active && blocked("warehouses")) return;
     if (saving) return;
     setSaving(true); setPageError("");
     try { await onSetWarehouseActive(branchId, warehouse.id, !warehouse.active); }
@@ -122,14 +126,14 @@ export default function Locations({ branches, products, currentWarehouseId, canM
   }
 
   return <>
-    <div className="dash-page-heading locations-heading"><div><p className="dash-eyebrow">WORKSPACE SETTINGS</p><h1>Branches &amp; warehouses</h1><p>Organize stock by the places your team works.</p></div>{canManage && <Button disabled={saving} onClick={() => { setError(""); setBranchDialogOpen(true); }}><Plus size={15} />Add branch</Button>}</div>
+    <div className="dash-page-heading locations-heading"><div><p className="dash-eyebrow">WORKSPACE SETTINGS</p><h1>Branches &amp; warehouses</h1><p>Organize stock by the places your team works.</p></div>{canManage && <Button disabled={saving} onClick={() => { setError(""); (!blocked("branches") && setBranchDialogOpen(true)); }}><Plus size={15} />Add branch</Button>}</div>
     <div className="locations-summary"><span><Building2 size={15} />{branches.filter((branch) => branch.active).length} active {branches.filter((branch) => branch.active).length === 1 ? "branch" : "branches"}</span><span><WarehouseIcon size={15} />{activeWarehouseCount} active {activeWarehouseCount === 1 ? "warehouse" : "warehouses"}</span></div>
     {pageError && <p className="product-error" role="alert">{pageError}</p>}
-    {branches.length === 0 ? <section className="dash-card locations-empty"><MapPin size={28} /><h2>Add your first branch</h2><p>Then create one or more warehouses inside it.</p><Button onClick={() => setBranchDialogOpen(true)}><Plus size={15} />Add branch</Button></section> : <div className="location-branch-list">{branches.map((branch) => {
+    {branches.length === 0 ? <section className="dash-card locations-empty"><MapPin size={28} /><h2>Add your first branch</h2><p>Then create one or more warehouses inside it.</p><Button onClick={() => (!blocked("branches") && setBranchDialogOpen(true))}><Plus size={15} />Add branch</Button></section> : <div className="location-branch-list">{branches.map((branch) => {
       const activeBranches = branches.filter((item) => item.active).length;
       const canArchiveBranch = branch.active && !branch.warehouses.some((warehouse) => warehouse.active) && activeBranches > 1;
       return <section className={`location-branch ${branch.active ? "" : "is-archived"}`} key={branch.id}>
-        <header className="location-branch-header"><span className="location-icon"><Building2 size={17} /></span><div className="location-title"><h2>{branch.name}</h2><span>{branch.code || "No code"}{branch.address && ` · ${branch.address}`}</span></div><span className={`location-status ${branch.active ? "is-active" : ""}`}>{branch.active ? "Active" : "Archived"}</span>{canManage && <Button type="button" variant="ghost" disabled={saving || !branch.active} onClick={() => { setError(""); setWarehouseBranchId(branch.id); }}> <Plus size={14} />Add warehouse</Button>}{canManage && (branch.active ? <button className="location-text-action" type="button" disabled={saving || !canArchiveBranch} title={canArchiveBranch ? "Archive branch" : "Archive its warehouses first; keep one active branch."} onClick={() => archiveBranch(branch)}>Archive</button> : <button className="location-text-action" type="button" disabled={saving} onClick={() => toggleBranch(branch)}>Reactivate</button>)}</header>
+        <header className="location-branch-header"><span className="location-icon"><Building2 size={17} /></span><div className="location-title"><h2>{branch.name}</h2><span>{branch.code || "No code"}{branch.address && ` · ${branch.address}`}</span></div><span className={`location-status ${branch.active ? "is-active" : ""}`}>{branch.active ? "Active" : "Archived"}</span>{canManage && <Button type="button" variant="ghost" disabled={saving || !branch.active} onClick={() => { setError(""); if (!blocked("warehouses")) setWarehouseBranchId(branch.id); }}> <Plus size={14} />Add warehouse</Button>}{canManage && (branch.active ? <button className="location-text-action" type="button" disabled={saving || !canArchiveBranch} title={canArchiveBranch ? "Archive branch" : "Archive its warehouses first; keep one active branch."} onClick={() => archiveBranch(branch)}>Archive</button> : <button className="location-text-action" type="button" disabled={saving} onClick={() => toggleBranch(branch)}>Reactivate</button>)}</header>
         {branch.warehouses.length ? <div className="location-warehouse-list">{branch.warehouses.map((warehouse) => {
           const hasStock = products.some((product) => product.stockByLocation.some((stock) => stock.warehouseId === warehouse.id));
           const canArchive = warehouse.active && branch.active && activeWarehouseCount > 1 && !hasStock && warehouse.id !== currentWarehouseId;

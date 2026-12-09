@@ -1,3 +1,4 @@
+import { usePlanLimits } from "./PlanLimits";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileSpreadsheet, Upload, X } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -232,14 +233,20 @@ export default function ProductImport({ open, categories, products, units, onImp
     } catch (error) { setFileError(error instanceof Error ? error.message : "Could not read this CSV file."); }
   }
 
-  async function submit() {
+  const { snapshot, blocked } = usePlanLimits();
+  const productLimit = snapshot?.plan.activeProducts;
+  const room = productLimit == null || !snapshot ? null : Math.max(0, productLimit - snapshot.usage.activeProducts);
+  const overCapacity = room !== null && room < preview.length && !errorCount;
+  async function submit(count = preview.length) {
     if (busy || !idempotencyKey || errorCount || !preview.length) return;
     setBusy(true); setImportError("");
     try {
+      const selected = preview.slice(0, count);
+      const selectedUnits = new Set(selected.map(row => normalize(row.value.unit || defaultUnit)));
       const result = await onImport({
-        idempotencyKey,
-        rows: preview.map((row) => ({ ...row.value, unit: row.value.unit || defaultUnit })),
-        unitDefinitions: newUnits.map((name) => ({ name, allowsFraction: unitFractionModes[normalize(name)] === "fractional" })),
+        idempotencyKey: count === preview.length ? idempotencyKey : await fileIdempotencyKey(new TextEncoder().encode(idempotencyKey + "/" + count).buffer),
+        rows: selected.map((row) => ({ ...row.value, unit: row.value.unit || defaultUnit })),
+        unitDefinitions: newUnits.filter(name => selectedUnits.has(normalize(name))).map((name) => ({ name, allowsFraction: unitFractionModes[normalize(name)] === "fractional" })),
       });
       setImportedCount(result.importedCount); setReplayed(result.replayed);
     } catch (error) {
@@ -267,11 +274,15 @@ export default function ProductImport({ open, categories, products, units, onImp
             {newUnits.map((name) => <label key={normalize(name)}><span>New unit <strong>{name}</strong> · allow decimal quantities?</span><select value={unitFractionModes[normalize(name)] || ""} onChange={(event) => { setUnitFractionModes((current) => ({ ...current, [normalize(name)]: event.target.value as "" | "whole" | "fractional" })); setImportError(""); }}><option value="">Choose quantity rule</option><option value="whole">Whole quantities only</option><option value="fractional">Allow fractional quantities</option></select></label>)}
           </div>}
           {preview.length > 0 && <div className="product-import-summary" role="status"><strong>{validCount} ready</strong><span>{errorCount} {errorCount === 1 ? "issue" : "issues"}</span><span>{preview.length} rows</span></div>}
+          {overCapacity && <div className="quota-notice"><strong>{preview.length} products exceed the available capacity.</strong>
+            <span>{room > 0 ? `Importing the first ${room} will skip rows ${preview[room].rowNumber} through ${preview[preview.length - 1].rowNumber}.` : "There are no product slots available."}</span>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => blocked("activeProducts", preview.length)}>See plans for all {preview.length}</Button>
+          </div>}
           {importError && <p className="product-error" role="alert">{importError}</p>}
           {preview.length > 0 && <div className="product-import-preview"><table><thead><tr><th>Row</th><th>Product</th><th>Category</th><th>Unit</th><th>Validation</th></tr></thead><tbody>{preview.map((row) => { const rowErrors = errorsFor(row); return <tr key={row.rowNumber} className={rowErrors.length ? "has-errors" : ""}><td>{row.rowNumber}</td><td><strong>{row.value.name || "Unnamed product"}</strong><small>{row.value.sku || "SKU generated on import"}</small></td><td>{row.value.categoryName ? `${row.value.categoryName}${row.value.subcategoryName ? ` › ${row.value.subcategoryName}` : ""}` : "Uncategorized"}</td><td>{row.value.unit || defaultUnit || "—"}</td><td>{rowErrors.length ? rowErrors.map((error) => <small key={error}>{error}</small>) : <span className="product-import-valid">Ready</span>}</td></tr>; })}</tbody></table></div>}
         </>}
       </div>
-      {importedCount === null && <footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button type="button" disabled={busy || !preview.length || Boolean(errorCount)} onClick={() => void submit()}>{busy ? "Importing…" : `Import ${validCount} products`}</Button></footer>}
+      {importedCount === null && <footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button type="button" disabled={busy || !preview.length || Boolean(errorCount) || (overCapacity && room === 0)} onClick={() => void submit(overCapacity ? room : preview.length)}>{busy ? "Importing…" : overCapacity ? `Import first ${room}` : `Import ${validCount} products`}</Button></footer>}
     </section>
   </dialog>;
 }

@@ -1129,7 +1129,7 @@ paths:
         '401': { description: Session is absent, expired, or revoked. }
         '403': { $ref: '#/components/responses/CsrfError' }
         '404': { description: Order, warehouse scope, or permission not found. }
-        '409': { description: Dispatch already invoiced, profile, HSN or product tax setup missing, or request key reused. }
+        '409': { description: Dispatch already invoiced, profile, HSN or product tax setup missing, request key reused, or plan invoice capacity reached. }
   /api/v1/tenants/{tenantId}/sales/{salesOrderId}/prices:
     put:
       summary: Set missing unit prices on already-dispatched sales order lines

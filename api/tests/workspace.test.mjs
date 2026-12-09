@@ -37,7 +37,7 @@ function workspacePool({ permissions = [{ key: "locations.read" }], branchRows =
         async query(sql, params = []) {
           statements.push({ sql, params });
           if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return { rows: [], rowCount: 0 };
-          if (sql.includes("SELECT m.id AS membership_id, r.key AS role")) return { rows: [member], rowCount: 1 };
+          if (sql.includes("SELECT m.id AS membership_id, m.role_id, r.key AS role")) return { rows: [member], rowCount: 1 };
           if (sql.includes("SELECT p.key FROM stockroom.role_permissions")) return { rows: permissions, rowCount: permissions.length };
           if (sql.includes("SELECT name FROM stockroom.tenants")) return { rows: [{ name: "Northstar" }], rowCount: 1 };
           if (sql.includes("FROM stockroom.branches b")) return { rows: branchRows, rowCount: branchRows.length };

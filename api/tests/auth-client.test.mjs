@@ -108,7 +108,7 @@ test("signup sends the five form values after CSRF bootstrap and returns the new
   assert.equal(calls[1].url, "/api/v1/auth/signup");
   assert.equal(calls[1].options.method, "POST");
   assert.equal(calls[1].options.headers["X-CSRF-Token"], token);
-  assert.deepEqual(JSON.parse(calls[1].options.body), input);
+  assert.deepEqual(JSON.parse(calls[1].options.body), { email: input.email, password: input.password, companyName: input.companyName });
 });
 
 test("Google signup reads pending identity and completes with CSRF-protected workspace details", async () => {
@@ -129,7 +129,7 @@ test("Google signup reads pending identity and completes with CSRF-protected wor
   assert.equal(calls[1].url, "/api/v1/auth/csrf");
   assert.equal(calls[2].url, "/api/v1/auth/google/signup");
   assert.equal(calls[2].options.headers["X-CSRF-Token"], token);
-  assert.deepEqual(JSON.parse(calls[2].options.body), { companyName: "Company", branchName: "Branch", warehouseName: "Warehouse" });
+  assert.deepEqual(JSON.parse(calls[2].options.body), { companyName: "Company" });
 });
 
 test("signup preserves safe field errors and duplicate-account response", async () => {

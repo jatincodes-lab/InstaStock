@@ -244,6 +244,11 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       throw new AuthError(0, "network_error");
     }
 
+    if (response.ok && method !== "GET" && typeof window !== "undefined") {
+      const changed = /^\/tenants\/([^/]+)\/(?:products|branches|members|invitations|upgrade-requests)(?:\/|$)/.exec(path)
+        || /^\/tenants\/([^/]+)\/sales\/[^/]+\/invoices$/.exec(path);
+      if (changed) window.dispatchEvent(new CustomEvent("stockroom:usage-changed", { detail: changed[1] }));
+    }
     if (response.status === 204) return null;
     let data;
     try { data = await response.json(); } catch { data = null; }
@@ -251,6 +256,9 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
       const fields = data?.fields && typeof data.fields === "object" && !Array.isArray(data.fields)
         ? Object.fromEntries(Object.entries(data.fields).filter(([, value]) => typeof value === "string"))
         : {};
+      if (data?.error === "plan_limit_reached" && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("stockroom:limit", { detail: fields }));
+      }
       throw new AuthError(response.status, typeof data?.error === "string" ? data.error : "service_unavailable", response.headers.get("Retry-After"), fields);
     }
     return data;
@@ -774,7 +782,7 @@ export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCook
 
     async tenantPlan(tenantId) {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/plan`, { root: "/api/v1" });
-      if (!result?.plan || typeof result.plan.key !== "string" || !result.usage || typeof result.canRequest !== "boolean" || (result.request !== null && typeof result.request?.id !== "string")) throw new AuthError(0, "invalid_response");
+      if (!result?.plan || typeof result.plan.key !== "string" || !Array.isArray(result.plans) || typeof result.invoiceResetOn !== "string" || !result.usage || typeof result.canRequest !== "boolean" || !(result.request === null || typeof result.request?.id === "string")) throw new AuthError(0, "invalid_response");
       return result;
     },
 

@@ -40,6 +40,25 @@ class HttpError extends Error {
   constructor(status, code, fields) { super(code); this.status = status; this.code = code; this.fields = fields; }
 }
 
+const quotaUsage = {
+  "teamMembers": "(SELECT count(*)::int FROM stockroom.memberships m WHERE m.tenant_id=t.id AND m.status='active') + (SELECT count(*)::int FROM stockroom.invitations v WHERE v.tenant_id=t.id AND v.accepted_at IS NULL AND v.revoked_at IS NULL AND v.expires_at>now())",
+  "activeProducts": "(SELECT count(*)::int FROM stockroom.products p WHERE p.tenant_id=t.id AND p.status='active')",
+  "monthlyInvoices": "(SELECT count(*)::int FROM stockroom.sales_invoices i WHERE i.tenant_id=t.id AND i.created_at>=(date_trunc('month',now() AT TIME ZONE t.timezone) AT TIME ZONE t.timezone) AND i.created_at<((date_trunc('month',now() AT TIME ZONE t.timezone) + interval '1 month') AT TIME ZONE t.timezone))",
+  "branches": "(SELECT count(*)::int FROM stockroom.branches b WHERE b.tenant_id=t.id AND b.status='active')",
+  "warehouses": "(SELECT count(*)::int FROM stockroom.warehouses w WHERE w.tenant_id=t.id AND w.status='active')"
+};
+
+// The caller holds the tenant row lock. This separate statement sees previously committed writes.
+async function requireCapacity(client, tenantId, resource, requested = 1) {
+  const { rows: [row] } = await client.query(
+    `SELECT t.plan_key, ${quotaUsage[resource]} AS used FROM stockroom.tenants t WHERE t.id=$1`, [tenantId]
+  );
+  const limit = PLAN_CATALOG[row.plan_key][resource];
+  if (limit !== null && row.used + requested > limit) {
+    throw new HttpError(409, "plan_limit_reached", { tenantId, resource, used: String(row.used), requested: String(requested), plan: row.plan_key, limit: String(limit) });
+  }
+}
+
 function normalizedUnitName(value) {
   const name = value.trim();
   return UNIT_ALIASES.get(name.toLocaleLowerCase("en-US")) || name;
@@ -1416,6 +1435,7 @@ export async function createAuthApi(pool, options = {}) {
         await lockLocationTenant(client, tenantId);
         const actor = await tenantAccess(client, session, tenantId, "locations.manage");
         if (!["tenant_owner", "administrator"].includes(actor.role)) throw new HttpError(403, "forbidden");
+        await requireCapacity(client, tenantId, "branches");
         const { rows: [row] } = await client.query(
           `INSERT INTO stockroom.branches(tenant_id,name,code,address) VALUES ($1,$2,$3,$4)
            RETURNING id,name,code,address,status`, [tenantId, input.name, input.code, input.address]
@@ -1444,6 +1464,7 @@ export async function createAuthApi(pool, options = {}) {
         if (!branch) throw new HttpError(404, "not_found");
         await requireBranchScope(client, tenantId, actor, branchId);
         if (branch.status !== "active") throw new HttpError(409, "branch_inactive");
+        await requireCapacity(client, tenantId, "warehouses");
         const { rows: [row] } = await client.query(
           `INSERT INTO stockroom.warehouses(tenant_id,branch_id,name,code,address) VALUES ($1,$2,$3,$4,$5)
            RETURNING id,branch_id,name,code,address,status`, [tenantId, branchId, input.name, input.code, input.address]
@@ -1474,6 +1495,7 @@ export async function createAuthApi(pool, options = {}) {
         if (!current) throw new HttpError(404, "not_found");
         await requireBranchScope(client, tenantId, actor, branchId);
         if (body.status === current.status) return branchPayload(current);
+        if (body.status === "active") await requireCapacity(client, tenantId, "branches");
         if (body.status === "archived") {
           const { rows: [activeChild] } = await client.query(
             "SELECT EXISTS(SELECT 1 FROM stockroom.warehouses WHERE tenant_id=$1 AND branch_id=$2 AND status='active') AS present", [tenantId, branchId]
@@ -1519,6 +1541,7 @@ export async function createAuthApi(pool, options = {}) {
         await requireWarehouseScope(client, tenantId, actor, branchId, warehouseId);
         if (body.status === "active" && current.branch_status !== "active") throw new HttpError(409, "branch_inactive");
         if (body.status === current.status) return warehousePayload(current);
+        if (body.status === "active") await requireCapacity(client, tenantId, "warehouses");
         if (body.status === "archived") {
           const { rows: [stock] } = await client.query(
             `SELECT EXISTS(SELECT 1 FROM stockroom.stock_balances WHERE tenant_id=$1 AND warehouse_id=$2 AND quantity_on_hand>0)
@@ -3093,6 +3116,7 @@ export async function createAuthApi(pool, options = {}) {
       let invoice;
       try {
         invoice = await transaction(async (client) => {
+          await lockLocationTenant(client, tenantId);
           const actor = await tenantAccess(client, session, tenantId, "invoices.issue");
           const { rows: [order] } = await client.query(`SELECT id,order_number,status,customer_id,warehouse_id,discount_percent::text,discount_source
             FROM stockroom.sales_orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, [tenantId, orderId]);
@@ -3134,6 +3158,7 @@ export async function createAuthApi(pool, options = {}) {
           const intrastate = hasTaxableLines && profile.state_code === customer.state_code;
           const interstate = hasTaxableLines && profile.state_code !== customer.state_code;
           const invoiceType = profile.tax_regime === "composition" ? "bill_of_supply" : profile.tax_regime === "unregistered" ? "invoice" : hasTaxableLines ? "tax_invoice" : "bill_of_supply";
+          await requireCapacity(client, tenantId, "monthlyInvoices");
           const fy = financialYear(input.issuedOn); const series = `${fy}:${profile.invoice_prefix}`;
           const { rows: [sequence] } = await client.query(`INSERT INTO stockroom.document_number_sequences(tenant_id,document_type,series,next_value,prefix)
               VALUES ($1,'sales_invoice',$2,2,$3) ON CONFLICT (tenant_id,document_type,series) DO UPDATE
@@ -3830,6 +3855,7 @@ export async function createAuthApi(pool, options = {}) {
       try {
         created = await transaction(async (client) => {
           await tenantAccess(client, session, tenantId, "catalog.manage");
+          await lockLocationTenant(client, tenantId);
           const unitRow = await findUnit(client, tenantId, unitName);
           if (!unitRow) throw new HttpError(400, "validation_failed", { unit: "Choose an existing base unit from this workspace." });
           if (categoryId) {
@@ -3840,6 +3866,8 @@ export async function createAuthApi(pool, options = {}) {
               if (parent?.status !== "active") throw new HttpError(400, "validation_failed", { categoryId: "Choose a subcategory whose parent is active." });
             }
           }
+          const { rowCount: duplicateSku } = await client.query("SELECT 1 FROM stockroom.products WHERE tenant_id=$1 AND lower(sku)=lower($2)", [tenantId, sku]);
+          if (!duplicateSku) await requireCapacity(client, tenantId, "activeProducts");
           const { rows: [product] } = await client.query(
             `INSERT INTO stockroom.products(tenant_id,sku,name,unit_id,tax_treatment,hsn_code,gst_rate,cess_rate,track_batches,category_id)
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
@@ -3959,6 +3987,7 @@ export async function createAuthApi(pool, options = {}) {
       const payloadHash = createHash("sha256").update(JSON.stringify(normalizedUnitDefinitions.length ? { rows: normalizedRows, unitDefinitions: normalizedUnitDefinitions } : normalizedRows)).digest();
       const result = await transaction(async (client) => {
         const actor = await tenantAccess(client, session, tenantId, "catalog.manage");
+        await lockLocationTenant(client, tenantId);
         const { rows: [batch] } = await client.query(
           `INSERT INTO stockroom.product_import_batches(tenant_id,idempotency_key,payload_hash)
            VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING idempotency_key`,
@@ -3970,6 +3999,7 @@ export async function createAuthApi(pool, options = {}) {
           if (!prior.result) throw new HttpError(503, "service_unavailable");
           return { ...prior.result, replayed: true };
         }
+        await requireCapacity(client, tenantId, "activeProducts", normalizedRows.length);
         const { rows: categoryRows } = await client.query("SELECT id,name,parent_id,status FROM stockroom.product_categories WHERE tenant_id=$1 FOR SHARE", [tenantId]);
         const nameKey = (name) => name.trim().toLocaleLowerCase("en-US");
         const categories = categoryRows.map((category) => ({ ...category, name_key: nameKey(category.name) }));
@@ -4987,11 +5017,11 @@ export async function createAuthApi(pool, options = {}) {
           const { rows } = await client.query(
             `SELECT r.id,r.tenant_id,t.name AS workspace,t.plan_key AS current_plan,r.current_plan_key,r.requested_plan_key,r.status,
                     r.message,r.admin_notes,r.created_at,r.updated_at,requester.email AS requester,
-                    (SELECT count(*)::int FROM stockroom.memberships m WHERE m.tenant_id=t.id AND m.status='active') AS active_members,
-                    (SELECT count(*)::int FROM stockroom.products p WHERE p.tenant_id=t.id AND p.status='active') AS active_products,
-                     (SELECT count(*)::int FROM stockroom.sales_invoices i WHERE i.tenant_id=t.id AND i.status='issued' AND i.issued_on>=date_trunc('month',current_date)::date AND i.issued_on<(date_trunc('month',current_date)+interval '1 month')::date) AS invoices_this_month,
-                    (SELECT count(*)::int FROM stockroom.branches b WHERE b.tenant_id=t.id AND b.status='active') AS active_branches,
-                    (SELECT count(*)::int FROM stockroom.warehouses w WHERE w.tenant_id=t.id AND w.status='active') AS active_warehouses
+                    ${quotaUsage.teamMembers} AS active_members,
+                    ${quotaUsage.activeProducts} AS active_products,
+                     ${quotaUsage.monthlyInvoices} AS invoices_this_month,
+                    ${quotaUsage.branches} AS active_branches,
+                    ${quotaUsage.warehouses} AS active_warehouses
                FROM stockroom.upgrade_requests r JOIN stockroom.tenants t ON t.id=r.tenant_id
                JOIN stockroom.users requester ON requester.id=r.requested_by
               WHERE ($1::text IS NULL OR r.status=$1) AND ($2::text IS NULL OR t.name ILIKE $2 OR requester.email ILIKE $2)
@@ -5003,11 +5033,11 @@ export async function createAuthApi(pool, options = {}) {
         if (listType === "workspaces") {
           const { rows } = await client.query(
             `SELECT t.id,t.name,t.status,t.plan_key,t.created_at,owner.email AS owner_email,
-                    (SELECT count(*)::int FROM stockroom.memberships m WHERE m.tenant_id=t.id AND m.status='active') AS active_members,
-                    (SELECT count(*)::int FROM stockroom.products p WHERE p.tenant_id=t.id AND p.status='active') AS active_products,
-                     (SELECT count(*)::int FROM stockroom.sales_invoices i WHERE i.tenant_id=t.id AND i.status='issued' AND i.issued_on>=date_trunc('month',current_date)::date AND i.issued_on<(date_trunc('month',current_date)+interval '1 month')::date) AS invoices_this_month,
-                    (SELECT count(*)::int FROM stockroom.branches b WHERE b.tenant_id=t.id AND b.status='active') AS active_branches,
-                    (SELECT count(*)::int FROM stockroom.warehouses w WHERE w.tenant_id=t.id AND w.status='active') AS active_warehouses
+                    ${quotaUsage.teamMembers} AS active_members,
+                    ${quotaUsage.activeProducts} AS active_products,
+                     ${quotaUsage.monthlyInvoices} AS invoices_this_month,
+                    ${quotaUsage.branches} AS active_branches,
+                    ${quotaUsage.warehouses} AS active_warehouses
                FROM stockroom.tenants t LEFT JOIN stockroom.memberships m ON m.tenant_id=t.id AND m.status='active'
                LEFT JOIN stockroom.roles role ON role.id=m.role_id AND role.key='tenant_owner'
                LEFT JOIN stockroom.users owner ON owner.id=m.user_id AND role.id IS NOT NULL
@@ -5093,16 +5123,16 @@ export async function createAuthApi(pool, options = {}) {
       const output = await transaction(async (client) => {
         const actor = await tenantAccess(client, session, tenantId);
         const { rows: [row] } = await client.query(
-          `SELECT t.plan_key,
-                  (SELECT count(*)::int FROM stockroom.memberships m WHERE m.tenant_id=t.id AND m.status='active') AS active_members,
-                  (SELECT count(*)::int FROM stockroom.products p WHERE p.tenant_id=t.id AND p.status='active') AS active_products,
-                   (SELECT count(*)::int FROM stockroom.sales_invoices i WHERE i.tenant_id=t.id AND i.status='issued' AND i.issued_on>=date_trunc('month',current_date)::date AND i.issued_on<(date_trunc('month',current_date)+interval '1 month')::date) AS invoices_this_month,
-                  (SELECT count(*)::int FROM stockroom.branches b WHERE b.tenant_id=t.id AND b.status='active') AS active_branches,
-                  (SELECT count(*)::int FROM stockroom.warehouses w WHERE w.tenant_id=t.id AND w.status='active') AS active_warehouses
+          `SELECT t.plan_key, (date_trunc('month', now() AT TIME ZONE t.timezone) + interval '1 month')::date::text AS resets_on,
+                  ${quotaUsage.teamMembers} AS active_members,
+                  ${quotaUsage.activeProducts} AS active_products,
+                   ${quotaUsage.monthlyInvoices} AS invoices_this_month,
+                  ${quotaUsage.branches} AS active_branches,
+                  ${quotaUsage.warehouses} AS active_warehouses
              FROM stockroom.tenants t WHERE t.id=$1`, [tenantId]
         );
         const { rows: [request] } = await client.query("SELECT id,requested_plan_key,status,created_at FROM stockroom.upgrade_requests WHERE tenant_id=$1 AND status IN ('new','contacted','offer_sent')", [tenantId]);
-        return { plan: PLAN_CATALOG[row.plan_key], usage: { activeMembers: row.active_members, activeProducts: row.active_products, invoicesThisMonth: row.invoices_this_month, activeBranches: row.active_branches, activeWarehouses: row.active_warehouses }, canRequest: actor.role === "tenant_owner", request: request ? { id: request.id, plan: request.requested_plan_key, status: request.status, createdAt: request.created_at } : null };
+        return { invoiceResetOn: row.resets_on, plans: Object.values(PLAN_CATALOG), plan: PLAN_CATALOG[row.plan_key], usage: { activeMembers: row.active_members, activeProducts: row.active_products, invoicesThisMonth: row.invoices_this_month, activeBranches: row.active_branches, activeWarehouses: row.active_warehouses }, canRequest: actor.role === "tenant_owner", request: request ? { id: request.id, plan: request.requested_plan_key, status: request.status, createdAt: request.created_at } : null };
       });
       json(res, 200, output); return true;
     }
@@ -5844,6 +5874,7 @@ export async function createAuthApi(pool, options = {}) {
           }
           const { rowCount: existingInvite } = await client.query("SELECT 1 FROM stockroom.invitations WHERE tenant_id=$1 AND email_normalized=$2 AND accepted_at IS NULL AND revoked_at IS NULL", [tenantId, input.email]);
           if (existingInvite) throw new HttpError(409, "invitation_exists");
+          await requireCapacity(client, tenantId, "teamMembers");
           const { rows: [user] } = await client.query(
             `INSERT INTO stockroom.users(email,email_normalized,password_hash,display_name,mobile,password_login_enabled,must_change_password)
              VALUES ($1,$2,$3,$4,$5,true,true) RETURNING id,email,display_name,mobile`,
@@ -5887,6 +5918,7 @@ export async function createAuthApi(pool, options = {}) {
         const { rows: [role] } = await client.query("SELECT id,key,name FROM stockroom.roles WHERE key=$1", [body.role]);
         if (!role || !TEAM_ASSIGNABLE_ROLES.has(role.key)) throw new HttpError(400, "invalid_role");
         await validateInviteScopes(client, tenantId, actor, role, body.branches, body.warehouses);
+        if (body.status === "active" && current.status !== "active") await requireCapacity(client, tenantId, "teamMembers");
         await client.query("UPDATE stockroom.memberships SET role_id=$3,status=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2", [tenantId, membershipId, role.id, body.status]);
         await client.query("DELETE FROM stockroom.membership_branch_scopes WHERE tenant_id=$1 AND membership_id=$2", [tenantId, membershipId]);
         await client.query("DELETE FROM stockroom.membership_warehouse_scopes WHERE tenant_id=$1 AND membership_id=$2", [tenantId, membershipId]);
@@ -6015,6 +6047,7 @@ export async function createAuthApi(pool, options = {}) {
       const inviteUrl = `${config.origin}/accept-invitation#${token}`;
       await transaction(async (client) => {
         const actor = await getUserPermissions(client, session, tenantId);
+        await lockLocationTenant(client, tenantId);
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`${tenantId}:${email}`]);
         const { rows: [role] } = await client.query("SELECT id,key FROM stockroom.roles WHERE key=$1", [body.role]);
         if (!role) throw new HttpError(400, "invalid_role");
@@ -6028,7 +6061,8 @@ export async function createAuthApi(pool, options = {}) {
           [tenantId, email]
         );
         if (existingMember) throw new HttpError(409, "membership_exists");
-        const { rows: [pending] } = await client.query("SELECT id FROM stockroom.invitations WHERE tenant_id=$1 AND email_normalized=$2 AND accepted_at IS NULL AND revoked_at IS NULL FOR UPDATE", [tenantId, email]);
+        const { rows: [pending] } = await client.query("SELECT id,expires_at>now() AS reserved FROM stockroom.invitations WHERE tenant_id=$1 AND email_normalized=$2 AND accepted_at IS NULL AND revoked_at IS NULL FOR UPDATE", [tenantId, email]);
+        if (!pending?.reserved) await requireCapacity(client, tenantId, "teamMembers");
         let inviteId;
         if (pending) {
           inviteId = pending.id;
@@ -6073,6 +6107,7 @@ export async function createAuthApi(pool, options = {}) {
       const sessionToken = existing ? null : createToken();
       const csrf = existing ? null : createToken();
       const accepted = await transaction(async (client) => {
+        await lockLocationTenant(client, preview.tenant_id);
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`${preview.tenant_id}:${preview.email_normalized}`]);
         const { rows: [invite] } = await client.query(
           `SELECT i.*,t.status AS tenant_status FROM stockroom.invitations i
@@ -6095,6 +6130,7 @@ export async function createAuthApi(pool, options = {}) {
           client.query("SELECT 1 FROM stockroom.invitation_warehouse_scopes WHERE invitation_id=$1", [invite.id]),
         ]);
         if (Number(scopeCounts.active_branches) !== branchScopes || Number(scopeCounts.active_warehouses) !== warehouseScopes) throw new HttpError(409, "invitation_scope_unavailable");
+        await requireCapacity(client, invite.tenant_id, "teamMembers", 0);
         const member = await client.query("INSERT INTO stockroom.memberships(tenant_id,user_id,role_id,status) VALUES ($1,$2,$3,'active') RETURNING id", [invite.tenant_id,userId,invite.role_id]);
         await client.query("INSERT INTO stockroom.membership_branch_scopes(tenant_id,membership_id,branch_id) SELECT tenant_id,$2,branch_id FROM stockroom.invitation_branch_scopes WHERE tenant_id=$1 AND invitation_id=$3 ON CONFLICT DO NOTHING", [invite.tenant_id,member.rows[0].id,invite.id]);
         await client.query("INSERT INTO stockroom.membership_warehouse_scopes(tenant_id,membership_id,warehouse_id) SELECT tenant_id,$2,warehouse_id FROM stockroom.invitation_warehouse_scopes WHERE tenant_id=$1 AND invitation_id=$3 ON CONFLICT DO NOTHING", [invite.tenant_id,member.rows[0].id,invite.id]);
@@ -6119,7 +6155,8 @@ export async function createAuthApi(pool, options = {}) {
       const [, tenantId, invitationId, action] = invitationAction;
       await transaction(async (client) => {
         const actor = await getUserPermissions(client, session, tenantId);
-        const { rows: [invite] } = await client.query("SELECT i.*,r.key AS role FROM stockroom.invitations i JOIN stockroom.roles r ON r.id=i.role_id WHERE i.tenant_id=$1 AND i.id=$2 FOR UPDATE", [tenantId,invitationId]);
+        await lockLocationTenant(client, tenantId);
+        const { rows: [invite] } = await client.query("SELECT i.*,i.expires_at>now() AS reserved,r.key AS role FROM stockroom.invitations i JOIN stockroom.roles r ON r.id=i.role_id WHERE i.tenant_id=$1 AND i.id=$2 FOR UPDATE", [tenantId,invitationId]);
         if (!invite) throw new HttpError(404, "not_found");
         if (!["tenant_owner", "administrator"].includes(actor.role)) {
           if (!["warehouse_operator", "sales_staff", "purchasing_staff", "viewer"].includes(invite.role)) throw new HttpError(404, "not_found");
@@ -6143,6 +6180,7 @@ export async function createAuthApi(pool, options = {}) {
         }
         if (invite.accepted_at || invite.revoked_at) throw new HttpError(409, "invitation_not_pending");
         const token = createToken();
+        if (!invite.reserved) await requireCapacity(client, tenantId, "teamMembers");
         await client.query("UPDATE stockroom.invitations SET token_hash=$2,expires_at=now()+($3*interval '1 second'),invited_by=$4,created_at=now() WHERE id=$1", [invite.id,hashToken(token),INVITATION_SECONDS,session.user_id]);
         await queueEmail(client, transactionalEmail({ to: invite.email, subject: "You are invited to Stockroom", preheader: "WORKSPACE INVITATION", title: "Your invitation is ready", message: "Your Stockroom workspace invitation has been renewed. Accept it to get started.", actionLabel: "Accept invitation", actionUrl: `${config.origin}/accept-invitation#${token}`, expiry: "This invitation link expires in 7 days." }));
         await client.query("INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id) VALUES ($1,$2,'invitation.resent','invitation',$3,$4)", [tenantId,session.user_id,invite.id,req.requestId || null]);
