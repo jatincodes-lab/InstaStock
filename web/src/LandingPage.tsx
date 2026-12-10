@@ -61,12 +61,16 @@ export default function LandingPage() {
       const demoStage = page.querySelector<HTMLElement>(".marketing-demo-stage");
       const demoStack = demoStage?.querySelector<HTMLElement>(".marketing-hero-stack");
       if (demoStage && demoStack) {
-        gsap.fromTo(demoStack, { y: 88, autoAlpha: 0 }, {
+        gsap.fromTo(demoStack, { y: () => Math.min(144, window.innerHeight * 0.18) }, {
           y: 0,
-          autoAlpha: 1,
-          duration: 1.15,
-          ease: "power3.out",
-          scrollTrigger: { trigger: demoStage, start: "top 88%", once: true },
+          ease: "none",
+          scrollTrigger: {
+            trigger: demoStage,
+            start: "clamp(top bottom)",
+            end: "+=260",
+            scrub: 0.4,
+            invalidateOnRefresh: true,
+          },
         });
       }
 
