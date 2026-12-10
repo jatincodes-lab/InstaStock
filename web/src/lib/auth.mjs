@@ -244,11 +244,14 @@ function isNotificationFeed(value) {
     value.unreadCount === value.notifications.filter((item) => !item.readAt).length;
 }
 
-export function createAuthClient({ fetchImpl = fetch, readCsrf = browserCsrfCookie } = {}) {
+export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {}) {
   async function request(path, { method = "GET", body, csrfToken, root = API } = {}) {
     let response;
     try {
-      response = await fetchImpl(`${root}${path}`, {
+      const transport = fetchImpl ?? (typeof window !== "undefined" && /^\/demo\/?$/.test(window.location.pathname)
+        ? (await import("../demo-data")).demoFetch
+        : fetch);
+      response = await transport(`${root}${path}`, {
         method,
         credentials: "same-origin",
         headers: {

@@ -9,7 +9,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import "@fontsource-variable/caveat";
 import "./marketing.css";
-import WorkspaceDemo from "./WorkspaceDemo";
+import "./workspace-demo.css";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
@@ -169,7 +169,11 @@ export default function LandingPage() {
         <Button asChild variant="unstyled"><a className="marketing-button marketing-demo-cta" href="/demo">Try the live demo <ArrowUpRight size={16} /></a></Button>
       </div>
 
-      <div className="marketing-demo-stage" id="try-stockroom"><div className="marketing-hero-stack"><WorkspaceDemo embedded /></div></div>
+      <div className="marketing-demo-stage" id="try-stockroom">
+        <div className="marketing-hero-stack">
+          <iframe className="marketing-demo-frame" title="Interactive Stockroom demo workspace" src="/demo" loading="lazy" />
+        </div>
+      </div>
     </section>
 
     <section className="marketing-intro" id="how-it-works">

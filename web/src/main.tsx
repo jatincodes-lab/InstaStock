@@ -16,7 +16,7 @@ const path = window.location.pathname.replace(/\/+$/, "");
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AppErrorBoundary>
-      {path === "/demo" ? <Suspense fallback={<WorkspaceSkeleton label="Loading demo workspace" />}><main><WorkspaceDemo /></main></Suspense>
+      {path === "/demo" ? <Suspense fallback={<WorkspaceSkeleton label="Loading demo workspace" />}><WorkspaceDemo /></Suspense>
         : path === "/inventory-tour" ? <Suspense fallback={<WorkspaceSkeleton label="Loading inventory tour" />}><InventoryTour /></Suspense>
         : path === "/super-admin" ? <PlatformAdmin /> : <App />}
     </AppErrorBoundary>
