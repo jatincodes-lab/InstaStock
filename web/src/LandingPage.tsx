@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { ArrowRight, ArrowUpRight, Boxes, ClipboardList, Menu, Package, Receipt, ShoppingCart, TrendingUp, X } from "lucide-react";
 import { animate, stagger, svg } from "animejs";
+import Lenis from "lenis";
+import "lenis/dist/lenis.css";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
@@ -37,6 +39,21 @@ export default function LandingPage() {
     const updateHeader = () => header?.classList.toggle("is-scrolled", window.scrollY > 24);
     updateHeader();
     window.addEventListener("scroll", updateHeader, { passive: true });
+
+    query.add("(prefers-reduced-motion: no-preference)", () => {
+      const lenis = new Lenis({ anchors: true });
+      const syncScrollTrigger = () => ScrollTrigger.update();
+      const updateLenis = (time: number) => lenis.raf(time * 1000);
+
+      lenis.on("scroll", syncScrollTrigger);
+      gsap.ticker.add(updateLenis);
+      ScrollTrigger.refresh();
+
+      return () => {
+        gsap.ticker.remove(updateLenis);
+        lenis.destroy();
+      };
+    });
 
     query.add("(prefers-reduced-motion: no-preference)", () => {
       const receipt = page.querySelector<HTMLElement>(".dispatch-sheet");
