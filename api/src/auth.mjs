@@ -1462,7 +1462,7 @@ export async function createAuthApi(pool, options = {}) {
       if (!session) throw new HttpError(401, "unauthenticated");
       const tenantId = workspaceMatch[1];
       const workspace = await transaction(async (client) => {
-        const actor = await tenantAccess(client, session, tenantId);
+        const actor = await tenantAccess(client, session, tenantId, "locations.read");
         const tenantWide = ["tenant_owner", "administrator"].includes(actor.role);
         const { rows: [tenant] } = await client.query("SELECT name FROM stockroom.tenants WHERE id=$1 AND status='active'", [tenantId]);
         if (!tenant) throw new HttpError(404, "not_found");

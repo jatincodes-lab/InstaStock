@@ -81,11 +81,11 @@ async function call(pool, path, { method = "GET", body, origin = "http://localho
 const bodyOf = (response) => JSON.parse(response.body);
 
 test("stock on hand returns active warehouse rows, includes zero balances, and hides cost without permission", async () => {
-  const row = { product_id: productId, sku: "SKU-1", name: "Tape", product_status: "active", unit: "Piece", track_batches: false, quantity: "0.000", batch_id: null, batch_number: null, batch_status: null, manufactured_on: null, expires_on: null, mrp: null, unit_cost: null };
+  const row = { product_id: productId, sku: "SKU-1", name: "Tape", product_status: "active", unit: "Piece", track_batches: false, quantity: "0.000", reserved_quantity: "0.000", available_quantity: "0.000", quarantine_quantity: "0.000", damaged_quantity: "0.000", batch_id: null, batch_number: null, batch_status: null, manufactured_on: null, expires_on: null, mrp: null, unit_cost: null };
   const pool = poolFor({ permissions: ["stock.read"], role: "warehouse_operator", stockRows: [row] });
   const response = await call(pool, stockPath);
   assert.equal(response.status, 200);
-  assert.deepEqual(bodyOf(response), { rows: [{ productId, sku: "SKU-1", name: "Tape", unit: "Piece", trackBatches: false, productActive: true, quantity: 0 }], canReadCosts: false, canAdjust: false });
+  assert.deepEqual(bodyOf(response), { rows: [{ productId, sku: "SKU-1", name: "Tape", unit: "Piece", trackBatches: false, productActive: true, quantity: 0, reservedQuantity: 0, availableQuantity: 0, quarantineQuantity: 0, damagedQuantity: 0 }], canReadCosts: false, canAdjust: false });
   assert.equal(pool.statements.some(({ sql }) => sql.includes("NULL::text AS unit_cost")), true);
 });
 

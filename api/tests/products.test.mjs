@@ -30,7 +30,8 @@ function poolFor({ permissions = ["catalog.read", "catalog.manage"], membership 
           if (sql.includes("AS used FROM stockroom.tenants")) return { rows: [{ plan_key: "business", used: 0 }], rowCount: 1 };
           if (sql.includes("SELECT m.id AS membership_id, m.role_id, r.key AS role")) return { rows: membership ? [{ membership_id: "member-1", role: "tenant_owner" }] : [], rowCount: membership ? 1 : 0 };
           if (sql.includes("SELECT p.key FROM stockroom.role_permissions")) return { rows: permissions.map((key) => ({ key })), rowCount: permissions.length };
-          if (sql.includes("SELECT b.product_id,b.warehouse_id,sum(b.quantity_on_hand)")) return { rows: stockRows, rowCount: stockRows.length };
+          if (sql.includes("SELECT 1 FROM stockroom.products WHERE tenant_id=$1 AND lower(sku)=lower($2)")) return { rows: [], rowCount: 0 };
+          if (sql.includes("SELECT b.product_id,b.warehouse_id,sum(b.quantity)")) return { rows: stockRows, rowCount: stockRows.length };
           if (sql.includes("SELECT s.product_id,s.warehouse_id,s.reorder_point::text")) return { rows: [], rowCount: 0 };
           if (sql.includes("FROM stockroom.products p") && sql.includes("ORDER BY p.name,p.id")) return { rows: productRows, rowCount: productRows.length };
           if (sql.includes("SELECT name,allows_fraction AS \"allowsFraction\" FROM stockroom.units")) return { rows: [], rowCount: 0 };

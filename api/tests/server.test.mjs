@@ -47,7 +47,7 @@ function authPool(user, csrf) {
       return {
         async query(sql) {
           if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return { rows: [], rowCount: 0 };
-          if (sql.includes("SELECT status FROM stockroom.users")) return { rows: [{ status: "active" }], rowCount: 1 };
+          if (sql.includes("SELECT status,must_change_password FROM stockroom.users")) return { rows: [{ status: "active", must_change_password: false }], rowCount: 1 };
           if (sql.includes("SELECT m.id, m.tenant_id")) return { rows: [membership], rowCount: 1 };
           if (sql.includes("membership_branch_scopes") || sql.includes("membership_warehouse_scopes")) return scopes;
           if (sql.includes("INSERT INTO stockroom.sessions") || sql.includes("INSERT INTO stockroom.security_events")) return { rows: [], rowCount: 1 };
@@ -259,7 +259,7 @@ test("login creates an opaque cookie session and returns only active memberships
 
   assert.equal(res.status, 200);
   assert.deepEqual(JSON.parse(res.body), {
-    user: { id: "user-1", email: "person@example.com" },
+    user: { id: "user-1", email: "person@example.com", mustChangePassword: false },
     memberships: [{ tenantId: "tenant-1", name: "Northstar", role: "tenant_owner", tenantWide: true, branches: [], warehouses: [] }],
   });
   assert.match(res.headers["Set-Cookie"][0], /^stockroom_session=[A-Za-z0-9_-]{43}; Path=\//);
