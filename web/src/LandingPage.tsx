@@ -1,3 +1,4 @@
+import { Button } from "./components/ui/button";
 import { useRef, useState } from "react";
 import { ArrowRight, ArrowUpRight, Boxes, ClipboardList, Menu, Package, Receipt, ShoppingCart, TrendingUp, X } from "lucide-react";
 import { animate, stagger, svg } from "animejs";
@@ -157,9 +158,9 @@ export default function LandingPage() {
         <span className="marketing-brand-mark"><Package size={17} strokeWidth={2.1} /></span>
         <span>stockroom<span className="marketing-brand-dot">.</span></span>
       </a>
-      <button className="marketing-menu-toggle" type="button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
+      <Button variant="unstyled" className="marketing-menu-toggle" type="button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
         {menuOpen ? <X size={20} /> : <Menu size={20} />}
-      </button>
+      </Button>
       <nav className={`marketing-nav${menuOpen ? " is-open" : ""}`} aria-label="Main navigation">
         <a href="#workflows" onClick={() => setMenuOpen(false)}>Products</a>
         <a href="#how-it-works" onClick={() => setMenuOpen(false)}>How it works</a>
@@ -170,7 +171,7 @@ export default function LandingPage() {
       </nav>
       <div className="marketing-nav-actions">
         <a className="marketing-login-link" href={signinHref}>Sign in</a>
-        <a className="marketing-button marketing-button--small" href={signupHref}>Start free <ArrowUpRight size={15} /></a>
+        <Button asChild variant="unstyled"><a className="marketing-button marketing-button--small" href={signupHref}>Start free <ArrowUpRight size={15} /></a></Button>
       </div>
     </header>
 
@@ -250,7 +251,7 @@ export default function LandingPage() {
     <section className="marketing-pricing" id="pricing">
       <div className="marketing-pricing-heading marketing-reveal"><h2>A plan for<br /><em>every stage.</em></h2><p>Start free, then add capacity as your business grows. Prices exclude GST.</p></div>
       <div className="marketing-pricing-grid" data-marketing-stagger>
-        <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Free</p><h3>₹0 <span>forever</span></h3><p className="marketing-plan-for">For small shops getting started</p><ul><li>2 team members</li><li>500 active products</li><li>200 invoices per month</li><li>1 branch · 1 warehouse</li></ul><a className="marketing-button" href={signupHref}>Start free <ArrowRight size={15} /></a></article>
+        <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Free</p><h3>₹0 <span>forever</span></h3><p className="marketing-plan-for">For small shops getting started</p><ul><li>2 team members</li><li>500 active products</li><li>200 invoices per month</li><li>1 branch · 1 warehouse</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={signupHref}>Start free <ArrowRight size={15} /></a></Button></article>
         <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Starter</p><h3>₹499 <span>/ month</span></h3><p className="marketing-plan-for">₹4,999 per year · save ₹989</p><ul><li>5 team members</li><li>5,000 active products</li><li>3,000 invoices per month</li><li>1 branch · 3 warehouses</li></ul><p className="marketing-plan-coming">Paid plans coming soon</p></article>
         <article className="marketing-plan marketing-plan--featured" data-marketing-stagger-item><p className="marketing-plan-name">Business <span>POPULAR</span></p><h3>₹1,499 <span>/ month</span></h3><p className="marketing-plan-for">₹14,999 per year · save ₹2,989</p><ul><li>20 team members</li><li>Unlimited active products</li><li>Unlimited invoices*</li><li>5 branches · 10 warehouses</li></ul><p className="marketing-plan-coming">Paid plans coming soon</p></article>
       </div>
@@ -261,7 +262,7 @@ export default function LandingPage() {
       <div className="marketing-close-art" aria-hidden="true">{inventoryWallpaper.map(([Icon, left, top], index) => <Icon key={index} size={26} strokeWidth={1.25} style={{ left: `${left}%`, top: `${top}%`, animationDelay: `${-(index % 5) * 1.3}s` }} />)}</div>
       <h2>Make room for<br /><em>the work that matters.</em></h2>
       <p>Start with the essentials. Keep the day moving.</p>
-      <a className="marketing-button marketing-button--light" href={signupHref}>Start free <ArrowRight size={17} /></a>
+      <Button asChild variant="unstyled"><a className="marketing-button marketing-button--light" href={signupHref}>Start free <ArrowRight size={17} /></a></Button>
     </section>
 
     <section className="marketing-faq" id="faq">

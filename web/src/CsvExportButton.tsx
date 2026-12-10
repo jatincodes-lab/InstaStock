@@ -46,7 +46,7 @@ export default function CsvExportButton({ tenantId, resource, filters }: {
   }
 
   return <div>
-    <Button type="button" variant="ghost" onClick={() => void runExport()} disabled={busy}>
+    <Button type="button" variant="outline" onClick={() => void runExport()} disabled={busy}>
       <Download size={15} />{busy ? "Preparing CSV…" : "Export CSV"}
     </Button>
     {message && <p role="alert">{message}</p>}

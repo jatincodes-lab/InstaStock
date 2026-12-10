@@ -140,7 +140,7 @@ export default function SetupWizard({ onBack, onComplete }: { onBack: () => void
                 <div className="setup-summary"><div><small>BUSINESS</small><strong>{businessName}</strong></div><div><small>BRANCH</small><strong>{branchName}</strong></div><div><small>WAREHOUSE</small><strong>{warehouseName}</strong></div></div>
                 <Button type="button" className="setup-next" onClick={completeSetup}>Open dashboard<ArrowRight size={16} /></Button>
                 {message && <p className="setup-notice" role="status">{message}</p>}
-                <button className="setup-link" type="button" onClick={onBack}>Back to sign in preview</button>
+                <Button variant="unstyled" className="setup-link" type="button" onClick={onBack}>Back to sign in preview</Button>
               </div>
             )}
           </div>

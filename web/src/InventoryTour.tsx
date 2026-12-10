@@ -1,3 +1,4 @@
+import { Button } from "./components/ui/button";
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUpRight, Box, PackageOpen, RotateCcw } from "lucide-react";
 import "./inventory-tour.css";
@@ -27,7 +28,7 @@ export default function InventoryTour() {
     <section id="movement" className="it-demo"><small>Interactive stock record · Sample data</small><h2>Follow the packs.</h2><p>Receive a delivery, move stock between warehouses, then ship a sale.</p>
       <div className="it-ledger"><div className="it-ledger-title"><strong>Masala Banana Chips</strong><code>BC-042</code></div>
       <div className="it-balances" aria-live="polite">{[["Main Warehouse",record.main],["Branch",record.branch],["Total on hand",record.main+record.branch]].map(([label,value])=><div key={label}><span>{label}</span><b>{value}</b> packs</div>)}</div>
-      <div className="it-controls"><button className="it-primary" disabled={step===3} onClick={()=>setStep(s=>Math.min(3,s+1))}>{stages[step+1]?.action ?? "Dispatch complete"}</button><button disabled={!step} onClick={()=>setStep(0)}><RotateCcw size={15}/> Reset</button></div>
+      <div className="it-controls"><Button variant="unstyled" className="it-primary" disabled={step===3} onClick={()=>setStep(s=>Math.min(3,s+1))}>{stages[step+1]?.action ?? "Dispatch complete"}</Button><Button variant="unstyled" disabled={!step} onClick={()=>setStep(0)}><RotateCcw size={15}/> Reset</Button></div>
       <ol aria-label="Movement history" aria-live="polite">{stages.slice(0,step+1).map(s=><li key={s.event}>{s.event}</li>)}</ol>
       {step===3 && <details><summary>Inspect sale SR-018</summary><p>Masala Banana Chips · BC-042<br/>12 packs dispatched from Main Warehouse.</p></details>}</div>
     </section>

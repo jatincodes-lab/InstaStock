@@ -141,9 +141,9 @@ function SessionCheckingScreen({ step }: { step: "session" | "workspace" }) {
 }
 
 function GoogleButton({ label }: { label: string }) {
-  return <button type="button" className="google-button" onClick={() => window.location.assign("/api/v1/auth/google/start")}>
+  return <Button variant="unstyled" type="button" className="google-button" onClick={() => window.location.assign("/api/v1/auth/google/start")}>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.35 12.2c0-.7-.06-1.37-.18-2.02H12v3.82h5.24a4.48 4.48 0 0 1-1.95 2.94v2.4h3.16c1.85-1.7 2.9-4.2 2.9-7.14Z"/><path fill="#34A853" d="M12 21.75c2.64 0 4.86-.88 6.48-2.4l-3.16-2.41c-.88.59-2 .94-3.32.94-2.55 0-4.71-1.72-5.48-4.04H3.25v2.48A9.78 9.78 0 0 0 12 21.75Z"/><path fill="#FBBC05" d="M6.52 13.84a5.88 5.88 0 0 1 0-3.68V7.68H3.25a9.8 9.8 0 0 0 0 8.64l3.27-2.48Z"/><path fill="#EA4335" d="M12 6.12c1.44 0 2.73.5 3.75 1.5l2.82-2.83C16.85 3.2 14.64 2.25 12 2.25a9.78 9.78 0 0 0-8.75 5.43l3.27 2.48C7.29 7.84 9.45 6.12 12 6.12Z"/></svg>{label}
-  </button>;
+  </Button>;
 }
 
 function FirstLoginPasswordScreen({ email }: { email: string }) {
@@ -179,7 +179,7 @@ function FirstLoginPasswordScreen({ email }: { email: string }) {
       <div className="field-group"><Label htmlFor="confirm-personal-password">Confirm new password</Label><Input id="confirm-personal-password" type="password" autoComplete="new-password" minLength={15} maxLength={128} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required /></div>
       {message && <p className="form-message" role="alert">{message}</p>}
       <Button type="submit" className="submit-button" disabled={pending}>{pending ? "Updating…" : "Save password"}<ArrowRight size={17} /></Button>
-      <button type="button" className="back-link" onClick={signOut}>Sign out</button>
+      <Button variant="unstyled" type="button" className="back-link" onClick={signOut}>Sign out</Button>
     </form>
   </div><div className="form-footnote"><span>SECURE WORKSPACE</span><span>© 2026 Stockroom</span></div></section></div></section></main>;
 }
@@ -430,7 +430,7 @@ export default function App() {
                 <p className="form-subtitle">Choose a workspace linked to your account.</p>
               </div>
               {session.memberships.length ? <>
-                {session.memberships.length > 1 && <div className="membership-list" role="group" aria-label="Workspaces">{session.memberships.map((membership) => <button key={membership.tenantId} type="button" className="membership-option" aria-pressed={membership.tenantId === selectedTenant} onClick={() => setSelectedTenant(membership.tenantId)}><span><strong>{membership.name}</strong><small>{membership.role.replaceAll("_", " ")}</small></span><span className="membership-check" aria-hidden="true">{membership.tenantId === selectedTenant ? "✓" : ""}</span></button>)}</div>}
+                {session.memberships.length > 1 && <div className="membership-list" role="group" aria-label="Workspaces">{session.memberships.map((membership) => <Button variant="unstyled" key={membership.tenantId} type="button" className="membership-option" aria-pressed={membership.tenantId === selectedTenant} onClick={() => setSelectedTenant(membership.tenantId)}><span><strong>{membership.name}</strong><small>{membership.role.replaceAll("_", " ")}</small></span><span className="membership-check" aria-hidden="true">{membership.tenantId === selectedTenant ? "✓" : ""}</span></Button>)}</div>}
                 {activeMembership && <p className="workspace-notice" role="status"><strong>{activeMembership.name}</strong> is linked to your account.</p>}
                 {message && <p className="form-message" role="alert">{message}</p>}
                 <Button type="button" className="submit-button" onClick={openSelectedWorkspace} disabled={pending}>{pending ? "Opening workspace…" : "Open workspace"}<ArrowRight size={17} /></Button>
@@ -453,7 +453,7 @@ export default function App() {
                 <p className="signup-default-locations">We’ll create a Main Branch and Main Warehouse. You can rename or add locations later.</p>
                 {message && <p className="form-message" role="alert">{message}</p>}
                 <Button type="submit" className="submit-button" disabled={pending}>{pending ? "Creating workspace…" : googleSignupEmail ? "Create workspace" : "Create account"}<ArrowRight size={17} /></Button>
-                <button type="button" className="back-link" onClick={() => navigate("signin")}><ArrowLeft size={14} />{googleSignupEmail ? "Cancel and return to sign in" : "Already have an account? Sign in"}</button>
+                <Button variant="unstyled" type="button" className="back-link" onClick={() => navigate("signin")}><ArrowLeft size={14} />{googleSignupEmail ? "Cancel and return to sign in" : "Already have an account? Sign in"}</Button>
               </form>
             </> : screen === "forgot" ? <>
               <div className="form-intro">
@@ -466,7 +466,7 @@ export default function App() {
                 <div className="field-group"><Label htmlFor="reset-email">Email address</Label><Input id="reset-email" name="email" type="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} required autoFocus /></div>
                 {message && <p className={message.startsWith("If the account") ? "workspace-notice" : "form-message"} role="status">{message}</p>}
                 <Button type="submit" className="submit-button" disabled={pending}>{pending ? "Sending…" : "Send reset instructions"}<ArrowRight size={17} /></Button>
-                <button type="button" className="back-link" onClick={() => navigate("signin")}><ArrowLeft size={14} />Back to sign in</button>
+                <Button variant="unstyled" type="button" className="back-link" onClick={() => navigate("signin")}><ArrowLeft size={14} />Back to sign in</Button>
               </form>
             </> : screen === "reset" ? <>
               <div className="form-intro">
@@ -475,7 +475,7 @@ export default function App() {
                 <h2 id="account-title">Choose a new password</h2>
                 <p className="form-subtitle">Use at least 15 characters. Your other sessions will be signed out.</p>
               </div>
-              {!/^[A-Za-z0-9_-]{43}$/.test(resetToken) ? <><p className="form-message" role="alert">This reset link is invalid or has expired. Request a new one.</p><button type="button" className="back-link" onClick={() => navigate("forgot")}>Request another link<ArrowRight size={14} /></button></> : <form onSubmit={submitNewPassword} className="signin-form">
+              {!/^[A-Za-z0-9_-]{43}$/.test(resetToken) ? <><p className="form-message" role="alert">This reset link is invalid or has expired. Request a new one.</p><Button variant="unstyled" type="button" className="back-link" onClick={() => navigate("forgot")}>Request another link<ArrowRight size={14} /></Button></> : <form onSubmit={submitNewPassword} className="signin-form">
                 <div className="field-group"><Label htmlFor="new-password">New password</Label><Input id="new-password" name="newPassword" type="password" autoComplete="new-password" minLength={15} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} required autoFocus /></div>
                 <div className="field-group"><Label htmlFor="confirm-password">Confirm new password</Label><Input id="confirm-password" name="confirmPassword" type="password" autoComplete="new-password" minLength={15} maxLength={128} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required /></div>
                 {message && <p className="form-message" role="alert">{message}</p>}
@@ -497,14 +497,14 @@ export default function App() {
                 <div className="login-field">
                   <Input ref={passwordInputRef} id="password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" maxLength={1024} placeholder=" " value={password} onChange={(event) => { setPassword(event.target.value); setLoginErrors((current) => ({ ...current, password: undefined })); }} aria-invalid={Boolean(loginErrors.password)} aria-describedby={loginErrors.password ? "password-error" : undefined} />
                   <Label htmlFor="password">Password</Label>
-                  <button type="button" className="password-visibility" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword}>{showPassword ? "Hide" : "Show"}</button>
+                  <Button variant="unstyled" type="button" className="password-visibility" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword}>{showPassword ? "Hide" : "Show"}</Button>
                   {loginErrors.password && <span className="field-error" id="password-error" role="alert">{loginErrors.password}</span>}
                 </div>
-                <div className="login-options"><label><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} /><span>Keep me signed in</span></label><button type="button" className="text-link" onClick={() => navigate("forgot")}>Forgot password?</button></div>
+                <div className="login-options"><label><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} /><span>Keep me signed in</span></label><Button variant="unstyled" type="button" className="text-link" onClick={() => navigate("forgot")}>Forgot password?</Button></div>
                 {message && <p className="form-message login-message" role="alert">{message}</p>}
                 <Button type="submit" className="submit-button login-submit" disabled={pending}>{pending ? <><span className="login-spinner" aria-hidden="true" />Signing in</> : "Sign in"}</Button>
               </form>
-              <p className="invite-note">New to Stockroom? <button type="button" className="text-link" onClick={() => navigate("signup")}>Create an account</button></p>
+              <p className="invite-note">New to Stockroom? <Button variant="unstyled" type="button" className="text-link" onClick={() => navigate("signup")}>Create an account</Button></p>
             </>}
           </div>
           <div className="form-footnote"><span>SECURE WORKSPACE</span><span>© 2026 Stockroom</span></div>

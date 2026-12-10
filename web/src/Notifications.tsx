@@ -1,3 +1,4 @@
+import { Button } from "./components/ui/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, Bell, Building2, Check, CircleCheck, Package, Receipt, RefreshCw, Truck } from "lucide-react";
 import { createAuthClient, type WorkspaceNotification, type WorkspaceNotificationFeed } from "./lib/auth.mjs";
@@ -50,10 +51,10 @@ function NotificationIcon({ item }: { item: WorkspaceNotification }) {
 
 function NotificationItems({ items, onActivate }: { items: WorkspaceNotification[]; onActivate: (item: WorkspaceNotification) => void }) {
   if (!items.length) return null;
-  return <div className="notification-items">{items.map((item) => <button key={item.id} type="button" className={`notification-item${item.readAt ? " is-read" : " is-unread"}${item.severity === "warning" ? " is-warning" : ""}`} onClick={() => onActivate(item)}>
+  return <div className="notification-items">{items.map((item) => <Button variant="unstyled" key={item.id} type="button" className={`notification-item${item.readAt ? " is-read" : " is-unread"}${item.severity === "warning" ? " is-warning" : ""}`} onClick={() => onActivate(item)}>
     <span className="notification-item-icon"><NotificationIcon item={item} /></span>
     <span className="notification-item-body"><span className="notification-item-heading"><strong>{item.title}</strong><time dateTime={item.createdAt}>{relativeDate(item.createdAt)}{!item.readAt && <i aria-label="Unread" />}</time></span><span className="notification-item-description">{item.description}</span><span className="notification-item-action">{item.actionLabel}<ArrowRight size={13} /></span></span>
-  </button>)}</div>;
+  </Button>)}</div>;
 }
 
 function NotificationFeed({ feed, loading, error, refresh, filter, setFilter, onActivate, compact = false }: {
@@ -66,9 +67,9 @@ function NotificationFeed({ feed, loading, error, refresh, filter, setFilter, on
   const earlierItems = items.filter((item) => item.readAt);
   const counts: Record<Filter, number> = { all: all.length, plan_usage: all.filter((item) => item.category === "plan_usage").length, stock_sales: all.filter((item) => item.category === "stock_sales").length };
   return <>
-    <div className="notification-filters" role="group" aria-label="Filter notifications">{(["all", "plan_usage", "stock_sales"] as const).map((key) => <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>{key === "all" ? "All" : key === "plan_usage" ? "Plan and usage" : "Stock and sales"}<span>{counts[key]}</span></button>)}</div>
-    {error && <div className="notification-error" role="alert"><span>Notifications couldn’t be updated.</span><button type="button" onClick={refresh}>Retry</button></div>}
-    {loading && !feed ? <div className="notification-state" role="status"><span className="notification-spinner" />Loading notifications…</div> : items.length === 0 ? <div className="notification-state"><span className="notification-state-icon"><CircleCheck size={20} /></span><strong>{error ? "Your alerts are temporarily unavailable" : filter === "all" ? "You’re all caught up" : "No alerts in this category"}</strong><p>{error ? "Retry to check your latest workspace alerts." : "New items that need attention will appear here."}</p>{error && <button type="button" onClick={refresh}>Try again</button>}</div> : <div className={`notification-feed${compact ? " is-compact" : ""}`} aria-live="polite">
+    <div className="notification-filters" role="group" aria-label="Filter notifications">{(["all", "plan_usage", "stock_sales"] as const).map((key) => <Button variant="unstyled" key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>{key === "all" ? "All" : key === "plan_usage" ? "Plan and usage" : "Stock and sales"}<span>{counts[key]}</span></Button>)}</div>
+    {error && <div className="notification-error" role="alert"><span>Notifications couldn’t be updated.</span><Button variant="unstyled" type="button" onClick={refresh}>Retry</Button></div>}
+    {loading && !feed ? <div className="notification-state" role="status"><span className="notification-spinner" />Loading notifications…</div> : items.length === 0 ? <div className="notification-state"><span className="notification-state-icon"><CircleCheck size={20} /></span><strong>{error ? "Your alerts are temporarily unavailable" : filter === "all" ? "You’re all caught up" : "No alerts in this category"}</strong><p>{error ? "Retry to check your latest workspace alerts." : "New items that need attention will appear here."}</p>{error && <Button variant="unstyled" type="button" onClick={refresh}>Try again</Button>}</div> : <div className={`notification-feed${compact ? " is-compact" : ""}`} aria-live="polite">
       {newItems.length > 0 && <section className="notification-group"><h3>New <span>{newItems.length}</span></h3><NotificationItems items={newItems} onActivate={onActivate} /></section>}
       {earlierItems.length > 0 && <section className="notification-group"><h3>Earlier <span>{earlierItems.length}</span></h3><NotificationItems items={earlierItems} onActivate={onActivate} /></section>}
     </div>}
@@ -96,11 +97,11 @@ export function NotificationCenter({ tenantId, onViewAll, onAction }: { tenantId
     setOpen(false);
   }
   return <div className="notification-center" ref={root}>
-    <button type="button" className="notification-bell" aria-label={`Notifications${feed?.unreadCount ? `, ${feed.unreadCount} unread` : ""}`} aria-expanded={open} aria-haspopup="dialog" onClick={() => { const next = !open; setOpen(next); if (next) void refresh(); }}><Bell size={18} />{Boolean(feed?.unreadCount) && <span className="notification-badge">{feed!.unreadCount > 9 ? "9+" : feed!.unreadCount}</span>}</button>
+    <Button variant="unstyled" type="button" className="notification-bell" aria-label={`Notifications${feed?.unreadCount ? `, ${feed.unreadCount} unread` : ""}`} aria-expanded={open} aria-haspopup="dialog" onClick={() => { const next = !open; setOpen(next); if (next) void refresh(); }}><Bell size={18} />{Boolean(feed?.unreadCount) && <span className="notification-badge">{feed!.unreadCount > 9 ? "9+" : feed!.unreadCount}</span>}</Button>
     {open && <section className="notification-popover" role="dialog" aria-modal="false" aria-label="Notifications">
-      <header className="notification-popover-header"><div><h2>Notifications</h2><p>{feed?.unreadCount ?? 0} new · things that need your attention</p></div><button type="button" disabled={!feed?.unreadCount || loading} onClick={() => void mark("all")}>Mark all read</button></header>
+      <header className="notification-popover-header"><div><h2>Notifications</h2><p>{feed?.unreadCount ?? 0} new · things that need your attention</p></div><Button variant="unstyled" type="button" disabled={!feed?.unreadCount || loading} onClick={() => void mark("all")}>Mark all read</Button></header>
       <NotificationFeed feed={feed} loading={loading} error={error} refresh={refresh} filter={filter} setFilter={setFilter} onActivate={activate} compact />
-      <button className="notification-view-all" type="button" onClick={() => { setOpen(false); onViewAll(); }}>View all notifications<ArrowRight size={14} /></button>
+      <Button variant="unstyled" className="notification-view-all" type="button" onClick={() => { setOpen(false); onViewAll(); }}>View all notifications<ArrowRight size={14} /></Button>
     </section>}
   </div>;
 }
@@ -115,9 +116,9 @@ export function NotificationsPage({ tenantId, onAction }: { tenantId: string; on
     else onAction(item.action);
   }
   return <main className="notification-page">
-    <div className="notification-page-heading"><div><p className="notification-eyebrow">WORKSPACE UPDATES</p><h1>Notifications</h1><p>See plan capacity and operational alerts for your workspace.</p></div><button type="button" onClick={refresh} disabled={loading}><RefreshCw size={15} className={loading ? "is-spinning" : ""} />Refresh</button></div>
+    <div className="notification-page-heading"><div><p className="notification-eyebrow">WORKSPACE UPDATES</p><h1>Notifications</h1><p>See plan capacity and operational alerts for your workspace.</p></div><Button variant="unstyled" type="button" onClick={refresh} disabled={loading}><RefreshCw size={15} className={loading ? "is-spinning" : ""} />Refresh</Button></div>
     <section className="notification-page-card" aria-label="Workspace notifications">
-      <header className="notification-page-summary"><div><span className="notification-summary-icon"><Bell size={17} /></span><div><strong>{feed?.unreadCount ?? 0} new</strong><p>Plan usage, stock, and sales alerts</p></div></div><button type="button" disabled={!feed?.unreadCount || loading} onClick={() => void mark("all")}><Check size={14} />Mark all read</button></header>
+      <header className="notification-page-summary"><div><span className="notification-summary-icon"><Bell size={17} /></span><div><strong>{feed?.unreadCount ?? 0} new</strong><p>Plan usage, stock, and sales alerts</p></div></div><Button variant="unstyled" type="button" disabled={!feed?.unreadCount || loading} onClick={() => void mark("all")}><Check size={14} />Mark all read</Button></header>
       <NotificationFeed feed={feed} loading={loading} error={error} refresh={refresh} filter={filter} setFilter={setFilter} onActivate={activate} />
     </section>
     <div className="notification-privacy-note"><Building2 size={15} />Alerts reflect the locations and workspace information you’re allowed to view.</div>

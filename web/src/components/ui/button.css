@@ -1,0 +1,44 @@
+.button.button-secondary {
+  background: #eef3ee;
+  color: #344235;
+}
+
+.button.button-outline {
+  border: 1px solid #cbd5cc;
+  background: #fff;
+  color: #344235;
+}
+
+.button.button-secondary:hover:not(:disabled),
+.button.button-outline:hover:not(:disabled) {
+  background: #e7efe7;
+}
+
+.button.button-destructive {
+  background: #b42318;
+  color: #fff;
+}
+
+.button.button-destructive:hover:not(:disabled) {
+  background: #912018;
+}
+
+.button.button-link {
+  height: auto;
+  padding: 0;
+  background: transparent;
+  color: var(--blue, #315dfb);
+}
+
+.button.button-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.button.button-sm { height: 36px; padding-inline: 12px; }
+.button.button-lg { height: 48px; padding-inline: 20px; }
+.button.button-icon { width: 44px; padding-inline: 0; }
+
+[data-slot="button"]:focus-visible {
+  outline: 2px solid var(--blue, #315dfb);
+  outline-offset: 2px;
+}

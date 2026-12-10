@@ -1,3 +1,4 @@
+import { Button } from "./components/ui/button";
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import "./inventory-canvas.css";
@@ -187,8 +188,8 @@ export default function InventoryCanvas() {
 
   return <div className="inventory-canvas-scene">
     <canvas ref={canvasRef} className="inventory-canvas" aria-hidden="true" />
-    <button type="button" className="canvas-motion-control" onClick={() => setPaused(!paused)} aria-label={paused ? "Play inventory animation" : "Pause inventory animation"} aria-pressed={paused}>
+    <Button variant="unstyled" type="button" className="canvas-motion-control" onClick={() => setPaused(!paused)} aria-label={paused ? "Play inventory animation" : "Pause inventory animation"} aria-pressed={paused}>
       {paused ? <Play size={13} /> : <Pause size={13} />}<span>{paused ? "Play animation" : "Pause animation"}</span>
-    </button>
+    </Button>
   </div>;
 }

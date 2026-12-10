@@ -1,3 +1,4 @@
+import { Button } from "./components/ui/button";
 import { useState, type ComponentProps } from "react";
 import { FileText, Percent, MapPin, ShieldCheck } from "lucide-react";
 import AccountSecuritySettings from "./AccountSecuritySettings";
@@ -30,7 +31,7 @@ export default function SettingsPage({ tenantId, businessName, permissions, loca
     <header className="dash-page-heading settings-page-heading"><div><p className="dash-eyebrow">WORKSPACE</p><h1>Settings</h1><p>Manage your business details, sales defaults, locations and sign-in.</p></div></header>
     <div className="settings-layout">
       <nav className="settings-nav" aria-label="Settings sections">
-        {sections.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-current={currentSection === id ? "page" : undefined} onClick={() => setActiveSection(id)}><Icon size={17} /><span>{label}</span></button>)}
+        {sections.map(({ id, label, icon: Icon }) => <Button variant="unstyled" key={id} type="button" aria-current={currentSection === id ? "page" : undefined} onClick={() => setActiveSection(id)}><Icon size={17} /><span>{label}</span></Button>)}
       </nav>
       <div className="settings-content">
         {canManageSettings && permissions?.includes("invoices.read") && <section className="settings-section" aria-label="Invoice details" hidden={currentSection !== "invoice-settings"}><InvoiceSettings tenantId={tenantId} businessName={businessName} /></section>}
