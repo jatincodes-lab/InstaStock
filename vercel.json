@@ -9,10 +9,13 @@
       "root": "web",
       "framework": "vite",
       "rewrites": [
-        {
-          "source": "/(.*)",
-          "destination": "/index.html"
-        }
+        {"source":"/","has":[{"type":"query","key":"screen"}],"destination":"/app.html"},
+        {"source":"/","has":[{"type":"query","key":"google_error"}],"destination":"/app.html"},
+        {"source":"/","has":[{"type":"query","key":"google_link_error"}],"destination":"/app.html"},
+        {"source":"/","has":[{"type":"query","key":"google_linked"}],"destination":"/app.html"},
+        {"source":"/","has":[{"type":"query","key":"google_signup"}],"destination":"/app.html"},
+        {"source":"/:page(login|signup|reset-password|forgot-password|access-denied|super-admin|demo|inventory-tour)","destination":"/app.html"},
+        {"source":"/:page(inventory-software-small-business|free-inventory-software|inventory-and-invoicing|multi-warehouse-inventory|pricing)","destination":"/:page/index.html"}
       ]
     }
   },

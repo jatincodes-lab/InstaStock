@@ -9,15 +9,19 @@ import App, { AppErrorBoundary } from "./App";
 import PlatformAdmin from "./PlatformAdmin";
 import "./styles.css";
 import "./session-loader.css";
+import { guides } from "./search-pages";
+const GuidePage = lazy(() => import("./GuidePage"));
 
 const InventoryTour = lazy(() => import("./InventoryTour"));
 const WorkspaceDemo = lazy(() => import("./WorkspaceDemo"));
 const path = window.location.pathname.replace(/\/+$/, "");
+const guide = guides.find(page => "/" + page.slug === path);
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AppErrorBoundary>
-      {path === "/demo" ? <Suspense fallback={<WorkspaceSkeleton label="Loading demo workspace" />}><WorkspaceDemo /></Suspense>
+      {guide ? <Suspense fallback={null}><link rel="stylesheet" href="/guide.css"/><GuidePage guide={guide}/></Suspense>
+        : path === "/demo" ? <Suspense fallback={<WorkspaceSkeleton label="Loading demo workspace" />}><WorkspaceDemo /></Suspense>
         : path === "/inventory-tour" ? <Suspense fallback={<WorkspaceSkeleton label="Loading inventory tour" />}><InventoryTour /></Suspense>
         : path === "/super-admin" ? <PlatformAdmin /> : <App />}
       <Analytics />

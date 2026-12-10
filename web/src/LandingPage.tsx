@@ -9,6 +9,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import "@fontsource-variable/caveat";
 import "./marketing.css";
+import { guides } from "./search-pages";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
@@ -17,7 +18,7 @@ const signinHref = "/?screen=signin";
 const footerLinkGroups = [
   { title: "Product", links: [["Inventory", "#workflows"], ["Sales and invoices", "#sales-report"], ["Purchases", "#how-it-works"], ["Stock transfers", "#snapshot"], ["Reports", "#sales-report"]] },
   { title: "Company", links: [["How it works", "#how-it-works"], ["Pricing", "#pricing"], ["FAQs", "#faq"]] },
-  { title: "Resources", links: [["Import from Excel", "#faq-import"], ["Export your data", "#faq-export"], ["Help and FAQs", "#faq"]] },
+  { title: "Resources", links: [...guides.map(guide => [guide.label, "/" + guide.slug]), ["Import from Excel", "#faq-import"], ["Export your data", "#faq-export"], ["Help and FAQs", "#faq"]] },
   { title: "Account", links: [["Sign in", signinHref], ["Create an account", signupHref]] },
 ] as const;
 const inventoryWallpaper = [
