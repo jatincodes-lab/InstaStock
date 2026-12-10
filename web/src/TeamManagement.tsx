@@ -1,3 +1,4 @@
+import { ContentSkeleton } from "./components/ui/skeleton";
 import { usePlanLimits } from "./PlanLimits";
 import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Check, KeyRound, Mail, MailPlus, PencilLine, Plus, RefreshCw, Search, ShieldCheck, Trash2, Users, X } from "lucide-react";
@@ -259,7 +260,7 @@ export default function TeamManagement({ tenantId, locations }: { tenantId: stri
     finally { setBusy(""); }
   }
 
-  if (loading && !data) return <section className="dash-card team-loading" role="status">Loading team and access…</section>;
+  if (loading && !data) return <ContentSkeleton label="Loading team and access" layout="list" rows={4} />;
   if (error && !data) return <section className="dash-card team-error" role="alert"><p>{error}</p><Button variant="ghost" onClick={() => void reload()}>Try again</Button></section>;
   if (!data) return null;
 

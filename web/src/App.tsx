@@ -1,3 +1,4 @@
+import { ContentSkeleton, WorkspaceSkeleton } from "./components/ui/skeleton";
 import { Component, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, CircleAlert, Home, KeyRound, LogOut, Package, ShieldAlert } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -104,40 +105,7 @@ function WelcomePanel() {
 }
 
 function SessionCheckingScreen({ step }: { step: "session" | "workspace" }) {
-  const loadingWorkspace = step === "workspace";
-  return <main className="session-loader-page" aria-label="Stockroom session status">
-    <section className="session-loader-card" aria-busy="true">
-      <div className="session-loader-brand"><span className="session-loader-mark"><Package size={19} strokeWidth={1.8} /></span><span>stockroom<span>.</span></span></div>
-      <div className="session-animation" aria-hidden="true">
-        <div className="session-animation-glow" />
-        <div className="session-sync-orbit session-sync-orbit-one" />
-        <div className="session-sync-orbit session-sync-orbit-two" />
-        <div className="session-shelf">
-          <div className="session-shelf-row">
-            <span className="session-box session-box-one"><Package size={24} strokeWidth={1.6} /></span>
-            <span className="session-box session-box-two"><Package size={24} strokeWidth={1.6} /></span>
-            <span className="session-box session-box-three"><Package size={24} strokeWidth={1.6} /></span>
-          </div>
-          <div className="session-shelf-beam" />
-          <div className="session-shelf-row session-shelf-row-lower"><span /><span /><span /></div>
-          <div className="session-shelf-beam session-shelf-beam-lower" />
-        </div>
-        <div className="session-conveyor"><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /></div>
-        <span className="session-conveyor-package"><Package size={19} strokeWidth={1.8} /></span>
-        <div className="session-data-chip session-data-chip-one"><span>SKU-4821</span><strong>+24</strong></div>
-        <div className="session-data-chip session-data-chip-two"><span>STOCK UPDATED</span><i /></div>
-        <div className="session-scan-line" />
-        <div className="session-scan-flash" />
-        <span className="session-scan-label">STOCKROOM · LIVE INVENTORY</span>
-      </div>
-      <div className="session-loader-copy" role="status" aria-live="polite">
-        <span className="session-loader-indicator" aria-hidden="true" />
-        <h1>{loadingWorkspace ? "Preparing your workspace" : "Checking your session"}</h1>
-        <p>{loadingWorkspace ? "Loading your branches, warehouses, and stock." : "Making sure everything is ready for you."}</p>
-      </div>
-      <div className="session-loader-progress" aria-hidden="true"><span /></div>
-    </section>
-  </main>;
+  return <WorkspaceSkeleton label={step === "workspace" ? "Loading workspace" : "Checking session"} />;
 }
 
 function GoogleButton({ label }: { label: string }) {
@@ -265,7 +233,7 @@ export default function App() {
     return () => { active = false; window.removeEventListener("popstate", onPopState); };
   }, []);
 
-  if (screen === "landing" && !checkingGoogleSignup) return <Suspense fallback={null}><LandingPage /></Suspense>;
+  if (screen === "landing" && !checkingGoogleSignup) return <Suspense fallback={<ContentSkeleton label="Loading Stockroom home" layout="plan" rows={1} />}><LandingPage /></Suspense>;
 
   function navigate(next: "signin" | "signup" | "forgot" | "reset") {
     const path = `/?screen=${next}`;
@@ -414,7 +382,7 @@ export default function App() {
   if (session?.user.mustChangePassword) return <FirstLoginPasswordScreen email={session.user.email} />;
   if (screen === "notfound") return <RecoveryScreen kind="notfound" onHome={returnHome} />;
   if (screen === "restricted") return <RecoveryScreen kind="restricted" onHome={returnHome} />;
-  if (workspace && session) return <ConfirmDialogProvider><Dashboard workspace={workspace} onSignOut={signOut} /></ConfirmDialogProvider>;
+  if (workspace && session) return <ConfirmDialogProvider><Dashboard key={workspace.tenantId} workspace={workspace} onSignOut={signOut} /></ConfirmDialogProvider>;
 
   return <main className="page-frame">
     <section className="app-shell" aria-label="Stockroom account">

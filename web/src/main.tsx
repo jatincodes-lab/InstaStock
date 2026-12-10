@@ -1,3 +1,4 @@
+import { WorkspaceSkeleton } from "./components/ui/skeleton";
 import { lazy, StrictMode, Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import "@fontsource-variable/inter";
@@ -14,6 +15,6 @@ const platformAdmin = window.location.pathname.replace(/\/+$/, "") === "/super-a
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <AppErrorBoundary>{inventoryTour ? <Suspense fallback={null}><InventoryTour /></Suspense> : platformAdmin ? <PlatformAdmin /> : <App />}</AppErrorBoundary>
+    <AppErrorBoundary>{inventoryTour ? <Suspense fallback={<WorkspaceSkeleton label="Loading inventory tour" />}><InventoryTour /></Suspense> : platformAdmin ? <PlatformAdmin /> : <App />}</AppErrorBoundary>
   </StrictMode>,
 );

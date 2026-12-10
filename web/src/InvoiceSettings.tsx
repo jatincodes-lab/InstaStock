@@ -1,3 +1,4 @@
+import { ContentSkeleton } from "./components/ui/skeleton";
 import { useEffect, useState, type FormEvent } from "react";
 import { Building2, Save } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -43,7 +44,7 @@ export default function InvoiceSettings({ tenantId, businessName }: { tenantId: 
   ].filter((field): field is string => Boolean(field));
 
   return <section className="dash-card invoice-settings-card"><header><span className="location-icon"><Building2 size={18} /></span><div><h2>Invoice details</h2><p>These business details are saved on each invoice when it is issued.</p></div></header>
-    {loading ? <p className="auth-working" role="status">Loading invoice settings…</p> : <form className="invoice-settings-form" onSubmit={save}>
+    {loading ? <ContentSkeleton label="Loading invoice settings" layout="form" rows={4} /> : <form className="invoice-settings-form" onSubmit={save}>
       {canManage && missingRequiredFields.length > 0 && <div className="invoice-settings-warning" role="status"><strong>{missingRequiredFields.length} required {missingRequiredFields.length === 1 ? "field is" : "fields are"} missing.</strong><span> Complete {missingRequiredFields.join(", ")} before issuing invoices.</span></div>}
       <h3 className="invoice-settings-section-title">Business</h3>
       <div className="invoice-settings-grid">{field("legalName", "Legal business name", true, 150)}{field("invoicePrefix", "Invoice prefix", true, 3)}</div>

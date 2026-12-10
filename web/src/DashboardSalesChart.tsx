@@ -1,3 +1,4 @@
+import { ContentSkeleton } from "./components/ui/skeleton";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "./components/ui/button";
 
@@ -42,7 +43,7 @@ function normalized(value: bigint | null, maximum: bigint) {
 }
 
 export default function DashboardSalesChart({ data, days, loading, error, onRetry }: Props) {
-  if (loading) return <div className="overview-chart-skeleton" role="status" aria-label="Loading sales and collections chart">{Array.from({ length: 14 }, (_, index) => <i className="overview-skeleton" key={index} style={{ height: `${25 + (index * 37 % 65)}%` }} />)}</div>;
+  if (loading) return <ContentSkeleton label="Loading sales and collections chart" layout="chart" rows={4} />;
   if (error) return <div className="overview-chart-empty" role="alert"><span>{error}</span><Button variant="ghost" onClick={onRetry}>Try again</Button></div>;
   const safeData = Array.isArray(data) ? data.filter((day) => day && typeof day === "object") : [];
   if (!safeData.length) return <p className="overview-chart-empty" role="status">No invoice or payment activity in this period.</p>;

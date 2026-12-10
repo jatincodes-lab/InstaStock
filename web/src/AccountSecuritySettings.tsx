@@ -1,3 +1,4 @@
+import { ContentSkeleton } from "./components/ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { AtSign, Check, KeyRound, Link2, Mail, ShieldCheck, Unlink } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -84,7 +85,7 @@ export default function AccountSecuritySettings() {
       <span className="account-security-mark"><ShieldCheck size={18} /></span>
       <div><h2 id="account-security-title">Account security</h2><p>Manage how you sign in to Stockroom.</p></div>
     </header>
-    {loading ? <p className="account-security-loading" role="status">Loading account details…</p> : account ? <div className="account-security-methods">
+    {loading ? <ContentSkeleton label="Loading account details" layout="form" rows={3} /> : account ? <div className="account-security-methods">
       <div className="account-security-method">
         <span className="account-security-icon"><AtSign size={17} /></span>
         <div className="account-security-copy"><span>Email address</span><strong>{account.email}</strong><small>Your Stockroom account email.</small></div>

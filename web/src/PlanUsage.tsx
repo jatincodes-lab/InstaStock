@@ -1,3 +1,4 @@
+import { ContentSkeleton } from "./components/ui/skeleton";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUpRight, FileText, MapPin, Package, RotateCw, Users, Warehouse } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -138,7 +139,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
       <Button type="button" variant="outline" onClick={reload} disabled={loading || saving}><RotateCw size={14} />Refresh</Button>
     </header>
     {loadError && <p className="plan-usage-error" role="alert">{loadError}</p>}
-    {loading && !data && <div className="plan-usage-panel" role="status">Loading plan and usage…</div>}
+    {loading && !data && <ContentSkeleton label="Loading plan and usage" layout="plan" rows={5} />}
     {data && <>
       <section className="plan-usage-summary" aria-labelledby="current-plan-title">
         <div className="plan-usage-current">
