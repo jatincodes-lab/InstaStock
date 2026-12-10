@@ -9,7 +9,6 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import "@fontsource-variable/caveat";
 import "./marketing.css";
-import "./workspace-demo.css";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
@@ -58,22 +57,6 @@ export default function LandingPage() {
     });
 
     query.add("(prefers-reduced-motion: no-preference)", () => {
-      const demoStage = page.querySelector<HTMLElement>(".marketing-demo-stage");
-      const demoStack = demoStage?.querySelector<HTMLElement>(".marketing-hero-stack");
-      if (demoStage && demoStack) {
-        gsap.fromTo(demoStack, { y: () => Math.min(144, window.innerHeight * 0.18) }, {
-          y: 0,
-          ease: "none",
-          scrollTrigger: {
-            trigger: demoStage,
-            start: "clamp(top bottom)",
-            end: "+=260",
-            scrub: 0.4,
-            invalidateOnRefresh: true,
-          },
-        });
-      }
-
       const receipt = page.querySelector<HTMLElement>(".dispatch-sheet");
       if (receipt) {
         gsap.from(receipt, {
@@ -148,6 +131,20 @@ export default function LandingPage() {
       });
     });
 
+    query.add("(min-width: 521px) and (prefers-reduced-motion: no-preference)", () => {
+      const heroStage = page.querySelector<HTMLElement>(".marketing-hero-stage-track");
+      const heroVisual = page.querySelector<HTMLElement>(".marketing-hero-visual");
+      if (!heroStage || !heroVisual) return;
+
+      gsap.fromTo(heroVisual, { y: 220, scale: 0.9, autoAlpha: 0.7 }, {
+        y: 0,
+        scale: 1,
+        autoAlpha: 1,
+        ease: "none",
+        scrollTrigger: { trigger: heroStage, start: "top bottom", end: "top top", scrub: 0.25 },
+      });
+    });
+
     return () => {
       footerAnimations.forEach((animation) => animation.revert());
       window.removeEventListener("scroll", updateHeader);
@@ -184,14 +181,7 @@ export default function LandingPage() {
         <p className="hero-description">See what’s available at each warehouse, what’s waiting to ship, and which invoices are still unpaid.</p>
       </div>
 
-      <div className="marketing-demo-stage" id="try-stockroom">
-        <div className="marketing-hero-stack">
-          <iframe className="marketing-demo-frame" title="Interactive Stockroom demo workspace" src="/demo" loading="lazy" />
-        </div>
-        <div className="marketing-demo-action">
-          <Button asChild variant="unstyled"><a className="marketing-button marketing-demo-cta" href="/demo">Try the live demo <ArrowUpRight size={16} /></a></Button>
-        </div>
-      </div>
+      <div className="marketing-hero-stage-track"><div className="marketing-hero-stage"><div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" src="/dashboard-preview.png" alt="Stockroom business dashboard with sales, stock, and recent activity" /></div></div></div></div>
     </section>
 
     <section className="marketing-intro" id="how-it-works">
