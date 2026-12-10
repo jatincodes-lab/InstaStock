@@ -1,85 +1,94 @@
-.plan-usage-page {
-  --plan-border: #dce5dc;
-  --plan-muted: #53675a;
-  --plan-ink: #23382b;
-  display: grid;
-  gap: 28px;
-  min-width: 0;
+.plan-usage-page,
+.plan-usage-drawer {
+  --plan-border: #dfe4df;
+  --plan-muted: #58635c;
+  --plan-ink: #1d2721;
   color: var(--plan-ink);
 }
 
-.plan-usage-summary {
-  display: grid;
-  grid-template-columns: minmax(155px, .7fr) minmax(0, 2fr) auto;
-  align-items: center;
-  gap: 24px;
-  padding: 24px;
-  border: 1px solid var(--plan-border);
-  border-radius: 16px;
-  background: #eef4ee;
+.plan-usage-page {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  min-width: 0;
+  min-height: 100%;
+  background: #fff;
 }
 
-.plan-usage-current { padding-inline-end: 22px; border-inline-end: 1px solid #d2dfd3; }
-.plan-usage-current > span { color: #346047; font-size: 12px; font-weight: 650; }
-.plan-usage-current h2 { margin: 5px 0; font-size: clamp(26px, 3vw, 38px); line-height: 1.1; }
-.plan-usage-current p,
-.plan-usage-summary-copy p,
-.plan-usage-section-heading p { margin: 5px 0 0; color: var(--plan-muted); font-size: 13px; line-height: 1.5; }
-.plan-usage-summary-copy h3 { margin: 0; font-size: 16px; line-height: 1.4; }
-.plan-usage-summary > a { text-decoration: none; white-space: nowrap; }
-.plan-usage-section { min-width: 0; scroll-margin-top: 16px; }
-.plan-usage-section-heading { margin-bottom: 14px; }
-.plan-usage-section-heading h2 { margin: 0; font-size: 21px; letter-spacing: -.3px; }
-
+.plan-usage-page .dash-page-heading h1 { letter-spacing: -.035em; }
+.plan-usage-page .dash-page-heading p { color: var(--plan-muted); }
+.plan-usage-page .dash-page-heading > button { flex: none; }
+.plan-usage-summary {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 9px 0 25px;
+  border-bottom: 1px solid var(--plan-border);
+}
+.plan-usage-current > span { color: var(--plan-muted); font-size: 14px; }
+.plan-usage-current > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-top: 6px; }
+.plan-usage-current h2 { margin: 0; font-size: clamp(34px, 4vw, 49px); letter-spacing: -.045em; line-height: 1.05; }
+.plan-usage-current p { margin: 0; color: var(--plan-muted); font-size: clamp(13px, 1.4vw, 16px); }
+.plan-usage-advice { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.plan-usage-advice h3 { margin: 0; font-size: 17px; line-height: 1.35; }
+.plan-usage-advice p,
+.plan-usage-section-heading p { margin: 5px 0 0; color: var(--plan-muted); font-size: 13px; line-height: 1.55; }
+.plan-usage-advice p { max-width: 64ch; }
+.plan-usage-advice .plan-usage-compare { flex: none; min-height: 36px; }
+.plan-usage-section { min-width: 0; }
+.plan-usage-section-heading { margin-bottom: 12px; }
+.plan-usage-section-heading h2 { margin: 0; font-size: 22px; letter-spacing: -.025em; }
 .plan-usage-list {
   margin: 0;
   padding: 0;
-  border: 1px solid var(--plan-border);
-  border-radius: 14px;
-  background: #fff;
+  border-top: 1px solid var(--plan-border);
   list-style: none;
 }
-
 .plan-usage-row {
   display: grid;
-  grid-template-columns: minmax(185px, 1fr) minmax(48px, 1.5fr) minmax(90px, auto) minmax(105px, auto);
-  grid-template-areas: "resource track count status";
+  grid-template-columns: minmax(165px, 1fr) minmax(0, 2.25fr) minmax(90px, .48fr);
+  grid-template-areas: "resource track amount";
   align-items: center;
-  gap: 18px;
-  padding: 14px 18px;
+  gap: clamp(12px, 2vw, 30px);
+  padding: 17px 0;
+  border-bottom: 1px solid var(--plan-border);
 }
-.plan-usage-row + .plan-usage-row { border-top: 1px solid #e7ede6; }
-.plan-usage-resource { grid-area: resource; display: flex; align-items: center; gap: 11px; min-width: 0; }
-.plan-usage-resource strong { display: block; font-size: 14px; }
-.plan-usage-resource small { display: block; margin-top: 3px; color: var(--plan-muted); font-size: 12px; }
-.plan-usage-icon {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  flex: none;
-  border-radius: 10px;
-  background: #edf4ed;
-  color: #38654b;
-}
+.plan-usage-resource { grid-area: resource; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.plan-usage-resource strong { display: block; font-size: 14px; line-height: 1.3; }
+.plan-usage-resource small { display: block; margin-top: 3px; color: var(--plan-muted); font-size: 12px; line-height: 1.35; }
+.plan-usage-icon { display: grid; place-items: center; flex: none; color: #65736a; }
 
-.plan-usage-track { grid-area: track; height: 7px; overflow: hidden; border-radius: 10px; background: #e7ece7; }
-.plan-usage-track span { display: block; height: 100%; border-radius: inherit; background: #24845c; }
-.plan-usage-count { grid-area: count; justify-self: end; color: var(--plan-muted); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.plan-usage-count strong { font-size: 18px; color: var(--plan-ink); }
-.plan-usage-status {
-  grid-area: status;
-  justify-self: end;
-  padding: 5px 9px;
-  border-radius: 99px;
-  background: #e6f3ea;
-  color: #24623f;
-  font-size: 11px;
-  font-weight: 650;
-  text-align: center;
+.plan-usage-track { grid-area: track; height: 6px; overflow: hidden; border-radius: 99px; background: #e6eae6; }
+.plan-usage-track span { display: block; height: 100%; border-radius: inherit; background: #a0aca3; }
+.plan-usage-row.is-near-limit .plan-usage-track span { background: #667a6c; }
+.plan-usage-row.is-at-limit .plan-usage-track span { background: var(--plan-ink); }
+.plan-usage-amount { grid-area: amount; display: grid; gap: 3px; text-align: right; }
+.plan-usage-count { color: var(--plan-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.plan-usage-count strong { font-size: 20px; color: var(--plan-ink); }
+.plan-usage-status { color: var(--plan-muted); font-size: 12px; line-height: 1.3; }
+.plan-usage-row.is-at-limit .plan-usage-status { color: var(--plan-ink); font-weight: 650; }
+.plan-usage-mobile-actions { display: none; }
+
+.plan-usage-drawer-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 22px;
+  border-bottom: 1px solid var(--plan-border);
 }
-.plan-usage-row.is-warning .plan-usage-track span { background: #ae6800; }
-.plan-usage-row.is-warning .plan-usage-status { background: #fff1db; color: #824700; }
+.plan-usage-drawer-header .ui-drawer-title { font-size: 21px; }
+.plan-usage-drawer-header .ui-drawer-description { margin-top: 5px; font-size: 13px; }
+.plan-usage-drawer-header > button { flex: none; }
+.plan-usage-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 22px max(20px, env(safe-area-inset-bottom));
+}
+.plan-usage-drawer-body > .plan-usage-error:first-child { margin-bottom: 12px; }
 
 .plan-usage-options {
   display: grid;
@@ -141,42 +150,49 @@
 .plan-usage-note textarea:focus-visible { outline: 2px solid var(--blue, #315dfb); outline-offset: 2px; }
 .plan-usage-submit { display: flex; justify-content: flex-end; padding-top: 12px; }
 .plan-usage-submit > button:disabled { cursor: not-allowed; }
-.plan-usage-panel, .plan-usage-error { margin: 0; padding: 12px 14px; border: 1px solid var(--plan-border); border-radius: 8px; font-size: 13px; }
+.plan-usage-error { margin: 0; padding: 12px 14px; border: 1px solid var(--plan-border); border-radius: 8px; font-size: 13px; }
 .plan-usage-error { color: #8d362e; border-color: #efd6d2; background: #fff6f4; }
-.plan-usage-section .plan-usage-error { margin-top: 10px; }
+.plan-usage-note + .plan-usage-error { margin-top: 10px; }
 .plan-usage-error button { margin-inline-start: 6px; }
-
-@media (max-width: 1100px) {
-  .plan-usage-summary { grid-template-columns: minmax(130px, .65fr) minmax(0, 1fr); gap: 15px; }
-  .plan-usage-summary > a { grid-column: 2; justify-self: start; }
-  .plan-usage-row { gap: 10px; }
-}
 
 @media (max-width: 700px) {
   .plan-usage-page { gap: 20px; }
-  .plan-usage-page .dash-page-heading { gap: 8px; }
-  .plan-usage-summary { grid-template-columns: minmax(0, 1fr); padding: 16px; gap: 13px; }
-  .plan-usage-current { padding: 0 0 12px; border: 0; border-bottom: 1px solid #d2dfd3; }
-  .plan-usage-summary > a { grid-column: 1; }
-  .plan-usage-list { display: grid; gap: 8px; border: 0; background: transparent; }
-  .plan-usage-row,
-  .plan-usage-row + .plan-usage-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "resource status" "track count";
-    gap: 8px;
-    padding: 12px;
-    border: 1px solid var(--plan-border);
-    border-radius: 10px;
-    background: #fff;
+  .plan-usage-page .dash-page-heading { gap: 10px; }
+  .plan-usage-page .dash-page-heading p { display: none; }
+  .plan-usage-page .dash-page-heading > button { min-width: 0; padding-inline: 9px; }
+  .plan-usage-summary { padding: 4px 0 21px; }
+  .plan-usage-desktop-action.button,
+  .plan-usage-advice:not(.has-request),
+  .plan-usage-advice .plan-usage-compare.button { display: none; }
+  .plan-usage-row {
+    grid-template-columns: minmax(0, 1fr) minmax(70px, auto);
+    grid-template-areas: "resource amount" "track track";
+    gap: 11px;
+    padding: 13px 0;
   }
-  .plan-usage-options { grid-template-columns: minmax(0, 1fr); }
-  .plan-usage-option { padding: 14px; grid-template-rows: auto auto auto 1fr; }
-  .plan-usage-submit > button { width: 100%; }
-  .plan-usage-submit.is-sticky {
+  .plan-usage-row:not(:has(.plan-usage-track)) { grid-template-areas: "resource amount"; }
+  .plan-usage-resource { gap: 9px; }
+  .plan-usage-status { font-size: 11px; }
+  .plan-usage-mobile-actions {
     position: sticky;
     bottom: 0;
     z-index: 2;
-    padding: 10px 0 max(8px, env(safe-area-inset-bottom));
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    margin-top: auto;
+    padding: 12px 0 max(8px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--plan-border);
     background: #fff;
   }
+  .plan-usage-mobile-actions > .button { min-height: 44px; }
+  .plan-usage-mobile-actions > .button-primary { flex: 1; }
+}
+
+@media (max-width: 560px) {
+  .plan-usage-drawer-header { padding: 16px; }
+  .plan-usage-drawer-body { padding-inline: 16px; }
+  .plan-usage-options { grid-template-columns: minmax(0, 1fr); }
+  .plan-usage-option { padding: 14px; grid-template-rows: auto auto auto 1fr; }
+  .plan-usage-submit > button { width: 100%; }
 }

@@ -1,7 +1,8 @@
 import { ContentSkeleton } from "./components/ui/skeleton";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowUpRight, FileText, MapPin, Package, RotateCw, Users, Warehouse } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { ArrowUpRight, FileText, Package, RotateCw, Store, Users, Warehouse, X } from "lucide-react";
 import { Button } from "./components/ui/button";
+import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "./components/ui/drawer";
 import { AuthError, createAuthClient, type PlanTier, type PlanUsage } from "./lib/auth.mjs";
 import "./plan-usage.css";
 
@@ -12,7 +13,7 @@ const list = new Intl.ListFormat("en-IN");
 const planOrder = ["free", "starter", "business"];
 const resources = [
   { key: "activeMembers", limit: "teamMembers", label: "Team members", detail: "People with active access", icon: Users },
-  { key: "activeBranches", limit: "branches", label: "Branches", detail: "Active business locations", icon: MapPin },
+  { key: "activeBranches", limit: "branches", label: "Branches", detail: "Active business locations", icon: Store },
   { key: "activeWarehouses", limit: "warehouses", label: "Warehouses", detail: "Active stock locations", icon: Warehouse },
   { key: "activeProducts", limit: "activeProducts", label: "Active products", detail: "Items in your active catalog", icon: Package },
   { key: "invoicesThisMonth", limit: "monthlyInvoices", label: "Invoices this month", detail: "Invoices issued this month", icon: FileText },
@@ -40,12 +41,13 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   const [loadError, setLoadError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [needsRefresh, setNeedsRefresh] = useState(false);
+  const [drawerMode, setDrawerMode] = useState<"compare" | "upgrade" | null>(null);
   const [selection, setSelection] = useState<UpgradeKey | null>(null);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const sending = useRef(false);
   const requestStatus = useRef<HTMLHeadingElement>(null);
-  const submitted = useRef(false);
+  const drawerTrigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let ignore = false;
@@ -68,12 +70,10 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
     return () => { ignore = true; };
   }, [refresh, tenantId]);
 
-  useEffect(() => {
-    if (data?.request && submitted.current) {
-      submitted.current = false;
-      requestStatus.current?.focus();
-    }
-  }, [data?.request]);
+  function openPlans(event: MouseEvent<HTMLButtonElement>, mode: "compare" | "upgrade") {
+    drawerTrigger.current = event.currentTarget;
+    setDrawerMode(mode);
+  }
 
   function reload() {
     setLoading(true);
@@ -96,7 +96,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
     setSubmitError("");
     try {
       const { request } = await auth.requestUpgrade(tenantId, selected.key, message.trim());
-      submitted.current = true;
+      setDrawerMode(null);
       setData({ ...data, request });
       setMessage("");
     } catch (error) {
@@ -133,6 +133,18 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
     : request?.status === "contacted" ? "Workspace owner contacted"
     : "Awaiting follow-up";
 
+  const canUpgrade = Boolean(data?.canRequest && !request && plans.length);
+  const inUpgrade = drawerMode === "upgrade" && canUpgrade;
+  const capacityNotes = plans.flatMap((plan) => {
+    const additions = priority.flatMap(({ used, max, limit, label }) => {
+      const next = plan[limit];
+      if (!addsCapacity(used, max, next)) return [];
+      const name = limit === "monthlyInvoices" ? "invoices per month" : label.toLowerCase();
+      return [`${limitText(next)} ${name}`];
+    });
+    return additions.length ? [`${plan.name} gives you ${list.format(additions)}.`] : [];
+  });
+
   return <main className="plan-usage-page">
     <header className="dash-page-heading">
       <div><h1>Plan and usage</h1><p>See your workspace limits and how much room you have left.</p></div>
@@ -144,20 +156,23 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
       <section className="plan-usage-summary" aria-labelledby="current-plan-title">
         <div className="plan-usage-current">
           <span>Current plan</span>
-          <h2 id="current-plan-title">{data.plan.name}</h2>
-          <p>₹{number.format(data.plan.monthlyPrice)} {data.plan.monthlyPrice === 0 ? "forever" : "/ month before GST"}</p>
+          <div><h2 id="current-plan-title">{data.plan.name}</h2>
+            <p>₹{number.format(data.plan.monthlyPrice)} {data.plan.monthlyPrice === 0 ? "forever" : "/ month before GST"}</p></div>
         </div>
-        <div className="plan-usage-summary-copy" aria-live="polite">
+        {canUpgrade && <Button className="plan-usage-desktop-action" type="button" onClick={(event) => openPlans(event, "upgrade")}>Upgrade plan</Button>}
+      </section>
+      {(request || priority.length > 0) && <section className={`plan-usage-advice${request ? " has-request" : ""}`}>
+        <div aria-live="polite">
           {request ? <>
             <h3 ref={requestStatus} tabIndex={-1}>{requestedPlan ? `${requestedPlan} upgrade request` : "Upgrade request"} · {requestLabel}</h3>
             <p>Our team will coordinate with the workspace owner.</p>
-          </> : <>
-            <h3>{full.length ? "Plan limits reached" : near.length ? "Approaching your plan limits" : "Within your plan limits"}</h3>
-            {priority.length > 0 && <p>{full.length ? "At capacity" : "Nearly full"} for {list.format(priority.map(({ label }) => label.toLowerCase()))}.</p>}
+          </> : priority.length > 0 && <>
+            <h3>{full.length ? "Limit reached" : "Approaching limits"} for {list.format(priority.map(({ label }) => label.toLowerCase()))}</h3>
+            {capacityNotes.length > 0 && <p>{capacityNotes.join(" ")}</p>}
           </>}
         </div>
-        {!request && plans.length > 0 && <Button asChild><a href="#plan-options">See upgrade options <ArrowDown size={15} aria-hidden="true" /></a></Button>}
-      </section>
+        {plans.length > 0 && <Button className="plan-usage-compare" type="button" variant="link" onClick={(event) => openPlans(event, "compare")}>Compare plans</Button>}
+      </section>}
 
       <section className="plan-usage-section" aria-labelledby="usage-title">
         <div className="plan-usage-section-heading"><h2 id="usage-title">What you’ve used</h2><p>Totals cover the whole workspace.</p></div>
@@ -167,7 +182,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
             const nearLimit = max !== null && !atLimit && used / max >= 0.8;
             const status = max === null ? "Unlimited" : used > max ? "Over limit"
               : atLimit ? "Limit reached" : `${number.format(max - used)} left`;
-            const tone = atLimit || nearLimit ? " is-warning" : "";
+            const tone = atLimit ? " is-at-limit" : nearLimit ? " is-near-limit" : "";
             return <li key={key} className={`plan-usage-row${tone}`}>
               <div className="plan-usage-resource">
                 <span className="plan-usage-icon"><Icon size={18} aria-hidden="true" /></span>
@@ -176,59 +191,78 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
               {max !== null && <div className="plan-usage-track" aria-hidden="true">
                 <span style={{ width: `${atLimit ? 100 : used / max * 100}%` }} />
               </div>}
-              <div className="plan-usage-count"><strong>{number.format(used)}</strong> {max === null ? "used" : `of ${number.format(max)}`}</div>
-              <span className="plan-usage-status">{status}</span>
+              <div className="plan-usage-amount">
+                <div className="plan-usage-count"><strong>{number.format(used)}</strong> {max === null ? "used" : `of ${number.format(max)}`}</div>
+                <span className="plan-usage-status">{status}</span>
+              </div>
             </li>;
           })}
         </ul>
       </section>
 
-      {!request && plans.length > 0 && <section id="plan-options" className="plan-usage-section" aria-labelledby="plan-options-title">
-        <div className="plan-usage-section-heading">
-          <h2 id="plan-options-title">Compare upgrade options</h2>
-          <p>Paid plans are coming soon. Request an upgrade and our team will get in touch.</p>
-        </div>
-        <form onSubmit={submit}>
-          <fieldset className="plan-usage-options" disabled={saving}>
-            <legend className="sr-only">{data.canRequest ? "Choose a plan to request" : "Available plans"}</legend>
-            {plans.map((plan) => {
-              const unlocked = priority.filter(({ used, max, limit }) => addsCapacity(used, max, plan[limit]));
-              return <article key={plan.key} className={`plan-usage-option${selected?.key === plan.key ? " is-selected" : ""}`}>
-                <h3>{data.canRequest ? <label>
-                  <span>{plan.name}</span>
-                  <input type="radio" name="upgrade-plan" value={plan.key} checked={selected?.key === plan.key} onChange={() => setSelection(plan.key)} />
-                </label> : plan.name}</h3>
-                <p className="plan-usage-price"><strong>₹{number.format(plan.monthlyPrice)}</strong> / month before GST</p>
-                {plan.key === suggested?.key && <p className="plan-usage-fit">Adds capacity for {list.format(unlocked.map(({ label }) => label.toLowerCase()))}</p>}
-                <dl>{usage.map(({ key, limit, label, max }) => {
-                  const next = plan[limit];
-                  const opensLimit = unlocked.some((resource) => resource.key === key);
-                  return <div key={key} className={opensLimit ? "is-highlighted" : undefined}>
-                    <dt>{label === "Invoices this month" ? "Invoices per month" : label}</dt>
-                    <dd>{next === max ? `${limitText(next)} · same as current plan` : <>
-                      <span>{limitText(max)}</span><span aria-hidden="true"> → </span><span className="sr-only"> to </span><strong>{limitText(next)}{next === null && limit === "monthlyInvoices" ? "*" : ""}</strong>
-                    </>}</dd>
-                  </div>;
-                })}</dl>
-              </article>;
-            })}
-          </fieldset>
-          {plans.some((plan) => plan.monthlyInvoices === null) && <p className="plan-usage-footnote">*Unlimited invoices are subject to fair use.</p>}
-          {data.canRequest ? <>
-            <div className="plan-usage-note">
-              <label htmlFor="plan-upgrade-note">Tell us what you need <span>(optional)</span></label>
-              <textarea id="plan-upgrade-note" rows={2} maxLength={500} value={message} onChange={(event) => setMessage(event.target.value)} disabled={saving} />
+      {plans.length > 0 && <div className="plan-usage-mobile-actions">
+        <Button type="button" variant="link" onClick={(event) => openPlans(event, "compare")}>Compare plans</Button>
+        {canUpgrade && <Button type="button" onClick={(event) => openPlans(event, "upgrade")}>Upgrade plan</Button>}
+      </div>}
+      <Drawer direction="right" open={drawerMode !== null && plans.length > 0} dismissible={!saving}
+        onOpenChange={(open) => { if (!open && !saving) setDrawerMode(null); }}>
+        <DrawerContent className="plan-usage-drawer" onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (request && requestStatus.current) requestStatus.current.focus();
+          else if (drawerTrigger.current?.isConnected) drawerTrigger.current.focus();
+        }}>
+          <DrawerHeader className="plan-usage-drawer-header">
+            <div>
+              <DrawerTitle>{inUpgrade ? "Upgrade plan" : "Compare plans"}</DrawerTitle>
+              <DrawerDescription>Paid plans are coming soon. Workspace owners can request an upgrade.</DrawerDescription>
             </div>
-            {submitError && <p className="plan-usage-error" role="alert">{submitError} {needsRefresh && <Button type="button" variant="outline" size="sm" onClick={reload} disabled={loading}>Refresh plan</Button>}</p>}
-            <div className={`plan-usage-submit${selected && !submitError ? " is-sticky" : ""}`}>
-              <Button type="submit" disabled={!selected || saving || loading || needsRefresh}>
-                {saving ? "Sending…" : selected ? `Request ${selected.name} upgrade` : "Select a plan to continue"}
-                <ArrowUpRight size={15} aria-hidden="true" />
-              </Button>
-            </div>
-          </> : <p className="plan-usage-footnote">Only the workspace owner can request a plan change.</p>}
-        </form>
-      </section>}
+            <DrawerClose asChild><Button type="button" variant="outline" size="icon" aria-label="Close plan options" disabled={saving}><X size={18} /></Button></DrawerClose>
+          </DrawerHeader>
+          <form className="plan-usage-drawer-body" onSubmit={submit}>
+            {loadError && <p className="plan-usage-error" role="alert">{loadError}</p>}
+            <fieldset className="plan-usage-options" disabled={saving}>
+              <legend className="sr-only">{inUpgrade ? "Choose a plan to request" : "Available plans"}</legend>
+              {plans.map((plan) => {
+                const unlocked = priority.filter(({ used, max, limit }) => addsCapacity(used, max, plan[limit]));
+                return <article key={plan.key} className={`plan-usage-option${selected?.key === plan.key ? " is-selected" : ""}`}>
+                  <h3>{inUpgrade ? <label>
+                    <span>{plan.name}</span>
+                    <input type="radio" name="upgrade-plan" value={plan.key} checked={selected?.key === plan.key} onChange={() => setSelection(plan.key)} />
+                  </label> : plan.name}</h3>
+                  <p className="plan-usage-price"><strong>₹{number.format(plan.monthlyPrice)}</strong> / month before GST</p>
+                  {plan.key === suggested?.key && <p className="plan-usage-fit">Adds capacity for {list.format(unlocked.map(({ label }) => label.toLowerCase()))}</p>}
+                  <dl>{usage.map(({ key, limit, label, max }) => {
+                    const next = plan[limit];
+                    const opensLimit = unlocked.some((resource) => resource.key === key);
+                    return <div key={key} className={opensLimit ? "is-highlighted" : undefined}>
+                      <dt>{label === "Invoices this month" ? "Invoices per month" : label}</dt>
+                      <dd>{next === max ? `${limitText(next)} · same as current plan` : <>
+                        <span>{limitText(max)}</span><span aria-hidden="true"> → </span><span className="sr-only"> to </span><strong>{limitText(next)}{next === null && limit === "monthlyInvoices" ? "*" : ""}</strong>
+                      </>}</dd>
+                    </div>;
+                  })}</dl>
+                </article>;
+              })}
+            </fieldset>
+            {plans.some((plan) => plan.monthlyInvoices === null) && <p className="plan-usage-footnote">*Unlimited invoices are subject to fair use.</p>}
+            {inUpgrade ? <>
+              <div className="plan-usage-note">
+                <label htmlFor="plan-upgrade-note">Tell us what you need <span>(optional)</span></label>
+                <textarea id="plan-upgrade-note" rows={2} maxLength={500} value={message} onChange={(event) => setMessage(event.target.value)} disabled={saving} />
+              </div>
+              {submitError && <p className="plan-usage-error" role="alert">{submitError} {needsRefresh && <Button type="button" variant="outline" size="sm" onClick={reload} disabled={loading}>Refresh plan</Button>}</p>}
+              <div className="plan-usage-submit">
+                <Button type="submit" disabled={!selected || saving || loading || needsRefresh}>
+                  {saving ? "Sending…" : selected ? `Request ${selected.name} upgrade` : "Select a plan to continue"}
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                </Button>
+              </div>
+            </> : canUpgrade ? <div className="plan-usage-submit">
+              <Button type="button" onClick={() => setDrawerMode("upgrade")}>Choose a plan <ArrowUpRight size={15} aria-hidden="true" /></Button>
+            </div> : <p className="plan-usage-footnote">{request ? "An upgrade request is already open for this workspace." : "Only the workspace owner can request a plan change."}</p>}
+          </form>
+        </DrawerContent>
+      </Drawer>
     </>}
   </main>;
 }
