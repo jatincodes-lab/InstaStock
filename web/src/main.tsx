@@ -10,11 +10,15 @@ import "./styles.css";
 import "./session-loader.css";
 
 const InventoryTour = lazy(() => import("./InventoryTour"));
-const inventoryTour = window.location.pathname.replace(/\/+$/, "") === "/inventory-tour";
-const platformAdmin = window.location.pathname.replace(/\/+$/, "") === "/super-admin";
+const WorkspaceDemo = lazy(() => import("./WorkspaceDemo"));
+const path = window.location.pathname.replace(/\/+$/, "");
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <AppErrorBoundary>{inventoryTour ? <Suspense fallback={<WorkspaceSkeleton label="Loading inventory tour" />}><InventoryTour /></Suspense> : platformAdmin ? <PlatformAdmin /> : <App />}</AppErrorBoundary>
+    <AppErrorBoundary>
+      {path === "/demo" ? <Suspense fallback={<WorkspaceSkeleton label="Loading demo workspace" />}><main><WorkspaceDemo /></main></Suspense>
+        : path === "/inventory-tour" ? <Suspense fallback={<WorkspaceSkeleton label="Loading inventory tour" />}><InventoryTour /></Suspense>
+        : path === "/super-admin" ? <PlatformAdmin /> : <App />}
+    </AppErrorBoundary>
   </StrictMode>,
 );
