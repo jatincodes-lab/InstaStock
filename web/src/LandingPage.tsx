@@ -58,6 +58,18 @@ export default function LandingPage() {
     });
 
     query.add("(prefers-reduced-motion: no-preference)", () => {
+      const demoStage = page.querySelector<HTMLElement>(".marketing-demo-stage");
+      const demoStack = demoStage?.querySelector<HTMLElement>(".marketing-hero-stack");
+      if (demoStage && demoStack) {
+        gsap.fromTo(demoStack, { y: 88, autoAlpha: 0 }, {
+          y: 0,
+          autoAlpha: 1,
+          duration: 1.15,
+          ease: "power3.out",
+          scrollTrigger: { trigger: demoStage, start: "top 88%", once: true },
+        });
+      }
+
       const receipt = page.querySelector<HTMLElement>(".dispatch-sheet");
       if (receipt) {
         gsap.from(receipt, {
@@ -166,12 +178,14 @@ export default function LandingPage() {
       <div className="marketing-hero-copy">
         <h1 id="marketing-title">Manage stock, orders, and <em>payments in one place.</em></h1>
         <p className="hero-description">See what’s available at each warehouse, what’s waiting to ship, and which invoices are still unpaid.</p>
-        <Button asChild variant="unstyled"><a className="marketing-button marketing-demo-cta" href="/demo">Try the live demo <ArrowUpRight size={16} /></a></Button>
       </div>
 
       <div className="marketing-demo-stage" id="try-stockroom">
         <div className="marketing-hero-stack">
           <iframe className="marketing-demo-frame" title="Interactive Stockroom demo workspace" src="/demo" loading="lazy" />
+        </div>
+        <div className="marketing-demo-action">
+          <Button asChild variant="unstyled"><a className="marketing-button marketing-demo-cta" href="/demo">Try the live demo <ArrowUpRight size={16} /></a></Button>
         </div>
       </div>
     </section>
