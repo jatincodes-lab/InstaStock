@@ -2,7 +2,7 @@ export const guides = [
   {
     slug: "inventory-software-small-business", label: "Small business inventory",
     title: "Inventory software for small businesses", image: "dashboard-preview.png",
-    description: "Follow a shop’s inventory from its first stock count to a customer payment with Stockroom.",
+    description: "Follow a shop’s inventory from its first stock count to a customer payment with StockSpace.",
     sections: [
       ["Set up your shelves", "Add products with a SKU and base unit, then enter the opening quantity in your warehouse. Use Stock on hand to see how many pieces you can sell."],
       ["Run a selling day", "Record incoming purchases, dispatch customer orders and issue invoices. The overview brings low stock, sales awaiting dispatch and unpaid invoices together."],
@@ -40,7 +40,7 @@ export const guides = [
     ]
   },
   {
-    slug: "pricing", label: "Plan comparison", title: "Stockroom pricing and inventory plan limits", image: "",
+    slug: "pricing", label: "Plan comparison", title: "StockSpace pricing and inventory plan limits", image: "",
     description: "Compare Free, Starter and Business by products, invoices, team size and warehouse capacity. Prices exclude GST.",
     sections: [
       ["Free · ₹0 forever", "2 team members, 500 active products, 200 invoices per month, 1 branch and 1 warehouse."],

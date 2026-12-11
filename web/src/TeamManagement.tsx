@@ -40,7 +40,7 @@ type TeamTab = "members" | "roles" | "invitations";
 function readableError(error: unknown) {
   if (!(error instanceof AuthError)) return "Something went wrong. Please try again.";
   const messages: Record<string, string> = {
-    account_exists: "This email already has a Stockroom account. Invite it here without changing its password.",
+    account_exists: "This email already has a StockSpace account. Invite it here without changing its password.",
     invitation_exists: "A pending invitation already exists for this email. Resend or revoke it in Invitations.",
     membership_exists: "This person is already a member of this workspace.",
     membership_removed: "This account was removed from this workspace. Restore it from the Members list.",
@@ -318,7 +318,7 @@ export default function TeamManagement({ tenantId, locations }: { tenantId: stri
     </section>}
 
     {activeTab === "invitations" && canSeeAdminTabs && <section className="team-tab-content" role="tabpanel" aria-label="Invitations">
-      <div className="team-invitation-heading"><div><h2>Existing account invitations</h2><p>Invite an existing Stockroom user to this workspace without changing their password.</p></div><MailPlus size={19} /></div>
+      <div className="team-invitation-heading"><div><h2>Existing account invitations</h2><p>Invite an existing StockSpace user to this workspace without changing their password.</p></div><MailPlus size={19} /></div>
       {invitations.length ? <div className="team-invitation-list">{invitations.map((invitation) => <article className="team-invitation-row" key={invitation.id}><span className="team-invitation-icon"><Mail size={16} /></span><div><strong>{invitation.email}</strong><small>{invitation.role.replaceAll("_", " ")} · {invitation.status}{invitation.status === "pending" || invitation.status === "expired" ? ` · expires ${new Date(invitation.expiresAt).toLocaleDateString()}` : ""}</small></div>{(invitation.status === "pending" || invitation.status === "expired") && <div className="team-invitation-actions"><Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => void inviteAction(invitation, "resend")}>{busy === `resend:${invitation.id}` ? "Sending…" : "Resend"}</Button><Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => void inviteAction(invitation, "revoke")}>{busy === `revoke:${invitation.id}` ? "Revoking…" : "Revoke"}</Button></div>}</article>)}</div> : <div className="team-empty"><MailPlus size={24} /><strong>No invitations yet</strong><span>Invitations to existing accounts will appear here.</span></div>}
     </section>}
 
@@ -333,7 +333,7 @@ export default function TeamManagement({ tenantId, locations }: { tenantId: stri
           <div className="team-field"><Label htmlFor="team-member-password">Initial password <span aria-hidden="true">*</span></Label><div className="team-password-row"><Input id="team-member-password" type="password" autoComplete="new-password" minLength={15} maxLength={128} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required /><Button type="button" variant="ghost" onClick={() => setForm({ ...form, password: generatedPassword() })}>Generate</Button></div><span className="team-field-hint">At least 15 characters. Share it securely.</span></div>
           <LocationScopes locations={locations} branches={form.branches} warehouses={form.warehouses} onBranches={(branches) => setForm({ ...form, branches })} onWarehouses={(warehouses) => setForm({ ...form, warehouses })} />
           {error && <p className="team-feedback is-error" role="alert">{error}</p>}
-          {fallbackInvite && <div className="team-existing-account"><Mail size={16} /><span>This email already has a Stockroom account. Send an invitation instead; their password stays unchanged.</span><Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => void inviteExisting()}>{busy === "invite" ? "Sending…" : "Send invitation"}<MailPlus size={14} /></Button></div>}
+          {fallbackInvite && <div className="team-existing-account"><Mail size={16} /><span>This email already has a StockSpace account. Send an invitation instead; their password stays unchanged.</span><Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => void inviteExisting()}>{busy === "invite" ? "Sending…" : "Send invitation"}<MailPlus size={14} /></Button></div>}
         </div>
         <DrawerFooter className="team-drawer-footer"><Button type="button" variant="ghost" onClick={closeCreate} disabled={Boolean(busy)}>Cancel</Button><Button type="submit" disabled={Boolean(busy) || !data.roles.length || !locations.length}>{busy === "create" ? "Creating…" : "Create account"}</Button></DrawerFooter>
       </form>

@@ -24,7 +24,7 @@ try {
       html = html.replace(/<script type="module"[^>]*src="[^"]+"[^>]*><\/script>/g, "")
         .replace("</head>", '<script type="module" src="/' + manifest["src/guide-analytics.ts"].file + '"></script><link rel="stylesheet" href="/guide.css"></head>');
     } else {
-      const schema = { "@context":"https://schema.org", "@type":"SoftwareApplication", name:"Stockroom", applicationCategory:"BusinessApplication", operatingSystem:"Web", url:origin, offers:{"@type":"Offer",price:"0",priceCurrency:"INR"} };
+      const schema = { "@context":"https://schema.org", "@type":"SoftwareApplication", name:"StockSpace", applicationCategory:"BusinessApplication", operatingSystem:"Web", url:origin, offers:{"@type":"Offer",price:"0",priceCurrency:"INR"} };
       html = html.replace("</head>", css.map(path => '<link rel="stylesheet" href="/' + path + '">').join("") + '<script type="application/ld+json">' + JSON.stringify(schema) + '</script></head>');
     }
     const dir = guide ? "dist/" + guide.slug : "dist";

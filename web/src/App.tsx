@@ -37,12 +37,12 @@ type RecoveryKind = "notfound" | "restricted" | "unexpected";
 
 function RecoveryScreen({ kind, onHome }: { kind: RecoveryKind; onHome: () => void }) {
   const copy = {
-    notfound: { code: "404 · PAGE NOT FOUND", title: "We couldn’t find that page.", text: "The address may be outdated or entered incorrectly.", action: "Go to Stockroom" },
+    notfound: { code: "404 · PAGE NOT FOUND", title: "We couldn’t find that page.", text: "The address may be outdated or entered incorrectly.", action: "Go to StockSpace" },
     restricted: { code: "ACCESS RESTRICTED", title: "You don’t have access to this page.", text: "Ask your workspace administrator for access, or return to your workspace.", action: "Return to workspace" },
-    unexpected: { code: "UNEXPECTED ERROR", title: "Something went wrong.", text: "The page hit a problem. Reload Stockroom to try again.", action: "Reload Stockroom" },
+    unexpected: { code: "UNEXPECTED ERROR", title: "Something went wrong.", text: "The page hit a problem. Reload StockSpace to try again.", action: "Reload StockSpace" },
   }[kind];
   return <main className="recovery-page" aria-labelledby="recovery-title">
-    <div className="recovery-brand"><span><Package size={19} /></span>stockroom<span className="recovery-brand-dot">.</span></div>
+    <div className="recovery-brand"><span><Package size={19} /></span>StockSpace<span className="recovery-brand-dot">.</span></div>
     <section className="recovery-card">
       <div className={`recovery-symbol recovery-symbol-${kind}`} aria-hidden="true">{kind === "restricted" ? <ShieldAlert size={25} /> : <CircleAlert size={25} />}</div>
       <p className="recovery-code">{copy.code}</p>
@@ -54,7 +54,7 @@ function RecoveryScreen({ kind, onHome }: { kind: RecoveryKind; onHome: () => vo
         {kind === "unexpected" && <Button variant="ghost" onClick={() => window.location.reload()}>Reload page</Button>}
       </div>
     </section>
-    <p className="recovery-footer">Stockroom <span>·</span> Keep every location in view.</p>
+    <p className="recovery-footer">StockSpace <span>·</span> Keep every location in view.</p>
   </main>;
 }
 
@@ -62,7 +62,7 @@ type ErrorBoundaryState = { failed: boolean };
 export class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
   state: ErrorBoundaryState = { failed: false };
   static getDerivedStateFromError(): ErrorBoundaryState { return { failed: true }; }
-  componentDidCatch(error: Error) { console.error("Unhandled Stockroom UI error", error); }
+  componentDidCatch(error: Error) { console.error("Unhandled StockSpace UI error", error); }
   render() {
     return this.state.failed
       ? <RecoveryScreen kind="unexpected" onHome={() => window.location.assign("/")} />
@@ -72,12 +72,12 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBo
 
 function errorMessage(error: unknown, action: "signin" | "signup" | "session" | "logout" | "reset" | "confirm") {
   if (!(error instanceof AuthError)) return "Something went wrong. Please try again.";
-  if (error.code === "network_error") return "We couldn’t reach Stockroom. Check your connection and try again.";
+  if (error.code === "network_error") return "We couldn’t reach StockSpace. Check your connection and try again.";
   if (error.code === "invalid_credentials") return action === "signin" ? "Email or password is incorrect." : "Your session has ended. Please sign in again.";
   if (error.code === "account_exists") return "An account already uses this email. Sign in or reset its password.";
   if (error.code === "account_inactive" || error.code === "google_account_inactive") return "This account is not active. Contact your workspace administrator.";
-  if (error.code === "google_link_required") return "This Google email matches an existing Stockroom account, but its ownership cannot be verified automatically. Sign in with that account's email and password.";
-  if (error.code === "google_identity_conflict") return "This Google account is already linked to another Stockroom account.";
+  if (error.code === "google_link_required") return "This Google email matches an existing StockSpace account, but its ownership cannot be verified automatically. Sign in with that account's email and password.";
+  if (error.code === "google_identity_conflict") return "This Google account is already linked to another StockSpace account.";
   if (error.code === "workspace_incomplete") return "This workspace has no active branch and warehouse. Ask an administrator to restore a location.";
   if (error.code === "rate_limited") {
     const seconds = Number(error.retryAfter);
@@ -87,14 +87,14 @@ function errorMessage(error: unknown, action: "signin" | "signup" | "session" | 
   if (error.code === "invalid_or_expired_token") return "This reset link is invalid or has expired. Request a new one.";
   if (error.code === "validation_failed") return action === "confirm" ? "Choose a password that meets the password requirements." : "Check the information and try again.";
   if (error.code === "authentication_busy") return "Sign-in is temporarily busy. Please try again shortly.";
-  return "Stockroom is temporarily unavailable. Please try again shortly.";
+  return "StockSpace is temporarily unavailable. Please try again shortly.";
 }
 
 function WelcomePanel() {
-  return <section className="welcome-panel" aria-labelledby="welcome-title" aria-label="Stockroom live inventory preview">
-    <a className="brand" href="/" aria-label="Stockroom home">
+  return <section className="welcome-panel" aria-labelledby="welcome-title" aria-label="StockSpace live inventory preview">
+    <a className="brand" href="/" aria-label="StockSpace home">
       <span className="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" /><path d="m4.3 7.7 7.7 4.4 7.7-4.4M12 12v9M8 5.3l8 4.5v4.4" /></svg></span>
-      <span>stockroom<span className="brand-period">.</span></span>
+      <span>StockSpace<span className="brand-period">.</span></span>
     </a>
     <StockDesk />
     <div className="welcome-copy">
@@ -149,7 +149,7 @@ function FirstLoginPasswordScreen({ email }: { email: string }) {
       <Button type="submit" className="submit-button" disabled={pending}>{pending ? "Updating…" : "Save password"}<ArrowRight size={17} /></Button>
       <Button variant="unstyled" type="button" className="back-link" onClick={signOut}>Sign out</Button>
     </form>
-  </div><div className="form-footnote"><span>SECURE WORKSPACE</span><span>© 2026 Stockroom</span></div></section></div></section></main>;
+  </div><div className="form-footnote"><span>SECURE WORKSPACE</span><span>© 2026 StockSpace</span></div></section></div></section></main>;
 }
 
 export default function App() {
@@ -181,9 +181,9 @@ export default function App() {
     if (googleError) {
       const messages: Record<string, string> = {
         google_cancelled: "Google sign-in was cancelled.",
-        google_link_required: "This Google email matches an existing Stockroom account, but its ownership cannot be verified automatically. Sign in with that account's email and password.",
-        google_identity_conflict: "This Google account is linked to a different Stockroom account. Sign in with the linked account.",
-        google_account_inactive: "This Stockroom account is not active. Contact your administrator.",
+        google_link_required: "This Google email matches an existing StockSpace account, but its ownership cannot be verified automatically. Sign in with that account's email and password.",
+        google_identity_conflict: "This Google account is linked to a different StockSpace account. Sign in with the linked account.",
+        google_account_inactive: "This StockSpace account is not active. Contact your administrator.",
         google_unavailable: "Google sign-in is not configured yet. Use your email and password.",
       };
       setMessage(messages[googleError] || "Google sign-in could not be completed. Please try again.");
@@ -233,7 +233,7 @@ export default function App() {
     return () => { active = false; window.removeEventListener("popstate", onPopState); };
   }, []);
 
-  if (screen === "landing" && !checkingGoogleSignup) return <Suspense fallback={<ContentSkeleton label="Loading Stockroom home" layout="plan" rows={1} />}><LandingPage /></Suspense>;
+  if (screen === "landing" && !checkingGoogleSignup) return <Suspense fallback={<ContentSkeleton label="Loading StockSpace home" layout="plan" rows={1} />}><LandingPage /></Suspense>;
 
   function navigate(next: "signin" | "signup" | "forgot" | "reset") {
     const path = `/?screen=${next}`;
@@ -385,7 +385,7 @@ export default function App() {
   if (workspace && session) return <ConfirmDialogProvider><Dashboard key={workspace.tenantId} workspace={workspace} onSignOut={signOut} /></ConfirmDialogProvider>;
 
   return <main className="page-frame">
-    <section className="app-shell" aria-label="Stockroom account">
+    <section className="app-shell" aria-label="StockSpace account">
       <div className="login-layout">
         <WelcomePanel />
         <section className="form-panel" aria-labelledby="account-title">
@@ -472,10 +472,10 @@ export default function App() {
                 {message && <p className="form-message login-message" role="alert">{message}</p>}
                 <Button type="submit" className="submit-button login-submit" disabled={pending}>{pending ? <><span className="login-spinner" aria-hidden="true" />Signing in</> : "Sign in"}</Button>
               </form>
-              <p className="invite-note">New to Stockroom? <Button variant="unstyled" type="button" className="text-link" onClick={() => navigate("signup")}>Create an account</Button></p>
+              <p className="invite-note">New to StockSpace? <Button variant="unstyled" type="button" className="text-link" onClick={() => navigate("signup")}>Create an account</Button></p>
             </>}
           </div>
-          <div className="form-footnote"><span>SECURE WORKSPACE</span><span>© 2026 Stockroom</span></div>
+          <div className="form-footnote"><span>SECURE WORKSPACE</span><span>© 2026 StockSpace</span></div>
         </section>
       </div>
     </section>

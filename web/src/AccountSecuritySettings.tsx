@@ -9,7 +9,7 @@ import "./account-security.css";
 const auth = createAuthClient();
 
 function googleErrorMessage(code: string | null) {
-  if (code === "google_identity_conflict") return "That Google account is already linked to another Stockroom account.";
+  if (code === "google_identity_conflict") return "That Google account is already linked to another StockSpace account.";
   if (code === "google_link_session_expired") return "Your sign-in session expired before Google could be connected. Sign in and try again.";
   if (code === "google_cancelled") return "Google connection was cancelled.";
   return "Google could not be connected. Please try again.";
@@ -70,7 +70,7 @@ export default function AccountSecuritySettings() {
   }
 
   async function disconnectGoogle() {
-    if (!await confirm({ title: "Disconnect Google?", message: "You will need your email and password to sign in. Your Stockroom data will not be changed.", confirmLabel: "Disconnect Google", danger: true })) return;
+    if (!await confirm({ title: "Disconnect Google?", message: "You will need your email and password to sign in. Your StockSpace data will not be changed.", confirmLabel: "Disconnect Google", danger: true })) return;
     setBusy("google"); setMessage("");
     try {
       await auth.unlinkGoogle();
@@ -83,12 +83,12 @@ export default function AccountSecuritySettings() {
   return <section className="dash-card account-security-card" aria-labelledby="account-security-title">
     <header className="account-security-heading">
       <span className="account-security-mark"><ShieldCheck size={18} /></span>
-      <div><h2 id="account-security-title">Account security</h2><p>Manage how you sign in to Stockroom.</p></div>
+      <div><h2 id="account-security-title">Account security</h2><p>Manage how you sign in to StockSpace.</p></div>
     </header>
     {loading ? <ContentSkeleton label="Loading account details" layout="form" rows={3} /> : account ? <div className="account-security-methods">
       <div className="account-security-method">
         <span className="account-security-icon"><AtSign size={17} /></span>
-        <div className="account-security-copy"><span>Email address</span><strong>{account.email}</strong><small>Your Stockroom account email.</small></div>
+        <div className="account-security-copy"><span>Email address</span><strong>{account.email}</strong><small>Your StockSpace account email.</small></div>
         <span className="account-security-status"><Check size={13} /> Account</span>
       </div>
       <div className="account-security-method">

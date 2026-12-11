@@ -62,8 +62,8 @@ export default function SetupWizard({ onBack, onComplete }: { onBack: () => void
     <main className="setup-frame">
       <section className="setup-shell" aria-label="Workspace setup">
         <header className="setup-header">
-          <a className="setup-brand" href="#setup" aria-label="Stockroom">
-            <span className="setup-brand-mark"><Package size={17} /></span><span>stockroom<span className="setup-brand-dot">.</span></span>
+          <a className="setup-brand" href="#setup" aria-label="StockSpace">
+            <span className="setup-brand-mark"><Package size={17} /></span><span>StockSpace<span className="setup-brand-dot">.</span></span>
           </a>
           <span className="setup-preview-tag">PREVIEW · NOT SAVED</span>
         </header>
@@ -145,7 +145,7 @@ export default function SetupWizard({ onBack, onComplete }: { onBack: () => void
             )}
           </div>
         </div>
-        <footer className="setup-footer"><span>STOCKROOM · WORKSPACE SETUP</span><span>Step {step === "done" ? "03" : `0${currentStep + 1}`} / 03</span></footer>
+        <footer className="setup-footer"><span>STOCKSPACE · WORKSPACE SETUP</span><span>Step {step === "done" ? "03" : `0${currentStep + 1}`} / 03</span></footer>
       </section>
     </main>
   );

@@ -5860,7 +5860,7 @@ export async function createAuthApi(pool, options = {}) {
         const emailId = await transaction(async (client) => {
           await client.query("UPDATE stockroom.password_reset_tokens SET revoked_at=now() WHERE user_id=$1 AND used_at IS NULL AND revoked_at IS NULL", [user.id]);
           await client.query("INSERT INTO stockroom.password_reset_tokens(user_id,token_hash,expires_at) VALUES ($1,$2,now()+($3*interval '1 second'))", [user.id, hashToken(token), RESET_SECONDS]);
-          return queueEmail(client, transactionalEmail({ to: user.email, subject: "Reset your Stockroom password", preheader: "ACCOUNT SECURITY", title: "Reset your password", message: "We received a request to reset the password for your Stockroom account.", actionLabel: "Choose a new password", actionUrl: resetUrl, expiry: "This one-time link expires in 30 minutes.", safety: "If you didn’t request a password reset, you can ignore this email. Your password will stay the same." }));
+          return queueEmail(client, transactionalEmail({ to: user.email, subject: "Reset your StockSpace password", preheader: "ACCOUNT SECURITY", title: "Reset your password", message: "We received a request to reset the password for your StockSpace account.", actionLabel: "Choose a new password", actionUrl: resetUrl, expiry: "This one-time link expires in 30 minutes.", safety: "If you didn’t request a password reset, you can ignore this email. Your password will stay the same." }));
         });
         if (emailId) {
           try { await deliverOutboxBatch(pool, env, emailId); }
@@ -6190,7 +6190,7 @@ export async function createAuthApi(pool, options = {}) {
         for (const branchId of body.branches) await client.query("INSERT INTO stockroom.invitation_branch_scopes(tenant_id,invitation_id,branch_id) VALUES ($1,$2,$3)", [tenantId,inviteId,branchId]);
         for (const warehouseId of body.warehouses) await client.query("INSERT INTO stockroom.invitation_warehouse_scopes(tenant_id,invitation_id,warehouse_id) VALUES ($1,$2,$3)", [tenantId,inviteId,warehouseId]);
         await client.query("INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary) VALUES ($1,$2,'invitation.created','invitation',$3,$4,$5)", [tenantId,session.user_id,inviteId,req.requestId || null,JSON.stringify({ role: role.key })]);
-        await queueEmail(client, transactionalEmail({ to: email, subject: "You are invited to Stockroom", preheader: "WORKSPACE INVITATION", title: "You’re invited to Stockroom", message: "You’ve been invited to join a Stockroom workspace. Accept the invitation to get started.", actionLabel: "Accept invitation", actionUrl: inviteUrl, expiry: "This invitation link expires in 7 days." }));
+        await queueEmail(client, transactionalEmail({ to: email, subject: "You are invited to StockSpace", preheader: "WORKSPACE INVITATION", title: "You’re invited to StockSpace", message: "You’ve been invited to join a StockSpace workspace. Accept the invitation to get started.", actionLabel: "Accept invitation", actionUrl: inviteUrl, expiry: "This invitation link expires in 7 days." }));
       });
       json(res, 202, { status: "invitation_queued" });
       return true;
@@ -6296,7 +6296,7 @@ export async function createAuthApi(pool, options = {}) {
         const token = createToken();
         if (!invite.reserved) await requireCapacity(client, tenantId, "teamMembers");
         await client.query("UPDATE stockroom.invitations SET token_hash=$2,expires_at=now()+($3*interval '1 second'),invited_by=$4,created_at=now() WHERE id=$1", [invite.id,hashToken(token),INVITATION_SECONDS,session.user_id]);
-        await queueEmail(client, transactionalEmail({ to: invite.email, subject: "You are invited to Stockroom", preheader: "WORKSPACE INVITATION", title: "Your invitation is ready", message: "Your Stockroom workspace invitation has been renewed. Accept it to get started.", actionLabel: "Accept invitation", actionUrl: `${config.origin}/accept-invitation#${token}`, expiry: "This invitation link expires in 7 days." }));
+        await queueEmail(client, transactionalEmail({ to: invite.email, subject: "You are invited to StockSpace", preheader: "WORKSPACE INVITATION", title: "Your invitation is ready", message: "Your StockSpace workspace invitation has been renewed. Accept it to get started.", actionLabel: "Accept invitation", actionUrl: `${config.origin}/accept-invitation#${token}`, expiry: "This invitation link expires in 7 days." }));
         await client.query("INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id) VALUES ($1,$2,'invitation.resent','invitation',$3,$4)", [tenantId,session.user_id,invite.id,req.requestId || null]);
       });
       json(res, 204, null);
