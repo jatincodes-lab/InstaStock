@@ -379,8 +379,6 @@
 .marketing-footer-link-group a:hover,.marketing-footer-mobile-links a:hover { color: #078a5d; }
 .marketing-footer-mobile-links { display: none; }
 .marketing-footer > .marketing-footer-bottom { display: flex; justify-content: space-between; gap: 20px; width: min(1420px,100%); margin: 30px auto 0; padding: 14px 0; border-top: 1px solid #dbe6dd; color: #718077; font-size: 9px; }
-.marketing-footer-wordmark { display: block; width: min(1700px,92vw); height: auto; position: relative; left: 50%; margin: clamp(80px,12vw,120px) 0 -.06em; overflow: visible; color: #188957; transform: translateX(-50%); }
-.marketing-footer-wordmark-path { fill: currentColor; fill-opacity: .1; stroke: currentColor; stroke-width: 1.2px; stroke-opacity: .28; }
 @media(max-width:850px){
   .marketing-footer { padding: 32px 24px 0; }
   .marketing-footer > .marketing-footer-main { grid-template-columns: 1fr; gap: 28px; }
@@ -395,7 +393,6 @@
   .marketing-footer-mobile-links details[open] summary::after { content: "−"; }
   .marketing-footer-mobile-links ul { gap: 9px; padding: 0 0 15px; }
   .marketing-footer > .marketing-footer-bottom { flex-direction: column; gap: 5px; margin-top: 22px; }
-  .marketing-footer-wordmark { width: 150%; height: auto; margin-left: -25%; }
 }
 @media(max-width:850px){
   .marketing-header { width: calc(100% - 32px); }
@@ -466,25 +463,20 @@
 .marketing-workflows-image { width: 100%; border: 0; border-radius: 0; box-shadow: none; filter: drop-shadow(0 22px 28px #153f2615); }
 @media(max-width:520px){ .marketing-footer { padding: 20px 18px 0; } }
 
-@media(max-width:850px){ .marketing-footer-wordmark { left: 50%; width: 92vw; height: auto; margin: clamp(52px,12vw,90px) 0 -.06em; } }
-
 .marketing-footer > .marketing-footer-wordmark-wrap {
-  display: block;
-  position: relative;
-  left: 50%;
-  width: 93vw;
-  aspect-ratio: 8 / 1;
-  margin: clamp(24px,4vw,60px) 0 0 -46.5vw;
+  width: min(84vw, 1280px);
+  aspect-ratio: 7 / 1;
+  margin: clamp(10px, 2.5vw, 40px) auto 0;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom,#000 0%,#000 68%,transparent 100%);
-  mask-image: linear-gradient(to bottom,#000 0%,#000 68%,transparent 100%);
+  text-align: center;
+  mask-image: linear-gradient(to bottom, #000 20%, rgb(0 0 0 / .18) 100%);
 }
-.marketing-footer-wordmark-wrap .marketing-footer-wordmark {
-  position: static;
-  width: 100%;
-  height: auto;
-  margin: 0 auto;
-  transform: none;
+.marketing-footer-wordmark {
+  display: block;
+  color: rgb(24 137 87 / .22);
+  font: 700 min(15.2vw, 232px) / .82 Arial, sans-serif;
+  letter-spacing: -.025em;
+  white-space: nowrap;
 }
 
 .dispatch-story {
