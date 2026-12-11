@@ -132,17 +132,21 @@ export default function LandingPage() {
       });
     });
 
-    query.add("(min-width: 521px) and (prefers-reduced-motion: no-preference)", () => {
+    query.add("(prefers-reduced-motion: no-preference)", () => {
       const heroStage = page.querySelector<HTMLElement>(".marketing-hero-stage-track");
       const heroVisual = page.querySelector<HTMLElement>(".marketing-hero-visual");
       if (!heroStage || !heroVisual) return;
 
-      gsap.fromTo(heroVisual, { y: 220, scale: 0.9, autoAlpha: 0.7 }, {
+      gsap.fromTo(heroVisual, { y: 96, autoAlpha: 0 }, {
         y: 0,
-        scale: 1,
         autoAlpha: 1,
-        ease: "none",
-        scrollTrigger: { trigger: heroStage, start: "top bottom", end: "top top", scrub: 0.25 },
+        duration: 0.6,
+        ease: "power2.out",
+        scrollTrigger: {
+          trigger: heroStage,
+          start: () => Math.max(48, heroStage.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.75),
+          once: true,
+        },
       });
     });
 
