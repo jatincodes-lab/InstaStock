@@ -140,12 +140,12 @@ export default function LandingPage() {
       gsap.fromTo(heroVisual, { y: 96, autoAlpha: 0 }, {
         y: 0,
         autoAlpha: 1,
-        duration: 0.6,
-        ease: "power2.out",
+        ease: "none",
         scrollTrigger: {
           trigger: heroStage,
           start: () => Math.max(48, heroStage.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.75),
-          once: true,
+          end: () => "+=" + Math.round(window.innerHeight * 0.28),
+          scrub: 0.25,
         },
       });
     });
