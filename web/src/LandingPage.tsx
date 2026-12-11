@@ -7,6 +7,8 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import "@fontsource-variable/caveat";
+import { animate, stagger, svg } from "animejs";
+import FooterWordmark from "./FooterWordmark";
 import "./marketing.css";
 import { guides } from "./search-pages";
 
@@ -56,6 +58,7 @@ export default function LandingPage() {
     });
 
     query.add("(prefers-reduced-motion: no-preference)", () => {
+      let revertTrace: (() => void) | undefined;
       const receipt = page.querySelector<HTMLElement>(".dispatch-sheet");
       if (receipt) {
         gsap.from(receipt, {
@@ -65,18 +68,41 @@ export default function LandingPage() {
           scrollTrigger: { trigger: receipt.parentElement, start: "top 88%", once: true },
         });
       }
-      const footer = page.querySelector<HTMLElement>(".marketing-footer");
-      const footerWordmark = footer?.querySelector<HTMLElement>(".marketing-footer-wordmark");
 
-      if (footer && footerWordmark) {
-        gsap.fromTo(footerWordmark, { y: 28, autoAlpha: 0.35, filter: "blur(5px)" }, {
+      const wordmark = page.querySelector<HTMLElement>(".marketing-footer-wordmark");
+      const wordmarkWrap = wordmark?.parentElement;
+      if (wordmark && wordmarkWrap) {
+        const entrance = gsap.fromTo(wordmark, { y: 28, autoAlpha: 0.35, filter: "blur(5px)" }, {
           y: 0,
           autoAlpha: 1,
           filter: "blur(0px)",
           duration: 1,
           ease: "power2.out",
-          scrollTrigger: { trigger: footer, start: "top 92%", once: true },
+          paused: true,
         });
+        const paths = wordmark.querySelectorAll<SVGPathElement>(".marketing-footer-wordmark-outline path");
+        const trace = animate(svg.createDrawable(paths), {
+          draw: ["0 0", "0 1", "1 1"],
+          delay: stagger(90),
+          duration: 1800,
+          ease: "inOutQuad",
+          loop: true,
+          autoplay: false,
+        });
+        ScrollTrigger.create({
+          trigger: wordmarkWrap,
+          start: "top bottom",
+          end: "bottom top",
+          onToggle: ({ isActive }) => {
+            if (isActive) {
+              entrance.play();
+              trace.play();
+            } else {
+              trace.pause();
+            }
+          },
+        });
+        revertTrace = () => { trace.revert(); };
       }
 
       page.querySelectorAll<HTMLElement>(".marketing-reveal").forEach((element) => {
@@ -100,6 +126,7 @@ export default function LandingPage() {
           scrollTrigger: { trigger: group, start: "top 82%", once: true },
         });
       });
+      return revertTrace;
     });
 
     query.add("(prefers-reduced-motion: no-preference)", () => {
@@ -266,7 +293,7 @@ export default function LandingPage() {
       </div>
       <div className="marketing-footer-bottom"><span>© {new Date().getFullYear()} StockSpace. All rights reserved.</span><span>Prices shown before GST.</span></div>
       <div className="marketing-footer-wordmark-wrap" aria-hidden="true">
-        <span className="marketing-footer-wordmark">stockspace.</span>
+        <span className="marketing-footer-wordmark"><FooterWordmark /></span>
       </div>
     </footer>
   </main>;
