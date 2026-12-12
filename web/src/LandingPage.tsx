@@ -134,9 +134,8 @@ export default function LandingPage() {
       const heroVisual = page.querySelector<HTMLElement>(".marketing-hero-visual");
       if (!heroStage || !heroVisual) return;
 
-      gsap.fromTo(heroVisual, { y: 96, autoAlpha: 0 }, {
+      gsap.fromTo(heroVisual, { y: 36 }, {
         y: 0,
-        autoAlpha: 1,
         ease: "none",
         scrollTrigger: {
           trigger: heroStage,
