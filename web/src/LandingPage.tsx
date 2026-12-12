@@ -178,11 +178,11 @@ export default function LandingPage() {
 
     <section className="marketing-hero" aria-labelledby="marketing-title">
       <div className="marketing-hero-copy">
-        <h1 id="marketing-title">Manage stock, orders, and <em>payments in one place.</em></h1>
+        <h1 id="marketing-title">Inventory management for small businesses.</h1>
         <p className="hero-description">See what’s available at each warehouse, what’s waiting to ship, and which invoices are still unpaid.</p>
       </div>
 
-      <div className="marketing-hero-stage-track"><div className="marketing-hero-stage"><div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" src="/dashboard-preview.png" alt="StockSpace business dashboard with sales, stock, and recent activity" /></div></div></div></div>
+      <div className="marketing-hero-stage-track"><div className="marketing-hero-stage"><div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" src="/dashboard-preview.png" alt="StockSpace overview showing low stock, orders to dispatch, invoice balances, and recent stock activity" /></div></div></div></div>
     </section>
 
     <section className="marketing-intro" id="how-it-works">
@@ -198,7 +198,7 @@ export default function LandingPage() {
         <p>Follow a product from stock receipt to dispatch, invoice, and payment. StockSpace keeps those records together.</p>
         <a className="marketing-inline-link" href="#sales-report">Explore the dashboard <ArrowRight size={16} /></a>
       </div>
-        <img className="marketing-workflows-image marketing-reveal" src="/stockroom-workflow-illustration.png" alt="Illustration of inventory moving through dispatch, invoicing, payment, and a linked return" />
+        <img className="marketing-workflows-image marketing-reveal" src="/stockroom-workflow-illustration.png" alt="Illustration showing inventory received, dispatched, invoiced, paid, and returned" />
     </section>
 
     <section className="dashboard-story" id="sales-report">

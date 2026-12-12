@@ -1,52 +1,77 @@
 export const guides = [
   {
-    slug: "inventory-software-small-business", label: "Small business inventory",
-    title: "Inventory software for small businesses", image: "dashboard-preview.png",
-    description: "Follow a shop’s inventory from its first stock count to a customer payment with StockSpace.",
+    slug: "inventory-software-small-business",
+    label: "Small business inventory",
+    title: "How to manage inventory in a small business",
+    description: "Set up products, record stock changes, and check quantities by warehouse with this practical small business inventory workflow.",
+    image: "dashboard-preview.png",
+    imageAlt: "StockSpace overview showing low stock, orders to dispatch, invoice balances, and recent stock activity.",
     sections: [
-      ["Set up your shelves", "Add products with a SKU and base unit, then enter the opening quantity in your warehouse. Use Stock on hand to see how many pieces you can sell."],
-      ["Run a selling day", "Record incoming purchases, dispatch customer orders and issue invoices. The overview brings low stock, sales awaiting dispatch and unpaid invoices together."],
-      ["Check a difference", "If your shelf count differs from the recorded quantity, open the movement ledger for that product. Trace receipts, dispatches and adjustments back to their source before making a correction."]
-    ]
+      ["Build a product list you can trust", "Add each product with a clear name, SKU, category, and base unit. A consistent product list makes it easier to identify the right item on a purchase, dispatch, or stock report."],
+      ["Set the starting quantity at each warehouse", "Enter opening stock for the warehouse where the goods are held. Stock on hand then shows quantities for the selected location, so stock in one warehouse is not mistaken for stock in another."],
+      ["Record stock changes when they happen", "Post a purchase receipt when goods arrive, a dispatch when goods leave, and an adjustment when a verified count requires a correction. Each posted movement gives the team a record to check later."],
+      ["Use stock levels and movement history together", "Check on-hand quantities and the movement ledger when a number looks wrong. A reorder point can flag a product at or below its threshold; review the source movements before changing the count."],
+    ],
+    related: ["free-inventory-software", "inventory-and-invoicing"],
   },
   {
-    slug: "free-inventory-software", label: "Free inventory software",
-    title: "Free inventory software for a small shop", image: "stock-on-hand.png",
-    description: "Start at ₹0 with two team members, 500 active products and 200 invoices per month in one warehouse.",
+    slug: "free-inventory-software",
+    label: "Free inventory software",
+    title: "Free inventory software for small shops",
+    description: "See what StockSpace Free includes, who it suits, and when its product, invoice, team, or warehouse limits may no longer fit.",
+    image: "stock-on-hand.png",
+    imageAlt: "StockSpace stock-on-hand screen showing warehouse quantities and posted movement history.",
     sections: [
-      ["What fits on Free?", "A shop owner and one colleague can manage one branch with one warehouse. A catalog of 450 active products and 150 invoices this month fits within the free plan."],
-      ["Which limits reset?", "The invoice allowance applies each month. Team members, active products and locations are workspace limits. Open Plan and usage to check how much capacity you have left."],
-      ["When the shop grows", "Compare plans before adding a second warehouse or another team member. Reaching a limit does not automatically buy a paid subscription."]
-    ]
+      ["Who the Free plan fits", "Free is designed for a small team managing one branch and one warehouse. It includes two team members, up to 500 active products, and up to 200 invoices per month."],
+      ["What the limits mean in daily use", "Use the product catalog to track active items and Stock on hand to review quantities by location. The invoice allowance is monthly; team, product, branch, and warehouse limits apply to the workspace."],
+      ["Check capacity before you reach a limit", "Plan and usage shows how much of the workspace allowance is in use. If the business needs more capacity, an owner can review the available plans or submit an upgrade request; reaching a limit does not start a paid subscription automatically."],
+      ["Compare plans as the shop grows", "Starter and Business offer higher capacity for products, invoices, users, and locations. Paid plans are currently listed as coming soon, so check the current plan and pricing page for availability before making a decision."],
+    ],
+    related: ["inventory-software-small-business", "pricing"],
   },
   {
-    slug: "inventory-and-invoicing", label: "Inventory and invoicing",
-    title: "Inventory and invoicing for retailers", image: "sales-detail.png",
-    description: "See how an order, a stock dispatch, an issued invoice and a customer payment fit together.",
+    slug: "inventory-and-invoicing",
+    label: "Inventory and invoicing",
+    title: "How inventory and invoicing work together",
+    description: "Follow a customer order from confirmation and dispatch through invoicing and payment, with the related stock and sales records connected.",
+    image: "sales-detail.png",
+    imageAlt: "StockSpace sales order details with dispatched quantities and a linked invoice.",
     sections: [
-      ["From order to dispatch", "Create a customer order with the items and quantities requested. Post the dispatch when the goods leave. The movement ledger then shows which warehouse supplied the stock."],
-      ["From invoice to collection", "Issue the invoice and open its details in the sales report. Review the line items, invoice total and payments recorded against it."],
-      ["Track a part payment", "If a customer pays ₹400 toward a ₹1,000 invoice, record the payment and follow up on the remaining ₹600. Use customer analysis to review the account across sales."]
-    ]
+      ["Start with the customer order", "Record the products and quantities the customer requests. Confirming the order reserves available stock, helping the team see what is committed before dispatch."],
+      ["Post the dispatch when goods leave", "When the order is shipped, post its dispatch. This records the quantity that left the warehouse and connects the stock movement to the sale."],
+      ["Issue the invoice and record payment", "Issue an invoice for the dispatched sale, then record payments against it. The sales report keeps the invoice and payment details available for review."],
+      ["Review the remaining balance", "Open the invoice or customer analysis to compare the amount invoiced with payments received. This gives the team a clear follow-up list for unpaid balances."],
+    ],
+    related: ["inventory-software-small-business", "pricing"],
   },
   {
-    slug: "multi-warehouse-inventory", label: "Warehouse inventory",
-    title: "Inventory tracking across branches and warehouses", image: "stock-on-hand.png",
-    description: "Follow a transfer from its sending warehouse to its destination and trace stock changes by location.",
+    slug: "multi-warehouse-inventory",
+    label: "Warehouse inventory",
+    title: "Inventory tracking across warehouses and branches",
+    description: "Track stock by branch and warehouse, then record transfers from the sending location through dispatch and receipt.",
+    image: "stock-on-hand.png",
+    imageAlt: "StockSpace stock-on-hand screen showing the selected warehouse and its movement history.",
     sections: [
-      ["Locate the stock", "Select a branch and warehouse to see its on-hand quantities. A positive balance in one location does not tell you what is available in another."],
-      ["Send and receive a transfer", "When a shop needs replenishment, record the transfer from the supplying warehouse. Record receipt at the destination when the goods arrive so the two movements can be traced separately."],
-      ["Choose the right capacity", "Free includes one warehouse. Starter lists three warehouses within one branch, and Business lists ten warehouses across up to five branches."]
-    ]
+      ["Check stock at the location that needs it", "Stock on hand is shown for the selected warehouse. Check the source and destination locations separately before promising stock to a customer or planning a replenishment."],
+      ["Create a transfer between warehouses", "Choose the sending and receiving warehouses, add the products and quantities, and save the transfer. A draft transfer does not change stock until it is shipped."],
+      ["Keep dispatch and receipt distinct", "Post the shipment when goods leave the source warehouse, then record receipt when they arrive at the destination. This creates a traceable record of both sides of the move."],
+      ["Match location capacity to the plan", "Free includes one branch and one warehouse. Starter includes one branch and three warehouses. Business includes up to five branches and ten warehouses. Review current plan availability before relying on a paid tier."],
+    ],
+    related: ["inventory-software-small-business", "pricing"],
   },
   {
-    slug: "pricing", label: "Plan comparison", title: "StockSpace pricing and inventory plan limits", image: "",
-    description: "Compare Free, Starter and Business by products, invoices, team size and warehouse capacity. Prices exclude GST.",
+    slug: "pricing",
+    label: "Plan comparison",
+    title: "Inventory software plans and pricing",
+    description: "Compare StockSpace Free, Starter, and Business by monthly and annual price, products, invoices, team size, branches, and warehouses.",
+    image: "",
+    imageAlt: "",
     sections: [
-      ["Free · ₹0 forever", "2 team members, 500 active products, 200 invoices per month, 1 branch and 1 warehouse."],
-      ["Starter · ₹499 per month", "₹4,999 per year. Includes 5 team members, 5,000 active products, 3,000 invoices per month, 1 branch and 3 warehouses."],
-      ["Business · ₹1,499 per month", "₹14,999 per year. Includes 20 team members, unlimited active products, unlimited invoices subject to fair use, 5 branches and 10 warehouses."],
-      ["Availability", "Start on Free today. Paid plans are listed as coming soon. Existing workspaces can request more capacity from Plan and usage."]
-    ]
-  }
-];
+      ["Free: ₹0 forever", "Free includes 2 team members, 500 active products, 200 invoices per month, 1 branch, and 1 warehouse."],
+      ["Starter: ₹499 per month", "Starter is ₹4,999 per year before GST. It includes 5 team members, 5,000 active products, 3,000 invoices per month, 1 branch, and 3 warehouses."],
+      ["Business: ₹1,499 per month", "Business is ₹14,999 per year before GST. It includes 20 team members, unlimited active products, and unlimited invoices subject to fair use, across up to 5 branches and 10 warehouses."],
+      ["Availability and billing", "Paid plans are currently listed as coming soon. Free is available at ₹0, and paid plan prices are shown before GST. Check the plan page for current availability before choosing a plan."],
+    ],
+    related: ["free-inventory-software", "multi-warehouse-inventory"],
+  },
+] as const;
