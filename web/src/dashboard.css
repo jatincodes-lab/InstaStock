@@ -98,9 +98,9 @@ table{font-family:'Inter Variable',Inter,Arial,sans-serif;font-size:13px;font-va
 .overview-attention-copy { display: grid; flex: 1; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .overview-attention-copy strong { color: #223429; font-size: 12px; font-weight: 600; }
 .overview-attention-copy span { color: #59685b; font-size: 11px; font-variant-numeric: tabular-nums; }
-.overview-attention .overview-attention-action { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 2px; min-height: 32px; max-width: 42%; padding: 3px 2px; border-radius: 4px; color: #244ccc; font-size: 11px; text-align: right; }
-.overview-attention .overview-attention-action:hover { text-decoration: underline; }
-.overview-attention .overview-attention-action:focus-visible { outline: 2px solid #244ccc; outline-offset: 2px; }
+.overview-attention .overview-attention-action { flex: none; gap: 4px; height: auto; min-height: 32px; max-width: 42%; padding: 5px 10px; border-radius: 8px; font-size: 11px; line-height: 1.25; white-space: normal; }
+.overview-attention-heading .overview-attention-action.button-link { padding-inline: 6px; color: #42694b; }
+.overview-attention-action svg { flex-shrink: 0; }
 .overview-attention-empty { margin: 0; padding: 11px 0; border-top: 1px solid #e8ede7; color: #59685b; font-size: 11px; }
 .overview-attention-skeleton { display: grid; gap: 1px; }
 .overview-attention-skeleton i { height: 49px; border-bottom: 1px solid #e8ede7; border-radius: 0; }

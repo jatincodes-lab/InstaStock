@@ -698,7 +698,7 @@ export default function Dashboard({ workspace, onSignOut, demo = false }: { work
                   <section className="overview-attention-group" key={title}>
                     <header className="overview-attention-heading">
                       <h3>{title} <span data-active={Boolean(rows?.length)}>{count?.toLocaleString("en-IN") ?? "?"}</span></h3>
-                      {viewAll && Boolean(rows?.length) && <Button variant="unstyled" type="button" className="overview-attention-action" aria-label={`View all: ${title}`} onClick={viewAll}>View all <ChevronRight size={13} aria-hidden="true" /></Button>}
+                      {viewAll && Boolean(rows?.length) && <Button variant="link" type="button" className="overview-attention-action" aria-label={`View all: ${title}`} onClick={viewAll}>View all <ChevronRight size={13} aria-hidden="true" /></Button>}
                     </header>
                     {overviewInitialLoading ? <div className="overview-attention-skeleton">{[0, 1, 2].map((item) => <Skeleton className="overview-skeleton" key={item} />)}</div>
                       : !overviewMetrics ? <p className="overview-attention-empty">Attention items are unavailable.</p>
@@ -706,7 +706,7 @@ export default function Dashboard({ workspace, onSignOut, demo = false }: { work
                         <li className="overview-attention-row" key={row.key}>
                           <span className="overview-attention-icon"><Icon size={16} aria-hidden="true" /></span>
                           <div className="overview-attention-copy"><strong>{row.title}</strong><span>{row.detail}</span></div>
-                          {row.open && <Button variant="unstyled" type="button" className="overview-attention-action" aria-label={`${row.action}: ${row.title}`} onClick={row.open}>{row.action}</Button>}
+                          {row.open && <Button variant="outline" type="button" className="overview-attention-action" aria-label={`${row.action}: ${row.title}`} onClick={row.open}>{row.action}</Button>}
                         </li>
                       ))}</ul> : <p className="overview-attention-empty">{empty}</p>}
                   </section>
