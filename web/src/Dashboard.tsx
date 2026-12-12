@@ -736,7 +736,7 @@ export default function Dashboard({ workspace, onSignOut, demo = false }: { work
   ].filter((group) => permissionKeys?.includes(group.permission));
   const branchSalesMaximum = Math.max(1, ...(overviewMetrics?.branches || []).map((branch) => Number(branch.sales)));
 
-  if (permissionKeys === null && requestedPage !== "Overview") return <WorkspaceSkeleton label="Loading workspace page" />;
+  if (permissionKeys === null) return <WorkspaceSkeleton />;
 
   const content = <main className="dashboard-frame">
     <a className="dash-skip" href="#dashboard-content" onClick={(event) => {

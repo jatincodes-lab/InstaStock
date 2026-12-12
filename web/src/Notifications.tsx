@@ -117,9 +117,9 @@ export function NotificationsPage({ tenantId, onAction }: { tenantId: string; on
     else onAction(item.action);
   }
   return <main className="notification-page">
-    <div className="notification-page-heading"><div><p className="notification-eyebrow">WORKSPACE UPDATES</p><h1>Notifications</h1><p>See plan capacity and operational alerts for your workspace.</p></div><Button variant="unstyled" type="button" onClick={refresh} disabled={loading}><RefreshCw size={15} className={loading ? "is-spinning" : ""} />Refresh</Button></div>
+    <div className="notification-page-heading"><h1>Notifications</h1><Button variant="unstyled" type="button" onClick={refresh} disabled={loading}><RefreshCw size={15} className={loading ? "is-spinning" : ""} />Refresh</Button></div>
     <section className="notification-page-card" aria-label="Workspace notifications">
-      <header className="notification-page-summary"><div><span className="notification-summary-icon"><Bell size={17} /></span><div><strong>{feed?.unreadCount ?? 0} new</strong><p>Plan usage, stock, and sales alerts</p></div></div><Button variant="unstyled" type="button" disabled={!feed?.unreadCount || loading} onClick={() => void mark("all")}><Check size={14} />Mark all read</Button></header>
+      <header className="notification-page-summary"><div><span className="notification-summary-icon"><Bell size={17} /></span><strong>{feed?.unreadCount ?? 0} new</strong></div><Button variant="unstyled" type="button" disabled={!feed?.unreadCount || loading} onClick={() => void mark("all")}><Check size={14} />Mark all read</Button></header>
       <NotificationFeed feed={feed} loading={loading} error={error} refresh={refresh} filter={filter} setFilter={setFilter} onActivate={activate} />
     </section>
     <div className="notification-privacy-note"><Building2 size={15} />Alerts reflect the locations and workspace information you’re allowed to view.</div>

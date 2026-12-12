@@ -214,7 +214,6 @@ export default function App() {
         if (active) setMessage(errorMessage(error, "signup"));
       }).finally(() => { if (active) setCheckingGoogleSignup(false); });
     }
-    const startedAt = performance.now();
     auth.session().then(async (current) => {
       if (active && current) {
         setSession(current);
@@ -233,8 +232,7 @@ export default function App() {
     }).catch((error: unknown) => {
       if (active) setMessage(errorMessage(error, "session"));
     }).finally(() => {
-      const delay = Math.max(0, 1100 - (performance.now() - startedAt));
-      window.setTimeout(() => { if (active) setCheckingSession(false); }, delay);
+      if (active) setCheckingSession(false);
     });
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted && routeScreen() !== "landing") window.location.reload();

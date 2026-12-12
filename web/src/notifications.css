@@ -46,10 +46,8 @@
 .notification-view-all{display:flex;align-items:center;justify-content:center;gap:7px;min-height:39px;border:0;border-top:1px solid #e9eee9;background:#f9fbf9;color:#315dfb;font:650 11px 'DM Sans Variable',sans-serif;cursor:pointer}
 .notification-view-all:hover{background:#f2f5ff}
 .notification-page{max-width:1000px;margin:0 auto;padding:8px 0 30px}
-.notification-page-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin:0 0 22px}
-.notification-eyebrow{margin:0 0 7px;color:#18875c;font-size:10px;font-weight:700;letter-spacing:.12em}
+.notification-page-heading{display:flex;align-items:center;justify-content:space-between;gap:20px;margin:0 0 22px}
 .notification-page-heading h1{margin:0;color:#24382b;font:650 clamp(24px,3vw,32px)/1.2 'Manrope Variable',sans-serif;letter-spacing:-.04em}
-.notification-page-heading p:last-child{margin:8px 0 0;color:#7c8b80;font-size:13px}
 .notification-page-heading>button,.notification-page-summary>button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:0 13px;border:1px solid #e3e9e2;border-radius:9px;background:#fff;color:#43584a;font:600 11px 'DM Sans Variable',sans-serif;cursor:pointer}
 .notification-page-heading>button:disabled{opacity:.6;cursor:wait}
 .notification-page-card{overflow:hidden;border:1px solid #e1e8df;border-radius:15px;background:#fff;box-shadow:0 8px 28px #273b2c08}
@@ -57,7 +55,6 @@
 .notification-page-summary>div{display:flex;align-items:center;gap:11px}
 .notification-summary-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:#e6f2e8;color:#18875c}
 .notification-page-summary strong{color:#2e4435;font-size:13px}
-.notification-page-summary p{margin:3px 0 0;color:#879389;font-size:10px}
 .notification-page-card .notification-filters{padding:12px 18px;border-bottom:1px solid #edf1ed}
 .notification-page-card .notification-filters button{font-size:11px}
 .notification-page-card .notification-feed{padding:4px 18px 5px}
@@ -76,5 +73,5 @@
 @keyframes notification-enter{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:translateY(0)}}
 @keyframes notification-spin{to{transform:rotate(360deg)}}
 @media(max-width:850px){.notification-popover{top:calc(64px + 7px);right:10px;width:min(390px,calc(100vw - 20px));max-height:min(76dvh,620px)}.notification-page{padding-top:0}}
-@media(max-width:600px){.notification-page-heading{align-items:flex-start}.notification-page-heading>button{min-height:35px;padding:0 10px}.notification-page-summary{padding:13px}.notification-page-card .notification-filters{padding:10px 12px}.notification-page-card .notification-feed{padding-right:11px;padding-left:11px}.notification-page-card .notification-item{padding:11px}.notification-page-card .notification-item-heading{flex-wrap:wrap}.notification-page-card .notification-item-heading time{margin-left:auto}}
+@media(max-width:600px){.notification-page-heading>button{min-height:35px;padding:0 10px}.notification-page-summary{padding:13px}.notification-page-card .notification-filters{padding:10px 12px}.notification-page-card .notification-feed{padding-right:11px;padding-left:11px}.notification-page-card .notification-item{padding:11px}.notification-page-card .notification-item-heading{flex-wrap:wrap}.notification-page-card .notification-item-heading time{margin-left:auto}}
 @media(prefers-reduced-motion:reduce){.notification-popover,.notification-spinner,.notification-page .is-spinning,.notification-item{animation:none;transition:none}}

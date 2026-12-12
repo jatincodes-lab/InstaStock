@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {"source":"/","has":[{"type":"query","key":"screen"}],"destination":"/app.html"},
+    {"source":"/","has":[{"type":"query","key":"workspace"}],"destination":"/app.html"},
     {"source":"/","has":[{"type":"query","key":"google_error"}],"destination":"/app.html"},
     {"source":"/","has":[{"type":"query","key":"google_link_error"}],"destination":"/app.html"},
     {"source":"/","has":[{"type":"query","key":"google_linked"}],"destination":"/app.html"},

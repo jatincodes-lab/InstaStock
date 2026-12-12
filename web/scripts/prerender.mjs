@@ -19,7 +19,7 @@ try {
     const {head, body} = renderPage(origin, guide);
     if (!head.includes('rel="canonical"') || !body.includes("<h1")) throw new Error("Incomplete public HTML");
     let html = template.replace(/<title>.*?<\/title>/s, "").replace(/<meta name="description"[^>]*>/, "")
-      .replace("</head>", () => head + "</head>").replace('<div id="root"></div>', () => '<div id="root">' + body + '</div>');
+      .replace("</head>", () => head + "</head>").replace(/<!-- app-shell -->[\s\S]*?<!-- \/app-shell -->/, () => body);
     if (guide) {
       html = html.replace(/<script type="module"[^>]*src="[^"]+"[^>]*><\/script>/g, "")
         .replace("</head>", '<script type="module" src="/' + manifest["src/guide-analytics.ts"].file + '"></script><link rel="stylesheet" href="/guide.css"></head>');
