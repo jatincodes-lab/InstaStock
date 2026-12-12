@@ -1,5 +1,5 @@
 import { ContentSkeleton, WorkspaceSkeleton } from "./components/ui/skeleton";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Activity, ArrowRight, ArrowUpRight, Building2, ChevronLeft, ChevronRight, ClipboardList, CreditCard, LogOut, RefreshCw, Search, Users } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -186,21 +186,27 @@ function PlatformAdminPanel() {
             </div>
           </>}
           {section === "Workspaces" && <section className="platform-admin-card platform-admin-table-wrap" aria-label="Workspace list" tabIndex={0}>
-            <table><thead><tr><th>Workspace</th><th>Owner</th><th>Status</th><th>Plan</th><th>Usage</th><th>Created</th></tr></thead><tbody>
-              {workspaces.slice(0, pageSize).map((workspace) => <tr key={workspace.id}>
-                <th scope="row"><strong>{workspace.name}</strong><small>{workspace.id}</small></th><td>{workspace.ownerEmail || "—"}</td><td><Status value={workspace.status} /></td>
-                <td><select aria-label={`Plan for ${workspace.name}`} value={workspace.plan} disabled={!!savingId} onChange={(event) => void setPlan(workspace, event.target.value as PlanTier["key"])}>{plans.map((plan) => <option key={plan.key} value={plan.key}>{plan.name}</option>)}</select></td>
-                <td>{workspace.usage.activeMembers} team · {workspace.usage.activeProducts} products</td><td><time dateTime={workspace.createdAt}>{formatDate(workspace.createdAt)}</time></td>
+            <table role="table"><thead><tr><th scope="col">Workspace</th><th scope="col">Owner</th><th scope="col">Status</th><th scope="col">Plan</th><th scope="col">Usage</th><th scope="col">Created</th></tr></thead><tbody role="rowgroup">
+              {workspaces.slice(0, pageSize).map((workspace) => <tr role="row" key={workspace.id}>
+                <th role="rowheader" scope="row"><strong>{workspace.name}</strong><small>{workspace.id}</small></th>
+                <AdminTableCell label="Owner">{workspace.ownerEmail || "—"}</AdminTableCell>
+                <AdminTableCell label="Status"><Status value={workspace.status} /></AdminTableCell>
+                <AdminTableCell label="Plan"><select aria-label={`Plan for ${workspace.name}`} value={workspace.plan} disabled={!!savingId} onChange={(event) => void setPlan(workspace, event.target.value as PlanTier["key"])}>{plans.map((plan) => <option key={plan.key} value={plan.key}>{plan.name}</option>)}</select></AdminTableCell>
+                <AdminTableCell label="Usage">{workspace.usage.activeMembers} team · {workspace.usage.activeProducts} products</AdminTableCell>
+                <AdminTableCell label="Created"><time dateTime={workspace.createdAt}>{formatDate(workspace.createdAt)}</time></AdminTableCell>
               </tr>)}
             </tbody></table>
             {!workspaces.length && !error && <p className="platform-admin-empty">{search ? "No workspaces match your search." : "No workspaces found."}</p>}
           </section>}
           {section === "Users" && <section className="platform-admin-card platform-admin-table-wrap" aria-label="User list" tabIndex={0}>
-            <table><thead><tr><th>User</th><th>Status</th><th>Workspaces</th><th>Last login</th><th>Failed logins / 30 days</th><th>Active sessions</th></tr></thead><tbody>
-              {users.slice(0, pageSize).map((user) => <tr key={user.id}>
-                <th scope="row"><strong>{user.email}</strong><small>{user.googleConnected ? "Google connected" : "Password sign-in"}</small></th><td><Status value={user.status} /></td>
-                <td>{user.memberships.map((membership) => `${membership.workspace} · ${membership.role.replaceAll("_", " ")}`).join(", ") || "No active workspace"}</td>
-                <td>{formatDate(user.lastLogin)}</td><td>{user.failedLogins30d}</td><td>{user.activeSessions}</td>
+            <table role="table"><thead><tr><th scope="col">User</th><th scope="col">Status</th><th scope="col">Workspaces</th><th scope="col">Last login</th><th scope="col">Failed logins / 30 days</th><th scope="col">Active sessions</th></tr></thead><tbody role="rowgroup">
+              {users.slice(0, pageSize).map((user) => <tr role="row" key={user.id}>
+                <th role="rowheader" scope="row"><strong>{user.email}</strong><small>{user.googleConnected ? "Google connected" : "Password sign-in"}</small></th>
+                <AdminTableCell label="Status"><Status value={user.status} /></AdminTableCell>
+                <AdminTableCell label="Workspaces">{user.memberships.map((membership) => `${membership.workspace} · ${membership.role.replaceAll("_", " ")}`).join(", ") || "No active workspace"}</AdminTableCell>
+                <AdminTableCell label="Last login">{formatDate(user.lastLogin)}</AdminTableCell>
+                <AdminTableCell label="Failed logins / 30 days">{user.failedLogins30d}</AdminTableCell>
+                <AdminTableCell label="Active sessions">{user.activeSessions}</AdminTableCell>
               </tr>)}
             </tbody></table>
             {!users.length && !error && <p className="platform-admin-empty">{search ? "No users match your search." : "No users found."}</p>}
@@ -214,10 +220,13 @@ function PlatformAdminPanel() {
           </div>}
           {section === "Upgrade requests" && <RequestList requests={requests.slice(0, pageSize)} notes={notes} setNotes={setNotes} savingId={savingId} onUpdate={updateRequest} />}
           {section === "Admin activity" && <section className="platform-admin-card platform-admin-table-wrap" aria-label="Admin activity log" tabIndex={0}>
-            <table><thead><tr><th>Action</th><th>Workspace</th><th>Admin</th><th>Date</th><th>Details</th></tr></thead><tbody>
-              {events.slice(0, pageSize).map((event) => <tr key={event.id}>
-                <th scope="row"><strong>{event.action.replace(/[._]/g, " ")}</strong></th><td>{event.workspace || "Platform"}</td><td>{event.admin_email}</td><td>{formatDate(event.occurred_at)}</td>
-                <td>{Object.keys(event.details).length ? <details className="platform-admin-audit-details"><summary>View details</summary><dl>{Object.entries(event.details).map(([key, value]) => <div key={key}><dt>{key.replaceAll("_", " ")}</dt><dd>{value != null && typeof value === "object" ? JSON.stringify(value) : String(value ?? "—")}</dd></div>)}</dl></details> : "—"}</td>
+            <table role="table"><thead><tr><th scope="col">Action</th><th scope="col">Workspace</th><th scope="col">Admin</th><th scope="col">Date</th><th scope="col">Details</th></tr></thead><tbody role="rowgroup">
+              {events.slice(0, pageSize).map((event) => <tr role="row" key={event.id}>
+                <th role="rowheader" scope="row"><strong>{event.action.replace(/[._]/g, " ")}</strong></th>
+                <AdminTableCell label="Workspace">{event.workspace || "Platform"}</AdminTableCell>
+                <AdminTableCell label="Admin">{event.admin_email}</AdminTableCell>
+                <AdminTableCell label="Date">{formatDate(event.occurred_at)}</AdminTableCell>
+                <AdminTableCell label="Details">{Object.keys(event.details).length ? <details className="platform-admin-audit-details"><summary>View details</summary><dl>{Object.entries(event.details).map(([key, value]) => <div key={key}><dt>{key.replaceAll("_", " ")}</dt><dd>{value != null && typeof value === "object" ? JSON.stringify(value) : String(value ?? "—")}</dd></div>)}</dl></details> : "—"}</AdminTableCell>
               </tr>)}
             </tbody></table>
             {!events.length && !error && <p className="platform-admin-empty">No admin activity yet.</p>}
@@ -231,6 +240,10 @@ function PlatformAdminPanel() {
       </div>
     </main>
   </div>;
+}
+
+function AdminTableCell({ label, children }: { label: string; children: ReactNode }) {
+  return <td role="cell"><span className="platform-admin-cell-label" aria-hidden="true">{label}</span>{children}</td>;
 }
 
 function Status({ value }: { value: string }) {
