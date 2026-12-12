@@ -61,11 +61,11 @@ export default function LandingPage() {
       let revertTrace: (() => void) | undefined;
       const receipt = page.querySelector<HTMLElement>(".dispatch-sheet");
       if (receipt) {
-        gsap.from(receipt, {
-          yPercent: -105,
-          duration: 1.35,
-          ease: "power1.inOut",
-          scrollTrigger: { trigger: receipt.parentElement, start: "top 88%", once: true },
+        gsap.fromTo(receipt, { yPercent: -18, rotation: -2 }, {
+          yPercent: 18,
+          rotation: 2,
+          ease: "none",
+          scrollTrigger: { trigger: receipt.parentElement, start: "top bottom", end: "bottom top", scrub: 0.6 },
         });
       }
 

@@ -1,4 +1,4 @@
-import { ContentSkeleton, WorkspaceSkeleton } from "./components/ui/skeleton";
+import { WorkspaceSkeleton } from "./components/ui/skeleton";
 import { Component, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, CircleAlert, Home, KeyRound, LogOut, Package, ShieldAlert } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -233,7 +233,7 @@ export default function App() {
     return () => { active = false; window.removeEventListener("popstate", onPopState); };
   }, []);
 
-  if (screen === "landing" && !checkingGoogleSignup) return <Suspense fallback={<ContentSkeleton label="Loading StockSpace home" layout="plan" rows={1} />}><LandingPage /></Suspense>;
+  if (screen === "landing" && !checkingGoogleSignup) return <Suspense fallback={null}><LandingPage /></Suspense>;
 
   function navigate(next: "signin" | "signup" | "forgot" | "reset") {
     const path = `/?screen=${next}`;
