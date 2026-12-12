@@ -182,6 +182,11 @@ test("purchase list is filtered, paginated, and uses assigned warehouse scopes",
   assert.equal(body.orders[0].orderNumber, "PO-000001"); assert.equal(body.limit, 20); assert.equal(body.offset, 5);
   const query = pool.state.statements.find(({ sql }) => sql.includes("line_count"));
   assert.match(query.sql, /membership_branch_scopes/); assert.match(query.sql, /membership_warehouse_scopes/);
+  const open = await call(pool, "GET", `${collection}?status=open`);
+  assert.equal(open.status, 200);
+  const openQueries = pool.state.statements.filter(({ sql, params }) => sql.includes("FROM stockroom.purchase_orders po") && params?.[1] === "open");
+  assert.equal(openQueries.length, 2);
+  for (const { sql } of openQueries) assert.match(sql, /status IN \('confirmed','partially_received'\)/);
   for (const q of ["?status=other", "?limit=101", "?offset=-1", "?extra=1", "?status=all&status=draft"]) assert.equal((await call(pool, "GET", `${collection}${q}`)).status, 400);
   assert.equal((await call(purchasePool({ permissions: [] }), "GET", collection)).status, 404);
 });

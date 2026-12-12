@@ -114,12 +114,12 @@ function errorMessage(error: unknown) {
   return "The sales report could not be loaded. Check your connection and try again.";
 }
 
-export default function SalesReport({ tenantId, warehouses, currentWarehouseId, canRecordPayments, onOpenInvoice }: { tenantId: string; warehouses: WarehouseOption[]; currentWarehouseId: string; canRecordPayments: boolean; onOpenInvoice: (orderId: string, invoiceId: string, action: SalesReportInvoiceAction) => void }) {
+export default function SalesReport({ tenantId, warehouses, currentWarehouseId, canRecordPayments, onOpenInvoice, initiallyUnpaid = false, initialInvoiceId = "" }: { initiallyUnpaid?: boolean; initialInvoiceId?: string; tenantId: string; warehouses: WarehouseOption[]; currentWarehouseId: string; canRecordPayments: boolean; onOpenInvoice: (orderId: string, invoiceId: string, action: SalesReportInvoiceAction) => void }) {
   const [warehouseId, setWarehouseId] = useState(currentWarehouseId);
-  const [from, setFrom] = useState(() => daysAgo(6));
+  const [from, setFrom] = useState(() => daysAgo(initiallyUnpaid ? 5 * 365 : 6));
   const [to, setTo] = useState(today);
-  const [period, setPeriod] = useState("week");
-  const [payment, setPayment] = useState<"all" | "unpaid" | "paid">("all");
+  const [period, setPeriod] = useState(initiallyUnpaid ? "custom" : "week");
+  const [payment, setPayment] = useState<"all" | "unpaid" | "paid">(initiallyUnpaid ? "unpaid" : "all");
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
@@ -127,7 +127,7 @@ export default function SalesReport({ tenantId, warehouses, currentWarehouseId, 
   const [data, setData] = useState<SalesReportData>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selectedInvoiceId, setSelectedInvoiceId] = useState("");
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState(initialInvoiceId);
   const [invoice, setInvoice] = useState<SalesInvoice>();
   const [invoiceLoading, setInvoiceLoading] = useState(false);
   const [invoiceError, setInvoiceError] = useState("");

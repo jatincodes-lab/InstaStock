@@ -27,12 +27,13 @@ export function StockOnHandLoading({ warehouseName }: { warehouseName: string })
   </section>;
 }
 
-export default function StockOnHand({ snapshot, movements, movementLoading, movementError, branchName, warehouseName, onReload, onLoadMovements, onAdjust }: {
+export default function StockOnHand({ snapshot, movements, movementLoading, movementError, branchName, warehouseName, initialQuery = "", onReload, onLoadMovements, onAdjust }: {
+  initialQuery?: string;
   snapshot: StockOnHandSnapshot; movements: StockMovementPage | null; movementLoading: boolean; movementError: string;
   branchName: string; warehouseName: string; onReload: () => void; onLoadMovements: (cursor?: string) => void;
   onAdjust: (input: StockAdjustmentRequest) => Promise<{ documentNumber: string }>;
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [tab, setTab] = useState<"stock" | "history">("stock");
   const [selected, setSelected] = useState<StockOnHandRow | null>(null);
   const [direction, setDirection] = useState<"increase" | "decrease">("increase");

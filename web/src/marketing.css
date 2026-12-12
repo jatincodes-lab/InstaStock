@@ -366,19 +366,20 @@
 .marketing-faq-list summary { min-height: 76px; color: #1e3325; font-size: 14px; }
 .marketing-faq-list details p { color: #617067; font-size: 13px; }
 .marketing-footer { min-height: 100px; padding-right: max(36px,calc((100vw - 1280px)/2)); padding-left: max(36px,calc((100vw - 1280px)/2)); border-color: #e1e8e2; }
-.marketing-footer { display: block; min-height: 0; padding: 42px max(36px,calc((100vw - 1420px)/2)) 0; overflow: hidden; border-top: 1px solid #dbe8de; background: #f0f7f1; color: #405247; }
-.marketing-footer > .marketing-footer-main { display: grid; grid-template-columns: minmax(210px,.9fr) minmax(0,3.1fr); gap: clamp(36px,6vw,86px); width: min(1420px,100%); margin: 0 auto; }
+.marketing-footer { display: block; min-height: 0; padding: clamp(42px,4.5vw,72px) max(5.5vw,calc((100vw - 1420px)/2)) 0; overflow: hidden; border-top: 1px solid #dbe8de; background: #eef6f0; color: #405247; }
+.marketing-footer > .marketing-footer-main { display: grid; grid-template-columns: 36.5% minmax(0,1fr); gap: 0; width: min(1420px,100%); margin: 0 auto; font-weight: 400; }
 .marketing-footer-brand { max-width: 280px; }
 .marketing-footer-brand-link { display: inline-flex; align-items: center; gap: 9px; color: #1d3325; font-size: 17px; font-weight: 750; letter-spacing: -.045em; text-decoration: none; }
 .marketing-footer-brand-mark { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 10px; background: #10b981; color: #f4fff7; }
-.marketing-footer-brand > p { margin: 13px 0 0; color: #66766b; font-size: 11px; line-height: 1.65; }
-.marketing-footer-desktop-links { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: clamp(18px,3vw,48px); }
-.marketing-footer-link-group h2 { margin: 2px 0 14px; color: #168b59; font-size: 10px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
-.marketing-footer-link-group ul,.marketing-footer-mobile-links ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.marketing-footer-link-group a,.marketing-footer-mobile-links a { color: #45584b; font-size: 11px; line-height: 1.4; text-decoration: none; transition: color .18s ease; }
+.marketing-footer-brand > p { margin: 13px 0 0; color: #596b60; font-size: 14px; line-height: 1.6; }
+.marketing-footer-brand .marketing-button { margin-top: 20px; }
+.marketing-footer-desktop-links { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px; }
+.marketing-footer-link-group h2 { margin: 2px 0 16px; color: #168b59; font-size: 11px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+.marketing-footer-link-group ul,.marketing-footer-mobile-links ul { display: grid; gap: 11px; margin: 0; padding: 0; list-style: none; }
+.marketing-footer-link-group a,.marketing-footer-mobile-links a { color: #45584b; font-size: 13px; line-height: 1.4; text-decoration: none; transition: color .18s ease; }
 .marketing-footer-link-group a:hover,.marketing-footer-mobile-links a:hover { color: #078a5d; }
 .marketing-footer-mobile-links { display: none; }
-.marketing-footer > .marketing-footer-bottom { display: flex; justify-content: space-between; gap: 20px; width: min(1420px,100%); margin: 30px auto 0; padding: 14px 0; border-top: 1px solid #dbe6dd; color: #718077; font-size: 9px; }
+.marketing-footer > .marketing-footer-bottom { display: flex; justify-content: space-between; gap: 20px; width: min(1420px,100%); margin: clamp(32px,3.6vw,56px) auto 0; padding: 18px 0 0; border-top: 1px solid #dbe6dd; color: #596b60; font-size: 11px; font-weight: 400; }
 @media(max-width:850px){
   .marketing-footer { padding: 32px 24px 0; }
   .marketing-footer > .marketing-footer-main { grid-template-columns: 1fr; gap: 28px; }
@@ -437,7 +438,6 @@
   .marketing-close { min-height: 410px; padding: 72px 18px; }
   .marketing-close h2 { font-size: 44px; }
   .marketing-faq { grid-template-columns: 1fr; gap: 35px; }
-  .marketing-footer { padding: 22px 18px; }
 }
 
 /* Keep the first view open; the compact glass navigation appears after scrolling. */
@@ -461,7 +461,7 @@
 }
 
 .marketing-workflows-image { width: 100%; border: 0; border-radius: 0; box-shadow: none; filter: drop-shadow(0 22px 28px #153f2615); }
-@media(max-width:520px){ .marketing-footer { padding: 20px 18px 0; } }
+@media(max-width:520px){ .marketing-footer { padding: 28px 22px 0; } }
 
 .marketing-footer > .marketing-footer-wordmark-wrap {
   display: block;

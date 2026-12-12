@@ -11,7 +11,7 @@ import { AuthError } from "./lib/auth.mjs";
 import "./purchases.css";
 
 export type PurchaseStatus = "draft" | "confirmed" | "partially_received" | "closed" | "cancelled";
-export type PurchaseFilters = { status: "all" | PurchaseStatus; limit: number; offset: number };
+export type PurchaseFilters = { status: "all" | "open" | PurchaseStatus; limit: number; offset: number };
 export type PurchaseLineInput = { productId: string; quantity: string; unitCostEstimate?: string | null };
 export type PurchaseOrderInput = { idempotencyKey?: string; supplierId: string; warehouseId: string; orderedOn: string; expectedOn?: string | null; lines: PurchaseLineInput[] };
 export type PurchaseReceiptLineInput = { purchaseOrderLineId: string; quantity: string; unitCost?: string | null; mrp?: string | null; batchNumber?: string | null; manufacturedAt?: string | null; expiresAt?: string | null };
@@ -38,9 +38,10 @@ function errorMessage(error: unknown) {
   return "The purchase action could not be completed. Check your connection and try again.";
 }
 
-export default function Purchases({ csvActions, orders, total, filters, loading, loadError, products, warehouses, canManageCosts, onFilter, onReload, onLoadOrder, onSearchSuppliers, onSaveOrder, onSetStatus, onReceive }: {
+export default function Purchases({ csvActions, orders, total, filters, loading, loadError, products, warehouses, canManageCosts, initialOrderId, onFilter, onReload, onLoadOrder, onSearchSuppliers, onSaveOrder, onSetStatus, onReceive }: {
   csvActions?: import("react").ReactNode;
   orders: PurchaseSummary[]; total: number; filters: PurchaseFilters; loading: boolean; loadError: string; products: Product[]; warehouses: WarehouseOption[]; canManageCosts: boolean;
+  initialOrderId?: string;
   onFilter: (filters: PurchaseFilters) => void; onReload: () => void; onLoadOrder: (id: string) => Promise<PurchaseOrder>;
   onSearchSuppliers: (filters: Partial<ContactFilters>) => Promise<Contact[]>;
   onSaveOrder: (input: PurchaseOrderInput, orderId?: string) => Promise<void>;
@@ -48,9 +49,9 @@ export default function Purchases({ csvActions, orders, total, filters, loading,
   onReceive: (orderId: string, input: PurchaseReceiptInput) => Promise<void>;
 }) {
   const { confirm } = useConfirmDialog();
-  const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "receive" | null>(null);
+  const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "receive" | null>(initialOrderId ? "detail" : null);
   const [editingId, setEditingId] = useState<string>();
-  const [selectedId, setSelectedId] = useState<string>();
+  const [selectedId, setSelectedId] = useState(initialOrderId);
   const [selectedOrder, setSelectedOrder] = useState<PurchaseOrder>();
   const [detailLoading, setDetailLoading] = useState(false);
   const [supplierSearch, setSupplierSearch] = useState("");
@@ -181,7 +182,7 @@ export default function Purchases({ csvActions, orders, total, filters, loading,
 
   return <>
     <div className="dash-page-heading purchase-heading"><div><p className="dash-eyebrow">SUPPLIER WORKFLOW</p><h1>Purchases</h1><p>Create supplier orders and record stock as deliveries arrive.</p></div><div className="product-heading-actions">{csvActions}<Button onClick={openNew} disabled={!products.length || !warehouses.length}><Plus size={15} />New purchase order</Button></div></div>
-    <div className="purchase-filters"><label><span>Status</span><select value={filters.status} onChange={(event) => onFilter({ ...filters, status: event.target.value as PurchaseFilters["status"], offset: 0 })}><option value="all">All orders</option>{statusOptions.map((status) => <option key={status} value={status}>{displayStatus(status)}</option>)}</select></label><span className="purchase-count">{total} {total === 1 ? "order" : "orders"}</span></div>
+    <div className="purchase-filters"><label><span>Status</span><select value={filters.status} onChange={(event) => onFilter({ ...filters, status: event.target.value as PurchaseFilters["status"], offset: 0 })}><option value="all">All orders</option><option value="open">To receive</option>{statusOptions.map((status) => <option key={status} value={status}>{displayStatus(status)}</option>)}</select></label><span className="purchase-count">{total} {total === 1 ? "order" : "orders"}</span></div>
     {loadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load purchases</h2><p>{loadError}</p><Button variant="ghost" onClick={onReload}>Try again</Button></section> : loading ? <ContentSkeleton label="Loading purchase orders" layout="table" rows={5} /> : orders.length === 0 ? <section className="dash-card purchase-empty"><Truck size={29} /><h2>No purchase orders yet</h2><p>Start a supplier order to track expected and received stock.</p><Button onClick={openNew} disabled={!products.length || !warehouses.length}><Plus size={15} />Create purchase order</Button></section> : <>
       <section className="purchase-list" aria-label="Purchase orders">{orders.map((order) => <article className="dash-card purchase-card" key={order.id}>
         <div className="purchase-card-icon"><Package size={17} /></div><div className="purchase-card-main"><strong>{order.orderNumber}</strong><span>{order.supplier.name}</span></div>

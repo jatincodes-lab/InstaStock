@@ -1,7 +1,7 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { createServer } from "vite";
 
-const origin = "https://instastock.vercel.app";
+const origin = "https://www.stockspace.in";
 const template = await readFile("dist/index.html", "utf8");
 const shell = template.replace("<head>", '<head><meta name="robots" content="noindex">');
 await writeFile("dist/app.html", shell);

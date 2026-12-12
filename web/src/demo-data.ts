@@ -195,9 +195,9 @@ export async function demoFetch(input: string, init: RequestInit = {}) {
           payments: money(total(invoices.flatMap((entry) => entry.payments).filter((entry) => entry.status === "posted" && entry.paidOn === date), (entry) => Number(entry.amount))) };
       });
       if (path.endsWith("/trend")) return reply({ salesTrend });
-      const lowStock = rows.filter((row) => row.availableQuantity <= 12).map((row) => ({ id: row.productId, name: row.name, warehouse: warehouse.name, branch: branch.name, quantity: String(row.availableQuantity), reorderPoint: "12" }));
+      const lowStock = rows.filter((row) => row.availableQuantity <= 12).map((row) => ({ id: row.productId, name: row.name, warehouseId: warehouse.id, warehouse: warehouse.name, branch: branch.name, quantity: String(row.availableQuantity), reorderPoint: "12" }));
       const toDispatch = orders.filter((entry) => ["confirmed", "partially_dispatched"].includes(entry.status)).map((entry) => ({ id: entry.id, number: entry.orderNumber, party: entry.customer.name, warehouse: warehouse.name, date: entry.orderedOn }));
-      const unpaidInvoices = invoices.filter((entry) => entry.paymentStatus !== "paid").map((entry) => ({ id: entry.id, number: entry.invoiceNumber, party: entry.customer.name, balanceDue: entry.totals.balanceDue, date: entry.dueOn ?? null, overdue: false }));
+      const unpaidInvoices = invoices.filter((entry) => entry.paymentStatus !== "paid").map((entry) => ({ id: entry.id, orderId: entry.order.id, number: entry.invoiceNumber, party: entry.customer.name, balanceDue: entry.totals.balanceDue, date: entry.dueOn ?? null, overdue: false }));
       return reply({ metrics: { salesTrend, branches: [], productsCount: rows.length, lowStockCount: lowStock.length, toReceiveCount: null, toDispatchCount: toDispatch.length,
         salesThisMonth: money(total(invoices.filter((entry) => entry.issuedOn.startsWith(today().slice(0, 7))), (entry) => Number(entry.totals.total))),
         paymentsThisMonth: money(total(invoices.flatMap((entry) => entry.payments).filter((entry) => entry.status === "posted" && entry.paidOn.startsWith(today().slice(0, 7))), (entry) => Number(entry.amount))),

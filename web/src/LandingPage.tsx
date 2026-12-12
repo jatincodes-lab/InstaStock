@@ -283,6 +283,7 @@ export default function LandingPage() {
         <div className="marketing-footer-brand">
           <a className="marketing-footer-brand-link" href="/" aria-label="StockSpace home"><span className="marketing-footer-brand-mark"><Package size={18} strokeWidth={2} /></span><span>StockSpace<span className="marketing-brand-dot">.</span></span></a>
           <p>Inventory that keeps the day in view. Stock, sales, invoices, and payments, all connected.</p>
+          <Button asChild variant="unstyled"><a className="marketing-button marketing-button--small" href={signupHref}>Start free</a></Button>
         </div>
         <nav className="marketing-footer-desktop-links" aria-label="Footer navigation">
           {footerLinkGroups.map((group) => <section className="marketing-footer-link-group" key={group.title}><h2>{group.title}</h2><ul>{group.links.map(([label, href]) => <li key={label}><a href={href}>{label}</a></li>)}</ul></section>)}

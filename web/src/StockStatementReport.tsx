@@ -114,7 +114,7 @@ function csvCell(value: string, protectFormula = false) {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
-export default function StockStatementReport({ tenantId, warehouses, currentWarehouseId }: { tenantId: string; warehouses: WarehouseOption[]; currentWarehouseId: string }) {
+export default function StockStatementReport({ tenantId, warehouses, currentWarehouseId, initialView = "all" }: { tenantId: string; warehouses: WarehouseOption[]; currentWarehouseId: string; initialView?: View }) {
   const [warehouseId, setWarehouseId] = useState(currentWarehouseId);
   const [from, setFrom] = useState(() => monthStart(today()));
   const [to, setTo] = useState(today);
@@ -123,7 +123,7 @@ export default function StockStatementReport({ tenantId, warehouses, currentWare
   const [calendarMonth, setCalendarMonth] = useState(() => monthStart(today()));
   const [draftFrom, setDraftFrom] = useState("");
   const [draftTo, setDraftTo] = useState("");
-  const [view, setView] = useState<View>("all");
+  const [view, setView] = useState<View>(initialView);
   const [sort, setSort] = useState<"attention" | "name" | "stock">("attention");
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");

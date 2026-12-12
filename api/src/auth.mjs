@@ -1940,7 +1940,7 @@ export async function createAuthApi(pool, options = {}) {
       for (const key of url.searchParams.keys()) if (!allowed.has(key) || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
       const status = url.searchParams.get("status") || "all";
       const limitText = url.searchParams.get("limit") || "50"; const offsetText = url.searchParams.get("offset") || "0";
-      if (!['all','draft','confirmed','partially_received','closed','cancelled'].includes(status) || !/^\d{1,3}$/.test(limitText) || !/^\d{1,7}$/.test(offsetText)) throw new HttpError(400, "validation_failed");
+      if (!['all','open','draft','confirmed','partially_received','closed','cancelled'].includes(status) || !/^\d{1,3}$/.test(limitText) || !/^\d{1,7}$/.test(offsetText)) throw new HttpError(400, "validation_failed");
       const limit = Number(limitText); const offset = Number(offsetText);
       if (limit < 1 || limit > 100 || offset > 1000000) throw new HttpError(400, "validation_failed");
       const result = await transaction(async (client) => {
@@ -1955,7 +1955,7 @@ export async function createAuthApi(pool, options = {}) {
         const [{ rows: [count] }, { rows }] = await Promise.all([
           client.query(
             `SELECT count(*)::int AS total FROM stockroom.purchase_orders po
-              WHERE po.tenant_id=$1 AND ($2='all' OR po.status=$2)
+              WHERE po.tenant_id=$1 AND ($2='all' OR ($2='open' AND po.status IN ('confirmed','partially_received')) OR po.status=$2)
                 AND ($3::boolean OR EXISTS(SELECT 1 FROM stockroom.warehouses w WHERE w.tenant_id=po.tenant_id AND w.id=po.warehouse_id AND
                   (EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes bs WHERE bs.tenant_id=w.tenant_id AND bs.membership_id=$4 AND bs.branch_id=w.branch_id)
                     OR EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ws WHERE ws.tenant_id=w.tenant_id AND ws.membership_id=$4 AND ws.warehouse_id=w.id))))`, params
@@ -1967,7 +1967,7 @@ export async function createAuthApi(pool, options = {}) {
                JOIN stockroom.contacts c ON c.tenant_id=po.tenant_id AND c.id=po.supplier_id
                JOIN stockroom.warehouses w ON w.tenant_id=po.tenant_id AND w.id=po.warehouse_id
                LEFT JOIN stockroom.purchase_order_lines pol ON pol.tenant_id=po.tenant_id AND pol.purchase_order_id=po.id
-              WHERE po.tenant_id=$1 AND ($2='all' OR po.status=$2)
+              WHERE po.tenant_id=$1 AND ($2='all' OR ($2='open' AND po.status IN ('confirmed','partially_received')) OR po.status=$2)
                 AND ($3::boolean OR EXISTS(SELECT 1 FROM stockroom.membership_branch_scopes bs WHERE bs.tenant_id=po.tenant_id AND bs.membership_id=$4 AND bs.branch_id=w.branch_id)
                   OR EXISTS(SELECT 1 FROM stockroom.membership_warehouse_scopes ws WHERE ws.tenant_id=po.tenant_id AND ws.membership_id=$4 AND ws.warehouse_id=w.id))
               GROUP BY po.id,c.id,w.id ORDER BY po.created_at DESC,po.id DESC LIMIT $5 OFFSET $6`, [...params, exporting ? EXPORT_LIMIT + 1 : limit, offset]
@@ -3410,7 +3410,7 @@ export async function createAuthApi(pool, options = {}) {
           );
           result.lowStockCount = row.total;
           const { rows: items } = await client.query(
-            `SELECT p.id,p.name,w.name AS warehouse_name,b.name AS branch_name,COALESCE(q.quantity,0)::text AS quantity,s.reorder_point::text AS reorder_point
+            `SELECT p.id,p.name,w.id AS warehouse_id,w.name AS warehouse_name,b.name AS branch_name,COALESCE(q.quantity,0)::text AS quantity,s.reorder_point::text AS reorder_point
                FROM stockroom.product_warehouse_settings s
                JOIN stockroom.warehouses w ON w.tenant_id=s.tenant_id AND w.id=s.warehouse_id AND w.status='active'
                JOIN stockroom.branches b ON b.tenant_id=w.tenant_id AND b.id=w.branch_id AND b.status='active'
@@ -3419,7 +3419,7 @@ export async function createAuthApi(pool, options = {}) {
               WHERE s.tenant_id=$1 AND ($2::uuid IS NULL OR s.warehouse_id=$2) AND COALESCE(q.quantity,0)<=s.reorder_point
               ORDER BY COALESCE(q.quantity,0)-s.reorder_point,p.name,w.name LIMIT 4`, [tenantId, locationId]
           );
-          result.attention.lowStock = items.map((item) => ({ id: item.id, name: item.name, warehouse: item.warehouse_name, branch: item.branch_name, quantity: item.quantity, reorderPoint: item.reorder_point }));
+          result.attention.lowStock = items.map((item) => ({ id: item.id, name: item.name, warehouseId: item.warehouse_id, warehouse: item.warehouse_name, branch: item.branch_name, quantity: item.quantity, reorderPoint: item.reorder_point }));
         }
         if (actor.permissions.has("invoices.read")) {
           const { rows: [row] } = await client.query(
@@ -3524,7 +3524,7 @@ export async function createAuthApi(pool, options = {}) {
         }
         if (actor.permissions.has("invoices.read")) {
           const { rows: items } = await client.query(
-            `SELECT i.id,i.invoice_number,c.name AS party_name,i.due_on::text AS due_on,
+            `SELECT i.id,i.sales_order_id,i.invoice_number,c.name AS party_name,i.due_on::text AS due_on,
                     greatest(i.total-COALESCE(p.paid,0),0)::numeric(18,2)::text AS balance_due,
                     COALESCE(i.due_on < (now() AT TIME ZONE 'Asia/Kolkata')::date,false) AS overdue
                FROM stockroom.sales_invoices i
@@ -3535,7 +3535,7 @@ export async function createAuthApi(pool, options = {}) {
                 AND i.total>COALESCE(p.paid,0)
               ORDER BY COALESCE(i.due_on < (now() AT TIME ZONE 'Asia/Kolkata')::date,false) DESC,i.due_on NULLS LAST,i.issued_on LIMIT 4`, [tenantId, locationId]
           );
-          result.attention.unpaidInvoices = items.map((item) => ({ id: item.id, number: item.invoice_number, party: item.party_name, balanceDue: item.balance_due, date: item.due_on, overdue: item.overdue }));
+          result.attention.unpaidInvoices = items.map((item) => ({ id: item.id, orderId: item.sales_order_id, number: item.invoice_number, party: item.party_name, balanceDue: item.balance_due, date: item.due_on, overdue: item.overdue }));
         }
         if (allLocations && actor.permissions.has("sales.read")) {
           const { rows } = await client.query(
