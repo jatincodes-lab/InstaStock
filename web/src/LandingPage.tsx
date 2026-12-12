@@ -134,14 +134,14 @@ export default function LandingPage() {
       const heroVisual = page.querySelector<HTMLElement>(".marketing-hero-visual");
       if (!heroStage || !heroVisual) return;
 
-      gsap.fromTo(heroVisual, { y: 36 }, {
+      gsap.fromTo(heroVisual, { y: 260 }, {
         y: 0,
         ease: "none",
         scrollTrigger: {
           trigger: heroStage,
           start: () => Math.max(48, heroStage.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.75),
           end: () => "+=" + Math.round(window.innerHeight * 0.28),
-          scrub: 0.25,
+          scrub: true,
         },
       });
     });
@@ -177,7 +177,7 @@ export default function LandingPage() {
 
     <section className="marketing-hero" aria-labelledby="marketing-title">
       <div className="marketing-hero-copy">
-        <h1 id="marketing-title">Inventory management for small businesses.</h1>
+        <h1 id="marketing-title">Inventory management<br />for <em>small businesses.</em></h1>
         <p className="hero-description">See what’s available at each warehouse, what’s waiting to ship, and which invoices are still unpaid.</p>
       </div>
 
