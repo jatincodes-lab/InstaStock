@@ -600,7 +600,7 @@ export default function Dashboard({ workspace, onSignOut, demo = false }: { work
       rows: overviewMetrics?.attention.lowStock.map((item) => ({
         key: `${item.id}:${item.warehouseId ?? `${item.branch}:${item.warehouse}`}`,
         title: item.name,
-        detail: `${item.branch} ? ${item.warehouse} ? ${Number(item.quantity).toLocaleString("en-IN")} on hand, reorder at ${Number(item.reorderPoint).toLocaleString("en-IN")}`,
+        detail: `${item.branch} · ${item.warehouse} · ${Number(item.quantity).toLocaleString("en-IN")} on hand, reorder at ${Number(item.reorderPoint).toLocaleString("en-IN")}`,
         action: "View stock", open: () => void openAttentionStock(item),
       })),
     },
@@ -610,8 +610,8 @@ export default function Dashboard({ workspace, onSignOut, demo = false }: { work
       empty: "No sales orders are waiting to dispatch.",
       viewAll: canOpenSales ? () => void openAttentionOrders("Sales") : undefined,
       rows: overviewMetrics?.attention.toDispatch.map((item) => ({
-        key: item.id, title: [item.number, item.party].filter(Boolean).join(" ? "),
-        detail: `${item.warehouse} ? ${item.date ? `Ordered ${formatShortDate(item.date)}` : "No order date"}`,
+        key: item.id, title: [item.number, item.party].filter(Boolean).join(" · "),
+        detail: `${item.warehouse} · ${item.date ? `Ordered ${formatShortDate(item.date)}` : "No order date"}`,
         action: "View order", open: canOpenSales ? () => void openSalesOrderFromDashboard(item.id) : undefined,
       })),
     },
@@ -621,8 +621,8 @@ export default function Dashboard({ workspace, onSignOut, demo = false }: { work
       empty: "No purchase orders are waiting to receive.",
       viewAll: canOpenPurchases ? () => void openAttentionOrders("Purchases") : undefined,
       rows: overviewMetrics?.attention.toReceive.map((item) => ({
-        key: item.id, title: [item.number, item.party].filter(Boolean).join(" ? "),
-        detail: `${item.warehouse} ? ${item.date ? `Expected ${formatShortDate(item.date)}` : "No expected date"}`,
+        key: item.id, title: [item.number, item.party].filter(Boolean).join(" · "),
+        detail: `${item.warehouse} · ${item.date ? `Expected ${formatShortDate(item.date)}` : "No expected date"}`,
         action: "View purchase", open: canOpenPurchases ? () => void openAttentionOrders("Purchases", item.id) : undefined,
       })),
     },
@@ -634,8 +634,8 @@ export default function Dashboard({ workspace, onSignOut, demo = false }: { work
       rows: unpaidPreview.map((item) => {
         const orderId = item.orderId;
         return {
-          key: item.id, title: [item.number, item.party].filter(Boolean).join(" ? "),
-          detail: `${formatMoney(item.balanceDue)} outstanding ? ${item.overdue ? "Overdue" : item.date ? `Due ${formatShortDate(item.date)}` : "No due date"}`,
+          key: item.id, title: [item.number, item.party].filter(Boolean).join(" · "),
+          detail: `${formatMoney(item.balanceDue)} outstanding · ${item.overdue ? "Overdue" : item.date ? `Due ${formatShortDate(item.date)}` : "No due date"}`,
           action: canRecordAttentionPayment && canOpenSales && orderId ? "Record payment" : "View invoice",
           open: canOpenSales && orderId
             ? () => void openInvoiceFromSalesReport(orderId, item.id, canRecordAttentionPayment ? "payment" : "open")
@@ -697,7 +697,7 @@ export default function Dashboard({ workspace, onSignOut, demo = false }: { work
                 {attentionGroups.map(({ title, count, icon: Icon, empty, viewAll, rows }) => (
                   <section className="overview-attention-group" key={title}>
                     <header className="overview-attention-heading">
-                      <h3>{title} <span data-active={Boolean(rows?.length)}>{count?.toLocaleString("en-IN") ?? "?"}</span></h3>
+                      <h3>{title} <span data-active={Boolean(rows?.length)}>{count?.toLocaleString("en-IN") ?? "—"}</span></h3>
                       {viewAll && Boolean(rows?.length) && <Button variant="link" type="button" className="overview-attention-action" aria-label={`View all: ${title}`} onClick={viewAll}>View all <ChevronRight size={13} aria-hidden="true" /></Button>}
                     </header>
                     {overviewInitialLoading ? <div className="overview-attention-skeleton">{[0, 1, 2].map((item) => <Skeleton className="overview-skeleton" key={item} />)}</div>
