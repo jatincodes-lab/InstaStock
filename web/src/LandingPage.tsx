@@ -255,7 +255,7 @@ export default function LandingPage() {
         <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Starter</p><h3>₹499 <span>/ month</span></h3><p className="marketing-plan-for">₹4,999 per year · save ₹989</p><ul><li>5 team members</li><li>5,000 active products</li><li>3,000 invoices per month</li><li>1 branch · 3 warehouses</li></ul><p className="marketing-plan-coming">Paid plans coming soon</p></article>
         <article className="marketing-plan marketing-plan--featured" data-marketing-stagger-item><p className="marketing-plan-name">Business <span>POPULAR</span></p><h3>₹1,499 <span>/ month</span></h3><p className="marketing-plan-for">₹14,999 per year · save ₹2,989</p><ul><li>20 team members</li><li>Unlimited active products</li><li>Unlimited invoices*</li><li>5 branches · 10 warehouses</li></ul><p className="marketing-plan-coming">Paid plans coming soon</p></article>
       </div>
-      <p className="marketing-pricing-footnote">*Unlimited invoices are subject to fair use. Prices are shown before GST.</p>
+      <p className="marketing-pricing-footnote"><a href="/free-inventory-software">See what StockSpace Free includes</a>. *Unlimited invoices are subject to fair use. Prices are shown before GST.</p>
     </section>
 
     <section className="marketing-close">
