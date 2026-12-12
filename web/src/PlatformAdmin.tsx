@@ -1,9 +1,10 @@
 import { ContentSkeleton, WorkspaceSkeleton } from "./components/ui/skeleton";
 import { useEffect, useState, type FormEvent } from "react";
-import { Activity, ArrowUpRight, Building2, CreditCard, LogOut, RefreshCw, Users } from "lucide-react";
+import { Activity, ArrowRight, ArrowUpRight, Building2, ChevronLeft, ChevronRight, ClipboardList, CreditCard, LogOut, RefreshCw, Search, Users } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
+import { ConfirmDialogProvider, useConfirmDialog } from "./components/ConfirmDialog";
 import { AuthError, createAuthClient, type PlatformAdminUser, type PlatformAdminWorkspace, type PlanTier, type UpgradeRequest } from "./lib/auth.mjs";
 import "./platform-admin.css";
 
@@ -11,19 +12,35 @@ const auth = createAuthClient();
 type Section = "Overview" | "Workspaces" | "Users" | "Plans" | "Upgrade requests" | "Admin activity";
 const sections: Array<{ name: Section; icon: typeof Building2 }> = [
   { name: "Overview", icon: Activity }, { name: "Workspaces", icon: Building2 }, { name: "Users", icon: Users },
-  { name: "Plans", icon: CreditCard }, { name: "Upgrade requests", icon: ArrowUpRight }, { name: "Admin activity", icon: RefreshCw },
+  { name: "Upgrade requests", icon: ClipboardList }, { name: "Plans", icon: CreditCard }, { name: "Admin activity", icon: Activity },
 ];
+const descriptions: Record<Section, string> = {
+  Overview: "Monitor workspace activity and see which upgrade requests need attention.",
+  Workspaces: "Find a workspace, check its usage, and manage its plan.",
+  Users: "Find users and review their workspace access and sign-in activity.",
+  Plans: "Compare pricing and limits across the available plans.",
+  "Upgrade requests": "Review customer requests, record follow-ups, and assign upgrades.",
+  "Admin activity": "Review actions taken by platform admins.",
+};
+const pageSize = 25;
 const planLabels: Record<string, string> = { free: "Free", starter: "Starter", business: "Business" };
 const statusNext: Record<UpgradeRequest["status"], UpgradeRequest["status"][]> = { new: ["contacted", "closed"], contacted: ["offer_sent", "upgraded", "closed"], offer_sent: ["upgraded", "closed"], upgraded: [], closed: [] };
 const money = (value: number) => value === 0 ? "Free" : `₹${value.toLocaleString("en-IN")}`;
 const formatDate = (value: string | null) => value ? new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "Never";
 
 export default function PlatformAdmin() {
+  return <ConfirmDialogProvider><PlatformAdminPanel /></ConfirmDialogProvider>;
+}
+
+function PlatformAdminPanel() {
+  const { confirm } = useConfirmDialog();
   const [admin, setAdmin] = useState<{ id: string; email: string } | null>(null);
   const [checking, setChecking] = useState(true); const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState(""); const [pending, setPending] = useState(false);
   const [section, setSection] = useState<Section>("Overview"); const [reload, setReload] = useState(0);
-  const [loading, setLoading] = useState(false); const [error, setError] = useState(""); const [search, setSearch] = useState(""); const [status, setStatus] = useState("");
+  const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [search, setSearch] = useState(""); const [status, setStatus] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [offset, setOffset] = useState(0);
   const [overview, setOverview] = useState<Record<string, number> | null>(null);
   const [workspaces, setWorkspaces] = useState<PlatformAdminWorkspace[]>([]); const [users, setUsers] = useState<PlatformAdminUser[]>([]);
   const [plans, setPlans] = useState<PlanTier[]>([]); const [requests, setRequests] = useState<UpgradeRequest[]>([]);
@@ -34,8 +51,8 @@ export default function PlatformAdmin() {
 
   useEffect(() => {
     if (!admin) return;
-    let active = true; setLoading(true); setError("");
-    const filters = { q: search.trim(), status, limit: 50, offset: 0 };
+    let active = true; setLoading(true); setError(""); setLoadFailed(false);
+    const filters = { q: search.trim(), status, limit: pageSize + 1, offset };
     const task = async () => {
       try {
         if (section === "Overview") {
@@ -50,13 +67,20 @@ export default function PlatformAdmin() {
         } else if (section === "Upgrade requests") {
           const value = await auth.platformAdminUpgradeRequests(filters); if (active) setRequests(value);
         } else {
-          const value = await auth.platformAdminActivity({ limit: 100 }); if (active) setEvents(value);
+          const value = await auth.platformAdminActivity({ limit: pageSize + 1, offset }); if (active) setEvents(value);
         }
-      } catch { if (active) setError("Could not load this section. Refresh and try again."); }
+      } catch {
+        if (active) { setLoadFailed(true); setError("Could not load this section. Refresh and try again."); }
+      }
       finally { if (active) setLoading(false); }
     };
     void task(); return () => { active = false; };
-  }, [admin, section, reload, search, status]);
+  }, [admin, section, reload, search, status, offset]);
+
+  function openSection(next: Section, requestStatus = "") {
+    if (next === section && requestStatus === status) return;
+    setSection(next); setSearch(""); setStatus(requestStatus); setOffset(0); setLoading(true);
+  }
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setPending(true); setLoginError("");
@@ -67,18 +91,22 @@ export default function PlatformAdmin() {
     } finally { setPending(false); }
   }
 
-  async function signOut() { try { await auth.logout(); } finally { setAdmin(null); setSection("Overview"); } }
+  async function signOut() { try { await auth.logout(); } finally { setAdmin(null); openSection("Overview"); } }
 
   async function updateRequest(item: UpgradeRequest, next: UpgradeRequest["status"]) {
-    if (next === "upgraded" && !window.confirm(`Assign the ${planLabels[item.requestedPlan]} plan to ${item.workspace}?`)) return;
+    if (next === "upgraded" && !await confirm({ title: "Upgrade workspace?", message: `Assign the ${planLabels[item.requestedPlan]} plan to ${item.workspace}.`, confirmLabel: "Assign plan" })) return;
     setSavingId(item.id); setError("");
-    try { await auth.platformAdminUpdateUpgradeRequest(item.id, next, notes[item.id] ?? item.adminNotes); setReload((value) => value + 1); }
+    try {
+      await auth.platformAdminUpdateUpgradeRequest(item.id, next, notes[item.id] ?? item.adminNotes);
+      if (item.status === "new") setOverview((current) => current && { ...current, new_requests: Math.max(0, current.new_requests - 1) });
+      setReload((value) => value + 1);
+    }
     catch { setError("Could not update this request. Refresh and try again."); }
     finally { setSavingId(""); }
   }
 
   async function setPlan(workspace: PlatformAdminWorkspace, planKey: PlanTier["key"]) {
-    if (workspace.plan === planKey || !window.confirm(`Change ${workspace.name} from ${planLabels[workspace.plan]} to ${planLabels[planKey]}?`)) return;
+    if (workspace.plan === planKey || !await confirm({ title: "Change workspace plan?", message: `Change ${workspace.name} from ${planLabels[workspace.plan]} to ${planLabels[planKey]}.`, confirmLabel: "Change plan" })) return;
     setSavingId(workspace.id); setError("");
     try { await auth.platformAdminSetPlan(workspace.id, planKey); setReload((value) => value + 1); }
     catch { setError("Could not change the workspace plan. Refresh and try again."); }
@@ -86,29 +114,140 @@ export default function PlatformAdmin() {
   }
 
   if (checking) return <WorkspaceSkeleton label="Checking platform access" />;
-  if (!admin) return <main className="platform-admin-login"><section className="platform-admin-login-card"><a className="platform-admin-brand" href="/">StockSpace<span>.</span></a><p className="platform-admin-eyebrow">RESTRICTED ACCESS</p><h1>Platform admin</h1><p>Sign in with an enabled platform admin account.</p><form onSubmit={(event) => void signIn(event)}><div><Label htmlFor="platform-admin-email">Email</Label><Input id="platform-admin-email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></div><div><Label htmlFor="platform-admin-password">Password</Label><Input id="platform-admin-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></div>{loginError && <p className="platform-admin-error" role="alert">{loginError}</p>}<Button type="submit" disabled={pending}>{pending ? "Signing in…" : "Sign in"}</Button></form></section></main>;
-
-  return <main className="platform-admin-shell">
-    <aside className="platform-admin-sidebar"><a className="platform-admin-brand" href="/">StockSpace<span>.</span></a><p className="platform-admin-eyebrow">PLATFORM</p><nav aria-label="Platform admin navigation">{sections.map(({ name, icon: Icon }) => <Button variant="unstyled" type="button" key={name} className={section === name ? "is-active" : ""} onClick={() => { setSection(name); setSearch(""); setStatus(""); }}><Icon size={17} />{name}{name === "Upgrade requests" && overview?.new_requests ? <span>{overview.new_requests}</span> : null}</Button>)}</nav><div className="platform-admin-account"><span>{admin.email.slice(0, 1).toUpperCase()}</span><div><strong>{admin.email}</strong><small>Platform admin</small></div><Button variant="unstyled" type="button" onClick={() => void signOut()} aria-label="Sign out"><LogOut size={16} /></Button></div></aside>
-    <section className="platform-admin-main"><header className="platform-admin-topbar"><div><span>StockSpace</span><b>/</b><strong>{section}</strong></div><Button type="button" variant="ghost" onClick={() => setReload((value) => value + 1)} disabled={loading}><RefreshCw size={14} />Refresh</Button></header>
-      <div className="platform-admin-content"><div className="platform-admin-title"><div><p className="platform-admin-eyebrow">SUPER ADMIN</p><h1>{section}</h1><p>Manage workspaces, plans, and upgrade interest.</p></div>{["Workspaces", "Users", "Upgrade requests"].includes(section) && <Input aria-label={`Search ${section.toLowerCase()}`} placeholder={section === "Users" ? "Search email" : "Search business or email"} value={search} onChange={(event) => setSearch(event.target.value)} />}</div>
-        {error && <p className="platform-admin-error" role="alert">{error}</p>}{loading && <ContentSkeleton label="Loading" layout="table" rows={5} />}
-        {section === "Overview" && overview && <>
-          <div className="platform-admin-metrics">{[["Workspaces", overview.workspaces], ["Active workspaces", overview.active_workspaces], ["Active users", overview.active_users], ["Open upgrade requests", overview.open_requests]].map(([label, value]) => <article className="platform-admin-card" key={label}><span>{label}</span><strong>{Number(value).toLocaleString("en-IN")}</strong></article>)}</div>
-          <section className="platform-admin-card platform-admin-plan-summary"><div><h2>Plan distribution</h2><p>Current workspace assignments</p></div><div>{[["Free", overview.free_workspaces], ["Starter", overview.starter_workspaces], ["Business", overview.business_workspaces]].map(([name, value]) => <span key={name}>{name}<strong>{Number(value).toLocaleString("en-IN")}</strong></span>)}</div></section>
-          <section className="platform-admin-card"><div className="platform-admin-section-head"><div><h2>Recent upgrade requests</h2><p>{overview.new_requests} new requests need attention.</p></div><Button type="button" variant="ghost" onClick={() => setSection("Upgrade requests")}>View requests<ArrowUpRight size={14} /></Button></div><RequestList requests={requests.slice(0, 6)} notes={notes} setNotes={setNotes} savingId={savingId} onUpdate={updateRequest} /></section>
-        </>}
-        {section === "Workspaces" && <section className="platform-admin-card platform-admin-table-wrap"><table><thead><tr><th>Workspace</th><th>Owner</th><th>Status</th><th>Plan</th><th>Usage</th><th>Joined</th></tr></thead><tbody>{workspaces.map((workspace) => <tr key={workspace.id}><td><strong>{workspace.name}</strong><small>{workspace.id}</small></td><td>{workspace.ownerEmail || "—"}</td><td><span className={`platform-status status-${workspace.status}`}>{workspace.status}</span></td><td><select aria-label={`Plan for ${workspace.name}`} value={workspace.plan} disabled={savingId === workspace.id} onChange={(event) => void setPlan(workspace, event.target.value as PlanTier["key"])}>{plans.map((plan) => <option key={plan.key} value={plan.key}>{plan.name}</option>)}</select></td><td>{workspace.usage.activeMembers} team · {workspace.usage.activeProducts} products</td><td>{formatDate(workspace.createdAt)}</td></tr>)}</tbody></table>{!workspaces.length && !loading && <p className="platform-admin-empty">No workspaces found.</p>}</section>}
-        {section === "Users" && <section className="platform-admin-card platform-admin-table-wrap"><table><thead><tr><th>User</th><th>Status</th><th>Workspaces</th><th>Last login</th><th>Failed logins / 30d</th><th>Active sessions</th></tr></thead><tbody>{users.map((user) => <tr key={user.id}><td><strong>{user.email}</strong><small>{user.googleConnected ? "Password + Google sign-in" : "Password sign-in"}</small></td><td><span className={`platform-status status-${user.status}`}>{user.status}</span></td><td>{user.memberships.map((membership) => `${membership.workspace} · ${membership.role.replaceAll("_", " ")}`).join(", ") || "No active workspace"}</td><td>{formatDate(user.lastLogin)}</td><td>{user.failedLogins30d}</td><td>{user.activeSessions}</td></tr>)}</tbody></table>{!users.length && !loading && <p className="platform-admin-empty">No users found.</p>}</section>}
-        {section === "Plans" && <div className="platform-admin-plan-grid">{plans.map((plan) => <article className="platform-admin-card" key={plan.key}><p className="platform-admin-eyebrow">{plan.key === "business" ? "POPULAR" : "PLAN"}</p><h2>{plan.name}</h2><strong className="platform-admin-price">{money(plan.monthlyPrice)}<small>{plan.monthlyPrice ? " / month" : " forever"}</small></strong><p>{plan.monthlyPrice ? `${money(plan.annualPrice)} per year · before GST` : "For shops getting started"}</p><ul><li>{plan.teamMembers} team members</li><li>{plan.activeProducts === null ? "Unlimited" : plan.activeProducts.toLocaleString("en-IN")} active products</li><li>{plan.monthlyInvoices === null ? "Unlimited" : plan.monthlyInvoices.toLocaleString("en-IN")} invoices / month</li><li>{plan.branches} branches · {plan.warehouses} warehouses</li></ul></article>)}</div>}
-        {section === "Upgrade requests" && <section className="platform-admin-card"><div className="platform-admin-request-filters"><label>Status<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{["new", "contacted", "offer_sent", "upgraded", "closed"].map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}</select></label><span>{requests.length} requests</span></div><RequestList requests={requests} notes={notes} setNotes={setNotes} savingId={savingId} onUpdate={updateRequest} /></section>}
-        {section === "Admin activity" && <section className="platform-admin-card platform-admin-table-wrap"><table><thead><tr><th>Admin</th><th>Action</th><th>Workspace</th><th>Details</th><th>Date</th></tr></thead><tbody>{events.map((event) => <tr key={event.id}><td>{event.admin_email}</td><td>{event.action.replaceAll(".", " ")}</td><td>{event.workspace || "Platform"}</td><td>{JSON.stringify(event.details)}</td><td>{formatDate(event.occurred_at)}</td></tr>)}</tbody></table>{!events.length && !loading && <p className="platform-admin-empty">No admin activity yet.</p>}</section>}
-      </div>
+  if (!admin) return <main className="platform-admin-login">
+    <section className="platform-admin-login-card">
+      <a className="platform-admin-brand" href="/"><img src="/stockspace-mark-small.svg" alt="" width="34" height="34" />StockSpace</a>
+      <div><h1>Super Admin</h1><p>Sign in with your platform admin account.</p></div>
+      <form onSubmit={(event) => void signIn(event)}>
+        <div><Label htmlFor="platform-admin-email">Email</Label><Input id="platform-admin-email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
+        <div><Label htmlFor="platform-admin-password">Password</Label><Input id="platform-admin-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></div>
+        {loginError && <p className="platform-admin-error" role="alert">{loginError}</p>}
+        <Button type="submit" disabled={pending}>{pending ? "Signing in…" : "Sign in"}<ArrowRight size={16} /></Button>
+      </form>
     </section>
   </main>;
+
+  const searchable = section === "Workspaces" || section === "Users" || section === "Upgrade requests";
+  const rowCount = section === "Workspaces" ? workspaces.length : section === "Users" ? users.length
+    : section === "Upgrade requests" ? requests.length : section === "Admin activity" ? events.length : 0;
+  const hasNextPage = rowCount > pageSize;
+  const refresh = () => { setLoading(true); setReload((value) => value + 1); };
+
+  return <div className="platform-admin-shell">
+    <a className="platform-admin-skip" href="#platform-admin-content">Skip to content</a>
+    <aside className="platform-admin-sidebar">
+      <a className="platform-admin-brand" href="/"><img src="/stockspace-mark-small.svg" alt="" width="34" height="34" /><span>StockSpace<small>Super Admin</small></span></a>
+      <nav aria-label="Super Admin navigation">
+        {sections.map(({ name, icon: Icon }) => <Button variant="unstyled" type="button" key={name} aria-current={section === name ? "page" : undefined} onClick={() => openSection(name)}>
+          <Icon size={18} strokeWidth={1.8} />{name}
+          {name === "Upgrade requests" && !!overview?.new_requests && <span>{overview.new_requests}</span>}
+        </Button>)}
+      </nav>
+      <div className="platform-admin-account">
+        <span aria-hidden="true">{admin.email.charAt(0).toUpperCase()}</span>
+        <strong title={admin.email}>{admin.email}</strong>
+        <Button variant="unstyled" type="button" onClick={() => void signOut()} aria-label="Sign out" title="Sign out"><LogOut size={17} /></Button>
+      </div>
+    </aside>
+    <main id="platform-admin-content" className="platform-admin-main" tabIndex={-1}>
+      <div className="platform-admin-content">
+        <header className="platform-admin-title">
+          <div><h1>{section}</h1><p>{descriptions[section]}</p></div>
+          <Button className="platform-admin-outline" type="button" variant="ghost" onClick={refresh} disabled={loading}><RefreshCw size={15} />Refresh</Button>
+        </header>
+        {searchable && <div className="platform-admin-toolbar">
+          <label className="platform-admin-search"><Search size={17} aria-hidden="true" /><Input type="search" aria-label={`Search ${section.toLowerCase()}`} placeholder={section === "Users" ? "Search by email" : "Search by workspace or email"} maxLength={100} value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); setLoading(true); }} /></label>
+          {section === "Upgrade requests" && <label className="platform-admin-filter">Status<select value={status} onChange={(event) => { setStatus(event.target.value); setOffset(0); setLoading(true); }}>
+            <option value="">All statuses</option><option value="new">New</option><option value="contacted">Contacted</option><option value="offer_sent">Offer sent</option><option value="upgraded">Upgraded</option><option value="closed">Closed</option>
+          </select></label>}
+        </div>}
+        {error && <p className="platform-admin-error" role="alert">{error}</p>}
+        {loading ? <div className="platform-admin-card"><ContentSkeleton label={`Loading ${section.toLowerCase()}`} rows={5} /></div> : !loadFailed && <>
+          {section === "Overview" && overview && <>
+            <section className="platform-admin-attention" aria-label="Upgrade requests">
+              <div><span><ClipboardList size={16} />Upgrade requests</span><h2>{overview.new_requests ? `${overview.new_requests.toLocaleString("en-IN")} ${overview.new_requests === 1 ? "request needs" : "requests need"} review` : "No new requests"}</h2><p>{overview.open_requests.toLocaleString("en-IN")} open across all workspaces</p></div>
+              <Button className="platform-admin-attention-action" type="button" variant="unstyled" onClick={() => openSection("Upgrade requests", overview.new_requests ? "new" : "")}>{overview.new_requests ? "Review new requests" : "View requests"}<ArrowRight size={17} /></Button>
+            </section>
+            <div className="platform-admin-metrics">
+              {([["Workspaces", overview.workspaces, Building2, "Workspaces"], ["Active workspaces", overview.active_workspaces, Activity, "Workspaces"], ["Active users", overview.active_users, Users, "Users"], ["Open upgrade requests", overview.open_requests, ClipboardList, "Upgrade requests"]] as const).map(([label, value, Icon, destination]) =>
+                <button className="platform-admin-card platform-admin-metric" type="button" key={label} onClick={() => openSection(destination)}><span><Icon size={17} />{label}</span><strong>{value.toLocaleString("en-IN")}</strong></button>)}
+            </div>
+            <div className="platform-admin-overview-grid">
+              <section className="platform-admin-card">
+                <div className="platform-admin-section-head"><h2>Recent upgrade requests</h2><Button type="button" variant="ghost" onClick={() => openSection("Upgrade requests")}>View all<ArrowUpRight size={15} /></Button></div>
+                {requests.length ? <ul className="platform-admin-recent">{requests.map((request) => <li key={request.id}><button type="button" onClick={() => { openSection("Upgrade requests"); setSearch(request.workspace.slice(0, 100)); }}>
+                  <span><strong>{request.workspace}</strong><small>{planLabels[request.currentPlan]} → {planLabels[request.requestedPlan]}</small></span><Status value={request.status} /><ChevronRight size={16} aria-hidden="true" />
+                </button></li>)}</ul> : <p className="platform-admin-empty">No upgrade requests yet.</p>}
+              </section>
+              <section className="platform-admin-card">
+                <div className="platform-admin-section-head"><h2>Plan distribution</h2><Button type="button" variant="ghost" onClick={() => openSection("Plans")}>View plans<ArrowUpRight size={15} /></Button></div>
+                <dl className="platform-admin-distribution">{[["Free", overview.free_workspaces], ["Starter", overview.starter_workspaces], ["Business", overview.business_workspaces]].map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{Number(count).toLocaleString("en-IN")}</dd></div>)}</dl>
+              </section>
+            </div>
+          </>}
+          {section === "Workspaces" && <section className="platform-admin-card platform-admin-table-wrap" aria-label="Workspace list" tabIndex={0}>
+            <table><thead><tr><th>Workspace</th><th>Owner</th><th>Status</th><th>Plan</th><th>Usage</th><th>Created</th></tr></thead><tbody>
+              {workspaces.slice(0, pageSize).map((workspace) => <tr key={workspace.id}>
+                <th scope="row"><strong>{workspace.name}</strong><small>{workspace.id}</small></th><td>{workspace.ownerEmail || "—"}</td><td><Status value={workspace.status} /></td>
+                <td><select aria-label={`Plan for ${workspace.name}`} value={workspace.plan} disabled={!!savingId} onChange={(event) => void setPlan(workspace, event.target.value as PlanTier["key"])}>{plans.map((plan) => <option key={plan.key} value={plan.key}>{plan.name}</option>)}</select></td>
+                <td>{workspace.usage.activeMembers} team · {workspace.usage.activeProducts} products</td><td><time dateTime={workspace.createdAt}>{formatDate(workspace.createdAt)}</time></td>
+              </tr>)}
+            </tbody></table>
+            {!workspaces.length && !error && <p className="platform-admin-empty">{search ? "No workspaces match your search." : "No workspaces found."}</p>}
+          </section>}
+          {section === "Users" && <section className="platform-admin-card platform-admin-table-wrap" aria-label="User list" tabIndex={0}>
+            <table><thead><tr><th>User</th><th>Status</th><th>Workspaces</th><th>Last login</th><th>Failed logins / 30 days</th><th>Active sessions</th></tr></thead><tbody>
+              {users.slice(0, pageSize).map((user) => <tr key={user.id}>
+                <th scope="row"><strong>{user.email}</strong><small>{user.googleConnected ? "Google connected" : "Password sign-in"}</small></th><td><Status value={user.status} /></td>
+                <td>{user.memberships.map((membership) => `${membership.workspace} · ${membership.role.replaceAll("_", " ")}`).join(", ") || "No active workspace"}</td>
+                <td>{formatDate(user.lastLogin)}</td><td>{user.failedLogins30d}</td><td>{user.activeSessions}</td>
+              </tr>)}
+            </tbody></table>
+            {!users.length && !error && <p className="platform-admin-empty">{search ? "No users match your search." : "No users found."}</p>}
+          </section>}
+          {section === "Plans" && <div className="platform-admin-plan-grid">
+            {plans.map((plan) => <article className="platform-admin-card" key={plan.key}><h2>{plan.name}</h2>
+              <strong className="platform-admin-price">{money(plan.monthlyPrice)}{plan.monthlyPrice > 0 && <small> / month</small>}</strong>
+              {plan.monthlyPrice > 0 && <p>{money(plan.annualPrice)} per year · before GST</p>}
+              <dl className="platform-admin-distribution"><div><dt>Team members</dt><dd>{plan.teamMembers}</dd></div><div><dt>Active products</dt><dd>{plan.activeProducts?.toLocaleString("en-IN") ?? "Unlimited"}</dd></div><div><dt>Monthly invoices</dt><dd>{plan.monthlyInvoices?.toLocaleString("en-IN") ?? "Unlimited"}</dd></div><div><dt>Branches</dt><dd>{plan.branches}</dd></div><div><dt>Warehouses</dt><dd>{plan.warehouses}</dd></div></dl>
+            </article>)}
+          </div>}
+          {section === "Upgrade requests" && <RequestList requests={requests.slice(0, pageSize)} notes={notes} setNotes={setNotes} savingId={savingId} onUpdate={updateRequest} />}
+          {section === "Admin activity" && <section className="platform-admin-card platform-admin-table-wrap" aria-label="Admin activity log" tabIndex={0}>
+            <table><thead><tr><th>Action</th><th>Workspace</th><th>Admin</th><th>Date</th><th>Details</th></tr></thead><tbody>
+              {events.slice(0, pageSize).map((event) => <tr key={event.id}>
+                <th scope="row"><strong>{event.action.replace(/[._]/g, " ")}</strong></th><td>{event.workspace || "Platform"}</td><td>{event.admin_email}</td><td>{formatDate(event.occurred_at)}</td>
+                <td>{Object.keys(event.details).length ? <details className="platform-admin-audit-details"><summary>View details</summary><dl>{Object.entries(event.details).map(([key, value]) => <div key={key}><dt>{key.replaceAll("_", " ")}</dt><dd>{value != null && typeof value === "object" ? JSON.stringify(value) : String(value ?? "—")}</dd></div>)}</dl></details> : "—"}</td>
+              </tr>)}
+            </tbody></table>
+            {!events.length && !error && <p className="platform-admin-empty">No admin activity yet.</p>}
+          </section>}
+          {(rowCount > 0 || offset > 0) && <nav className="platform-admin-pagination" aria-label="Results pages">
+            <span role="status">{rowCount ? `${offset + 1}–${offset + Math.min(rowCount, pageSize)} shown` : "No results on this page"}</span>
+            <Button type="button" variant="ghost" disabled={offset === 0} onClick={() => { setOffset(offset - pageSize); setLoading(true); }}><ChevronLeft size={16} />Previous</Button>
+            <Button type="button" variant="ghost" disabled={!hasNextPage || offset >= 100000} onClick={() => { setOffset(offset + pageSize); setLoading(true); }}>Next<ChevronRight size={16} /></Button>
+          </nav>}
+        </>}
+      </div>
+    </main>
+  </div>;
 }
 
-function RequestList({ requests, notes, setNotes, savingId, onUpdate }: { requests: UpgradeRequest[]; notes: Record<string, string>; setNotes: (next: Record<string, string> | ((current: Record<string, string>) => Record<string, string>)) => void; savingId: string; onUpdate: (request: UpgradeRequest, status: UpgradeRequest["status"]) => void }) {
-  if (!requests.length) return <p className="platform-admin-empty">No upgrade requests yet.</p>;
-  return <div className="platform-request-list">{requests.map((request) => <article className="platform-request" key={request.id}><div className="platform-request-head"><div><p className="platform-admin-eyebrow">{request.workspace}</p><h3>{planLabels[request.currentPlan]} <span>→</span> {planLabels[request.requestedPlan]}</h3><p>{request.requester} · {formatDate(request.createdAt)}</p></div><span className={`platform-status status-${request.status}`}>{request.status.replaceAll("_", " ")}</span></div>{request.message && <blockquote>{request.message}</blockquote>}<div className="platform-request-usage"><span>{request.usage.activeMembers} team members</span><span>{request.usage.activeProducts.toLocaleString("en-IN")} products</span><span>{request.usage.invoicesThisMonth.toLocaleString("en-IN")} invoices this month</span><span>{request.usage.activeBranches} branches · {request.usage.activeWarehouses} warehouses</span></div>{!(["closed", "upgraded"].includes(request.status)) && <><label className="platform-admin-note-label">Internal note<textarea maxLength={2000} value={notes[request.id] ?? request.adminNotes} onChange={(event) => setNotes((current) => ({ ...current, [request.id]: event.target.value }))} /></label><div className="platform-request-actions">{statusNext[request.status].map((next) => <Button key={next} type="button" variant={next === "upgraded" ? "primary" : "ghost"} disabled={savingId === request.id} onClick={() => onUpdate(request, next)}>{savingId === request.id ? "Saving…" : next === "upgraded" ? "Mark upgraded" : next === "offer_sent" ? "Mark offer sent" : next === "contacted" ? "Mark contacted" : "Close request"}</Button>)}</div></>}</article>)}</div>;
+function Status({ value }: { value: string }) {
+  return <span className={`platform-status status-${value}`}>{value.replaceAll("_", " ")}</span>;
+}
+
+function RequestList({ requests, notes, setNotes, savingId, onUpdate }: { requests: UpgradeRequest[]; notes: Record<string, string>; setNotes: (next: (current: Record<string, string>) => Record<string, string>) => void; savingId: string; onUpdate: (request: UpgradeRequest, status: UpgradeRequest["status"]) => void }) {
+  if (!requests.length) return <p className="platform-admin-card platform-admin-empty">No upgrade requests match this view.</p>;
+  return <div className="platform-request-list">{requests.map((request) => <details className="platform-request platform-admin-card" key={request.id}>
+    <summary><span className="platform-request-icon"><ClipboardList size={20} /></span><span><strong>{request.workspace}</strong><small>{request.requester} · {formatDate(request.createdAt)}</small></span><span className="platform-request-plan">{planLabels[request.currentPlan]} → {planLabels[request.requestedPlan]}</span><Status value={request.status} /><ChevronRight className="platform-request-chevron" size={18} aria-hidden="true" /></summary>
+    <div className="platform-request-body">
+      {request.message && <blockquote>{request.message}</blockquote>}
+      <ul className="platform-request-usage"><li>{request.usage.activeMembers} team members</li><li>{request.usage.activeProducts.toLocaleString("en-IN")} products</li><li>{request.usage.invoicesThisMonth.toLocaleString("en-IN")} invoices this month</li><li>{request.usage.activeBranches} branches · {request.usage.activeWarehouses} warehouses</li></ul>
+      {statusNext[request.status].length ? <>
+        <label className="platform-admin-note-label">Internal note<textarea maxLength={2000} value={notes[request.id] ?? request.adminNotes} onChange={(event) => setNotes((current) => ({ ...current, [request.id]: event.target.value }))} /></label>
+        <div className="platform-request-actions">{statusNext[request.status].map((next) => <Button key={next} type="button" variant={next === "closed" ? "ghost" : "primary"} disabled={!!savingId} onClick={() => onUpdate(request, next)}>{savingId === request.id ? "Saving…" : next === "upgraded" ? "Assign requested plan" : next === "offer_sent" ? "Mark offer sent" : next === "contacted" ? "Mark contacted" : "Close request"}</Button>)}</div>
+      </> : request.adminNotes && <p><strong>Internal note</strong> {request.adminNotes}</p>}
+    </div>
+  </details>)}</div>;
 }
