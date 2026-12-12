@@ -65,7 +65,7 @@ export default function LandingPage() {
           yPercent: 18,
           rotation: 2,
           ease: "none",
-          scrollTrigger: { trigger: receipt.parentElement, start: "top bottom", end: "bottom top", scrub: 0.6 },
+          scrollTrigger: { trigger: receipt.parentElement, start: "top bottom", end: "bottom top", scrub: true },
         });
       }
 
