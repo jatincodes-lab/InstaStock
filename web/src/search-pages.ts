@@ -31,8 +31,6 @@ export const guides = [
     ],
     sections: [
       ["Who the free plan fits", "StockSpace Free is inventory and invoicing software for a shop, online seller, or small wholesaler managing stock from one warehouse. For example, a shop with 300 active products, 120 invoices per month, and two people managing stock fits within the limits. A shop that needs separate stock counts for its store and a second warehouse needs more location capacity, even if it only sells 50 products."],
-      ["Bring your product list from Excel or Google Sheets", "Export your spreadsheet as a CSV and use the product import template to bring in up to 250 new products per upload. Import creates product records. Enter opening stock separately using the quantities you actually count at the warehouse."],
-      ["Track stock from purchase to invoice", "Record a purchase receipt when goods arrive and post a dispatch when a customer order goes out. For example, if you open with 20 units, receive 10, and dispatch 8, Stock on hand should show 22 units, assuming no other movements. Then issue the invoice and record payment against it."],
       ["When should you move beyond Free?", "Check Plan and usage to see your current allowances and invoice reset date. A third team member, a second warehouse, or more than 200 invoices in a month means you need more capacity. Reaching a limit does not start a paid subscription. The pricing page shows the higher limits and availability of Starter and Business."],
     ],
     related: ["inventory-software-small-business", "inventory-and-invoicing", "pricing"],
