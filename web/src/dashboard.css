@@ -226,3 +226,13 @@ table{font-family:'Inter Variable',Inter,Arial,sans-serif;font-size:13px;font-va
   .overview-activity-list li{gap:8px}
   .overview-activity-list span:not(.activity-mark),.overview-activity-list small{font-size:10px}
 }
+.overview-financial .metric-description{font-size:12px;line-height:1.45}
+.overview-branches .card-heading>span{font-size:12px}
+.overview-branches thead th{font-size:12px}
+.overview-branches th,.overview-branches td{font-size:13px}
+@media(max-width:520px){
+  .overview-financial .metric-description{font-size:11px}
+  .overview-branches .card-heading>span{font-size:11px}
+  .overview-branches thead th{font-size:11px}
+  .overview-branches th,.overview-branches td{font-size:12px}
+}
