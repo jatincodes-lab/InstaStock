@@ -1,6 +1,6 @@
 import { ContentSkeleton, WorkspaceSkeleton } from "./components/ui/skeleton";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Activity, ArrowRight, ArrowUpRight, Building2, ChevronLeft, ChevronRight, ClipboardList, CreditCard, LogOut, RefreshCw, Search, Users } from "lucide-react";
+import { Activity, ArrowRight, ArrowUpRight, Building2, ChevronLeft, ChevronRight, ClipboardList, CreditCard, LogOut, Menu, RefreshCw, Search, Users, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
@@ -41,6 +41,7 @@ function PlatformAdminPanel() {
   const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [search, setSearch] = useState(""); const [status, setStatus] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
   const [offset, setOffset] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [overview, setOverview] = useState<Record<string, number> | null>(null);
   const [workspaces, setWorkspaces] = useState<PlatformAdminWorkspace[]>([]); const [users, setUsers] = useState<PlatformAdminUser[]>([]);
   const [plans, setPlans] = useState<PlanTier[]>([]); const [requests, setRequests] = useState<UpgradeRequest[]>([]);
@@ -135,10 +136,12 @@ function PlatformAdminPanel() {
 
   return <div className="platform-admin-shell">
     <a className="platform-admin-skip" href="#platform-admin-content">Skip to content</a>
-    <aside className="platform-admin-sidebar">
+    {menuOpen && <Button className="platform-admin-backdrop" variant="unstyled" type="button" aria-label="Close navigation menu" onClick={() => setMenuOpen(false)} />}
+    <aside id="platform-admin-navigation" className={`platform-admin-sidebar${menuOpen ? " is-open" : ""}`}>
       <a className="platform-admin-brand" href="/"><img src="/stockspace-mark-small.svg" alt="" width="34" height="34" /><span>StockSpace<small>Super Admin</small></span></a>
+      <Button className="platform-admin-menu-close" variant="unstyled" type="button" aria-label="Close navigation menu" onClick={() => setMenuOpen(false)}><X size={20} /></Button>
       <nav aria-label="Super Admin navigation">
-        {sections.map(({ name, icon: Icon }) => <Button variant="unstyled" type="button" key={name} aria-current={section === name ? "page" : undefined} onClick={() => openSection(name)}>
+        {sections.map(({ name, icon: Icon }) => <Button variant="unstyled" type="button" key={name} aria-current={section === name ? "page" : undefined} onClick={() => { openSection(name); setMenuOpen(false); }}>
           <Icon size={18} strokeWidth={1.8} />{name}
           {name === "Upgrade requests" && !!overview?.new_requests && <span>{overview.new_requests}</span>}
         </Button>)}
@@ -152,6 +155,7 @@ function PlatformAdminPanel() {
     <main id="platform-admin-content" className="platform-admin-main" tabIndex={-1}>
       <div className="platform-admin-content">
         <header className="platform-admin-title">
+          <Button className="platform-admin-menu-open" variant="outline" type="button" aria-label="Open navigation menu" aria-controls="platform-admin-navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}><Menu size={19} /><span>Menu</span></Button>
           <div><h1>{section}</h1><p>{descriptions[section]}</p></div>
           <Button className="platform-admin-outline" type="button" variant="ghost" onClick={refresh} disabled={loading}><RefreshCw size={15} />Refresh</Button>
         </header>
