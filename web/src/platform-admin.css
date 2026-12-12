@@ -51,8 +51,8 @@
   background: #142f27;
 }
 
-.platform-admin-menu-open,
-.platform-admin-menu-close,
+.platform-admin-title > .platform-admin-menu-open,
+.platform-admin-sidebar > .platform-admin-menu-close,
 .platform-admin-backdrop { display: none; }
 
 .platform-admin-brand {
@@ -272,8 +272,8 @@
   .platform-admin-sidebar.is-open { transform: translateX(0); }
   .platform-admin-sidebar nav { grid-template-columns: minmax(0, 1fr); }
   .platform-admin-sidebar nav button { gap: 10px; min-height: 46px; padding-inline: 11px; font-size: 13px; }
-  .platform-admin-menu-open { display: inline-flex; grid-column: 1; grid-row: 1; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 9px; }
-  .platform-admin-menu-close { display: inline-grid; position: absolute; top: 20px; right: 14px; place-items: center; width: 44px; height: 44px; color: #ecf5ef; }
+  .platform-admin-title > .platform-admin-menu-open { display: inline-flex; grid-column: 1; grid-row: 1; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 9px; }
+  .platform-admin-sidebar > .platform-admin-menu-close { display: grid; position: absolute; top: 20px; right: 14px; place-items: center; width: 44px; height: 44px; color: #ecf5ef; }
   .platform-admin-backdrop { display: block; position: fixed; z-index: 6; inset: 0; width: 100%; height: 100%; background: #0c1b1680; }
   .platform-admin-account { grid-template-columns: 30px minmax(0, 1fr) 44px; width: 100%; margin-top: auto; padding: 12px 2px 0; border-top: 1px solid #416459; }
   .platform-admin-account button { width: 44px; height: 44px; }
