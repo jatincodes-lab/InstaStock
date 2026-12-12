@@ -1,4 +1,4 @@
-import { ContentSkeleton, Skeleton } from "./components/ui/skeleton";
+import { ContentSkeleton, Skeleton, WorkspaceSkeleton } from "./components/ui/skeleton";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, CreditCard, FileText, LayoutDashboard, Menu, Package, RotateCcw, Settings, ShoppingBag, ShoppingCart, Truck, Users, Warehouse, X } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -51,6 +51,29 @@ const auth = createAuthClient();
 const DashboardSalesChart = lazy(() => import("./DashboardSalesChart"));
 const inventoryPages = ["Products", "Categories", "Opening stock", "Stock on hand", "Stock counts", "Transfers"];
 const reportPages = ["Sales report", "Category reports", "Stock statement", "Stock movement ledger", "Audit history", "Customer analysis"];
+const workspacePages = ["Overview", ...inventoryPages, ...reportPages, "Purchases", "Sales", "Returns", "Contacts", "Team", "Locations", "Settings", "Plan & usage", "Notifications"];
+const demoPages = ["Overview", "Products", "Stock on hand", "Sales", "Sales report"];
+const pageSlug = (page: string) => page.toLowerCase().replaceAll(" & ", " ").replaceAll(" ", "-");
+type WorkspaceHistoryEntry = { group: string; index: number };
+
+function readWorkspacePage(demo: boolean) {
+  const query = new URLSearchParams(window.location.search);
+  if (query.has("google_linked") || query.has("google_link_error")) return "Settings";
+  return (!demo && workspacePages.find((item) => pageSlug(item) === query.get("workspace"))) || "Overview";
+}
+
+function writeWorkspaceEntry(method: "pushState" | "replaceState", page: string, entry: WorkspaceHistoryEntry) {
+  const query = new URLSearchParams({ workspace: pageSlug(page) });
+  if (page === "Settings") {
+    const previousQuery = new URLSearchParams(window.location.search);
+    for (const key of ["google_linked", "google_link_error"]) {
+      const value = previousQuery.get(key);
+      if (value !== null) query.set(key, value);
+    }
+  }
+  window.history[method]({ workspaceEntry: entry }, "", `/?${query}`);
+}
+
 function pageAllowed(page: string, permissions: string[]) {
   if (page === "Settings") return true;
   if (page === "Plan & usage") return true;
@@ -107,7 +130,9 @@ const movementLabels: Record<string, string> = { receipt: "Stock received", issu
 
 export default function Dashboard({ workspace, onSignOut, demo = false }: { workspace: Workspace; onSignOut: () => void; demo?: boolean }) {
   const { confirm } = useConfirmDialog();
-  const [page, setPage] = useState(() => { const query = new URLSearchParams(window.location.search); return query.has("google_linked") || query.has("google_link_error") ? "Settings" : "Overview"; });
+  const [requestedPage, setRequestedPage] = useState(() => readWorkspacePage(demo));
+  const historyEntry = useRef<WorkspaceHistoryEntry | null>(window.history.state?.workspaceEntry ?? null);
+  const confirmingHistory = useRef(false);
   const [navOpen, setNavOpen] = useState(false);
   const [sidebarPreference, setSidebarPreference] = useState(() => ({ tenantId: workspace.tenantId, collapsed: readSidebarPreference(workspace.tenantId) }));
   const sidebarCollapsed = sidebarPreference.tenantId === workspace.tenantId ? sidebarPreference.collapsed : readSidebarPreference(workspace.tenantId);
@@ -118,6 +143,10 @@ export default function Dashboard({ workspace, onSignOut, demo = false }: { work
   const [permissionKeys, setPermissionKeys] = useState<string[] | null>(null);
   const [permissionsError, setPermissionsError] = useState(false);
   const [overviewAllLocations, setOverviewAllLocations] = useState(false);
+  const allowedPages = demo ? demoPages : workspacePages;
+  const page = permissionKeys === null ? "Overview"
+    : allowedPages.includes(requestedPage) && pageAllowed(requestedPage, permissionKeys) ? requestedPage
+    : allowedPages.find((item) => pageAllowed(item, permissionKeys)) ?? "Settings";
   useEffect(() => {
     let active = true;
     setPermissionKeys(null); setPermissionsError(false);
@@ -137,15 +166,9 @@ export default function Dashboard({ workspace, onSignOut, demo = false }: { work
     window.addEventListener("storage", syncPreference);
     return () => window.removeEventListener("storage", syncPreference);
   }, [workspace.tenantId]);
-  useEffect(() => {
-    if (permissionKeys === null || pageAllowed(page, permissionKeys)) return;
-    const next = ["Overview", ...inventoryPages, ...reportPages, "Purchases", "Sales", "Returns", "Contacts", "Team", "Locations", "Settings"].find((item) => pageAllowed(item, permissionKeys)) || "Settings";
-    setPage(next);
-  }, [permissionKeys, page]);
-  const demoPages = demo ? ["Overview", "Products", "Stock on hand", "Sales", "Sales report"] : null;
-  const visibleNavigation = permissionKeys === null ? [] : navigation.filter(({ name }) => pageAllowed(name, permissionKeys) && (!demoPages || demoPages.includes(name)));
-  const visibleInventoryPages = permissionKeys === null ? [] : inventoryPages.filter((item) => pageAllowed(item, permissionKeys) && (!demoPages || demoPages.includes(item)));
-  const visibleReportPages = permissionKeys === null ? [] : reportPages.filter((item) => pageAllowed(item, permissionKeys) && (!demoPages || demoPages.includes(item)));
+  const visibleNavigation = permissionKeys === null ? [] : navigation.filter(({ name }) => pageAllowed(name, permissionKeys) && allowedPages.includes(name));
+  const visibleInventoryPages = permissionKeys === null ? [] : inventoryPages.filter((item) => pageAllowed(item, permissionKeys) && allowedPages.includes(item));
+  const visibleReportPages = permissionKeys === null ? [] : reportPages.filter((item) => pageAllowed(item, permissionKeys) && allowedPages.includes(item));
   function toggleSidebar() {
     const collapsed = !sidebarCollapsed;
     setSidebarPreference({ tenantId: workspace.tenantId, collapsed });
@@ -352,14 +375,81 @@ export default function Dashboard({ workspace, onSignOut, demo = false }: { work
   const recordSalesInvoicePayment = useCallback((invoiceId: string, input: { idempotencyKey: string; amount: string; method: string; paidOn: string; reference?: string }) => auth.recordInvoicePayment(workspace.tenantId, invoiceId, input), [workspace.tenantId]);
   const reverseSalesInvoicePayment = useCallback((invoiceId: string, paymentId: string, reason: string) => auth.reverseInvoicePayment(workspace.tenantId, invoiceId, paymentId, reason), [workspace.tenantId]);
   const searchSalesCustomers = useCallback(async (filters: Partial<ContactFilters>) => (await auth.contacts(workspace.tenantId, filters)).contacts, [workspace.tenantId]);
-  async function navigate(next: string) {
-    if (permissionKeys === null || !pageAllowed(next, permissionKeys) || (demoPages && !demoPages.includes(next))) return false;
-    if (page === "Opening stock" && next !== page && openingStockDirty && !await confirm({ title: "Leave opening stock?", message: "Your unsaved opening stock changes will be lost.", confirmLabel: "Leave page", danger: true })) return false;
+  const confirmPageLeave = useCallback(() => confirm({ title: "Leave opening stock?", message: "Your unsaved opening stock changes will be lost.", confirmLabel: "Leave page", danger: true }), [confirm]);
+  const openingStockHasChanges = page === "Opening stock" && openingStockDirty;
+  const showPage = useCallback((next: string) => {
     if (next !== page) {
       setOpeningStockDirty(false);
       setAttentionDestination({});
     }
-    setPage(next); setNavOpen(false); setCollapsedFlyout(null); if (["Products", "Opening stock", "Stock on hand", "Stock counts", "Transfers"].includes(next)) setInventoryOpen(true); if (reportPages.includes(next)) setReportsOpen(true);
+    setRequestedPage(next); setNavOpen(false); setCollapsedFlyout(null); if (["Products", "Opening stock", "Stock on hand", "Stock counts", "Transfers"].includes(next)) setInventoryOpen(true); if (reportPages.includes(next)) setReportsOpen(true);
+  }, [page]);
+
+  const replaceWorkspaceEntry = useCallback((next: string) => {
+    const entry = window.history.state?.workspaceEntry ?? { group: crypto.randomUUID(), index: 0 };
+    historyEntry.current = entry;
+    writeWorkspaceEntry("replaceState", next, entry);
+  }, []);
+
+  useEffect(() => {
+    if (demo || permissionKeys === null) return;
+    replaceWorkspaceEntry(page);
+    if (requestedPage !== page) setRequestedPage(page);
+  }, [demo, page, permissionKeys, replaceWorkspaceEntry, requestedPage]);
+
+  useEffect(() => {
+    if (demo) return;
+    async function onPopState() {
+      if (confirmingHistory.current) return;
+      const previous = historyEntry.current;
+      const workspaceRoute = () => new URLSearchParams(window.location.search).has("workspace");
+      if (!workspaceRoute()) {
+        replaceWorkspaceEntry(page);
+        return;
+      }
+      if (openingStockHasChanges && readWorkspacePage(false) !== page) {
+        confirmingHistory.current = true;
+        const leave = await confirmPageLeave();
+        confirmingHistory.current = false;
+        if (!leave) {
+          const target: WorkspaceHistoryEntry | undefined = window.history.state?.workspaceEntry;
+          if (previous && target?.group === previous.group && target.index !== previous.index) {
+            // The browser already moved, so cancellation restores the original history entry.
+            window.history.go(previous.index - target.index);
+          } else {
+            replaceWorkspaceEntry(page);
+          }
+          return;
+        }
+      }
+      if (workspaceRoute()) {
+        historyEntry.current = window.history.state?.workspaceEntry ?? null;
+        showPage(readWorkspacePage(false));
+      } else {
+        replaceWorkspaceEntry(page);
+      }
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [confirmPageLeave, demo, openingStockHasChanges, page, replaceWorkspaceEntry, showPage]);
+
+  useEffect(() => {
+    if (!openingStockHasChanges) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [openingStockHasChanges]);
+
+  async function navigate(next: string) {
+    if (permissionKeys === null || !pageAllowed(next, permissionKeys) || !allowedPages.includes(next)) return false;
+    if (next !== page && openingStockHasChanges && !await confirmPageLeave()) return false;
+    if (!demo && next !== page) {
+      const current = historyEntry.current;
+      const entry = current ? { group: current.group, index: current.index + 1 } : { group: crypto.randomUUID(), index: 0 };
+      writeWorkspaceEntry("pushState", next, entry);
+      historyEntry.current = entry;
+    }
+    showPage(next);
     return true;
   }
   async function openSalesOrderFromDashboard(orderId: string) {
@@ -646,8 +736,13 @@ export default function Dashboard({ workspace, onSignOut, demo = false }: { work
   ].filter((group) => permissionKeys?.includes(group.permission));
   const branchSalesMaximum = Math.max(1, ...(overviewMetrics?.branches || []).map((branch) => Number(branch.sales)));
 
+  if (permissionKeys === null && requestedPage !== "Overview") return <WorkspaceSkeleton label="Loading workspace page" />;
+
   const content = <main className="dashboard-frame">
-    <a className="dash-skip" href="#dashboard-content">Skip to content</a>
+    <a className="dash-skip" href="#dashboard-content" onClick={(event) => {
+      event.preventDefault();
+      document.getElementById("dashboard-content")?.focus();
+    }}>Skip to content</a>
     <div className={`dashboard-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
       {navOpen && <Button variant="unstyled" className="dash-mobile-backdrop" type="button" aria-label="Close navigation" onClick={() => setNavOpen(false)} />}
       <Sidebar className={`dash-sidebar ${navOpen ? "is-open" : ""}`} collapsed={sidebarCollapsed} mobileOpen={navOpen} id="workspace-navigation" aria-label="Workspace navigation">

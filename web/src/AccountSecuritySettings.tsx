@@ -48,7 +48,7 @@ export default function AccountSecuritySettings() {
       setMessage(linked ? "Google is connected to your account." : googleErrorMessage(linkError));
       url.searchParams.delete("google_linked");
       url.searchParams.delete("google_link_error");
-      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
     }
     void reload();
   }, [reload]);

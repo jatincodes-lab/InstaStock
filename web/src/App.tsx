@@ -14,6 +14,7 @@ type Screen = "landing" | "signin" | "signup" | "forgot" | "reset" | "signedin" 
 type SignupValues = { companyName: string };
 const auth = createAuthClient();
 const LandingPage = lazy(() => import("./LandingPage"));
+const workspaceHome = "/?workspace=overview";
 
 function routeScreen(): Screen {
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
@@ -23,6 +24,7 @@ function routeScreen(): Screen {
     if (["signin", "signup", "forgot", "reset"].includes(requestedScreen || "")) return requestedScreen as Screen;
     if (query.get("google_signup") === "1") return "signup";
     if (query.has("google_error") || query.has("google_link_error") || query.has("google_linked")) return "signin";
+    if (query.has("workspace")) return "signedin";
     return "landing";
   }
   if (path === "/login") return "signin";
@@ -31,6 +33,15 @@ function routeScreen(): Screen {
   if (path === "/signup") return "signup";
   if (path === "/access-denied") return "restricted";
   return "notfound";
+}
+
+function signedInScreen(screen: Screen): Screen {
+  if (screen !== "signin" && screen !== "signup" && screen !== "forgot") return screen;
+  const query = new URLSearchParams(window.location.search);
+  if (!query.has("google_linked") && !query.has("google_link_error")) {
+    window.history.replaceState(null, "", workspaceHome);
+  }
+  return "signedin";
 }
 
 type RecoveryKind = "notfound" | "restricted" | "unexpected";
@@ -127,7 +138,7 @@ function FirstLoginPasswordScreen({ email }: { email: string }) {
     setPending(true); setMessage("");
     try {
       await auth.changePassword(currentPassword, newPassword);
-      window.location.assign("/");
+      window.location.replace(workspaceHome);
     } catch (error) {
       const code = error instanceof AuthError ? error.code : "";
       setMessage(code === "invalid_credentials" ? "The initial password is incorrect." : code === "password_unchanged" ? "Choose a password different from the initial password." : code === "validation_failed" ? "Choose a password with at least 15 characters." : code === "rate_limited" ? "Too many attempts. Wait and try again." : "Password update failed. Please try again.");
@@ -187,7 +198,7 @@ export default function App() {
         google_unavailable: "Google sign-in is not configured yet. Use your email and password.",
       };
       setMessage(messages[googleError] || "Google sign-in could not be completed. Please try again.");
-      window.history.replaceState(null, "", window.location.pathname);
+      window.history.replaceState(null, "", "/?screen=signin");
     }
     if (routeScreen() === "signup") {
       auth.googleSignupPending().then((pendingSignup) => {
@@ -208,6 +219,7 @@ export default function App() {
       if (active && current) {
         setSession(current);
         setSelectedTenant(current.memberships[0]?.tenantId || "");
+        setScreen(signedInScreen(routeScreen()));
         if (!current.user.mustChangePassword && current.memberships.length === 1) {
           setCheckingStep("workspace");
           try {
@@ -224,14 +236,24 @@ export default function App() {
       const delay = Math.max(0, 1100 - (performance.now() - startedAt));
       window.setTimeout(() => { if (active) setCheckingSession(false); }, delay);
     });
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && routeScreen() !== "landing") window.location.reload();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => { active = false; window.removeEventListener("pageshow", onPageShow); };
+  }, []);
+
+  useEffect(() => {
     const onPopState = () => {
-      setScreen(routeScreen());
+      if (session && workspace) return;
+      const next = routeScreen();
+      setScreen(session ? signedInScreen(next) : next);
       setResetToken(window.location.hash.slice(1));
       setMessage("");
     };
     window.addEventListener("popstate", onPopState);
-    return () => { active = false; window.removeEventListener("popstate", onPopState); };
-  }, []);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [session, workspace]);
 
   if (screen === "landing" && !checkingGoogleSignup) return <Suspense fallback={null}><LandingPage /></Suspense>;
 
@@ -246,7 +268,7 @@ export default function App() {
   }
 
   function returnHome() {
-    window.history.replaceState(null, "", "/?screen=signin");
+    window.history.replaceState(null, "", session ? workspaceHome : "/?screen=signin");
     setScreen(session ? "signedin" : "signin");
     setMessage("");
   }
@@ -281,7 +303,7 @@ export default function App() {
       setSession(current);
       setSelectedTenant(current.memberships[0]?.tenantId || "");
       setPassword("");
-      window.history.replaceState(null, "", "/");
+      if (routeScreen() !== "signedin") window.history.replaceState(null, "", workspaceHome);
       if (!current.user.mustChangePassword && current.memberships.length === 1) {
         try { setWorkspace(await auth.workspace(current.memberships[0].tenantId)); }
         catch (error) { handleWorkspaceError(error); }
@@ -306,7 +328,7 @@ export default function App() {
       setPassword("");
       setGoogleSignupEmail(null);
       setSignupValues({ companyName: "" });
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(null, "", workspaceHome);
       if (current.memberships.length === 1) {
         try { setWorkspace(await auth.workspace(current.memberships[0].tenantId)); }
         catch (error) { handleWorkspaceError(error); }
@@ -361,7 +383,7 @@ export default function App() {
       setSelectedTenant("");
       setPassword("");
       setScreen("signin");
-      window.history.replaceState(null, "", "/");
+      window.history.replaceState(null, "", "/?screen=signin");
     } catch (error) { setMessage(errorMessage(error, "logout")); }
     finally { setPending(false); }
   }
