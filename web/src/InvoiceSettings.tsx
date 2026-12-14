@@ -9,11 +9,11 @@ import { indiaStates } from "./lib/indiaStates";
 import "./invoice.css";
 
 type InvoiceProfile = { legalName: string; address: string; city: string; state: string; postalCode: string; stateCode: string; email: string; phone: string; gstin: string; taxRegime: "regular" | "composition" | "unregistered"; invoicePrefix: string; footerNote: string };
-const blank = (legalName = ""): InvoiceProfile => ({ legalName, address: "", city: "", state: "", postalCode: "", stateCode: "", email: "", phone: "", gstin: "", taxRegime: "regular", invoicePrefix: "INV", footerNote: "Thank you for your business." });
+const blank: InvoiceProfile = { legalName: "", address: "", city: "", state: "", postalCode: "", stateCode: "", email: "", phone: "", gstin: "", taxRegime: "regular", invoicePrefix: "INV", footerNote: "Thank you for your business." };
 const auth = createAuthClient();
 
-export default function InvoiceSettings({ tenantId, businessName }: { tenantId: string; businessName: string }) {
-  const [profile, setProfile] = useState(() => blank(businessName));
+export default function InvoiceSettings({ tenantId, onBusinessNameChange }: { tenantId: string; onBusinessNameChange?: (name: string) => void }) {
+  const [profile, setProfile] = useState(blank);
   const [loading, setLoading] = useState(true); const [saving, setSaving] = useState(false);
   const [canManage, setCanManage] = useState(false); const [error, setError] = useState(""); const [saved, setSaved] = useState(false);
   useEffect(() => {
@@ -27,7 +27,12 @@ export default function InvoiceSettings({ tenantId, businessName }: { tenantId: 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (saving) return;
     setSaving(true); setError(""); setSaved(false);
-    try { const result = await auth.updateInvoiceProfile(tenantId, profile); setProfile(result.profile || profile); setSaved(true); }
+    try {
+      const result = await auth.updateInvoiceProfile(tenantId, profile);
+      setProfile(result.profile);
+      onBusinessNameChange?.(result.profile.legalName);
+      setSaved(true);
+    }
     catch (cause) { const authError = cause instanceof AuthError ? cause : null; setError(authError?.fields.profile || authError?.fields.gstin || authError?.fields.email || "Invoice settings could not be saved. Check the details and try again."); }
     finally { setSaving(false); }
   }

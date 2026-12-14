@@ -856,7 +856,7 @@ export async function createAuthApi(pool, options = {}) {
   }
 
   async function createOwnerWorkspace(client, user, names, req) {
-    const tenantId = (await client.query("INSERT INTO stockroom.tenants(name,slug) VALUES ($1,$2) RETURNING id", [names.companyName, `workspace-${randomBytes(16).toString("hex")}`])).rows[0].id;
+    const tenantId = (await client.query("INSERT INTO stockroom.tenants(name,slug) VALUES ($1,$2) RETURNING id", [user.email.slice(0, 150), `workspace-${randomBytes(16).toString("hex")}`])).rows[0].id;
     const branchId = (await client.query("INSERT INTO stockroom.branches(tenant_id,name,status) VALUES ($1,$2,'active') RETURNING id", [tenantId, names.branchName])).rows[0].id;
     const warehouseId = (await client.query("INSERT INTO stockroom.warehouses(tenant_id,branch_id,name,status) VALUES ($1,$2,$3,'active') RETURNING id", [tenantId, branchId, names.warehouseName])).rows[0].id;
     const { rows: [ownerRole] } = await client.query("SELECT id FROM stockroom.roles WHERE key='tenant_owner'");
@@ -1270,10 +1270,8 @@ export async function createAuthApi(pool, options = {}) {
       const body = await readJson(req);
       requireKeys(body, [], ["companyName", "branchName", "warehouseName"]);
       const names = { branchName: body.branchName === undefined ? "Main Branch" : typeof body.branchName === "string" ? body.branchName.trim() : "", warehouseName: body.warehouseName === undefined ? "Main Warehouse" : typeof body.warehouseName === "string" ? body.warehouseName.trim() : "" };
-      if (body.companyName !== undefined) names.companyName = typeof body.companyName === "string" ? body.companyName.trim() : "";
       const fields = {};
-      for (const [key, label] of [["companyName", "company"], ["branchName", "branch"], ["warehouseName", "warehouse"]]) {
-        if (names[key] === undefined) continue;
+      for (const [key, label] of [["branchName", "branch"], ["warehouseName", "warehouse"]]) {
         if (!names[key] || [...names[key]].length > 150 || /[\u0000-\u001f\u007f]/u.test(names[key])) fields[key] = `Enter a valid ${label} name (1–150 characters).`;
       }
       if (Object.keys(fields).length) throw new HttpError(400, "validation_failed", fields);
@@ -1307,7 +1305,7 @@ export async function createAuthApi(pool, options = {}) {
         if (!memberships.length) {
           const { rowCount } = await client.query("SELECT 1 FROM stockroom.memberships WHERE user_id=$1 LIMIT 1", [user.id]);
           if (rowCount) throw new HttpError(409, "google_account_inactive");
-          memberships = await createOwnerWorkspace(client, user, { ...names, companyName: names.companyName ?? attempt.email_normalized.slice(0, 150) }, req);
+          memberships = await createOwnerWorkspace(client, user, names, req);
         }
         await client.query("UPDATE stockroom.google_signup_attempts SET consumed_at=now() WHERE token_hash=$1 AND consumed_at IS NULL", [tokenHash]);
         await createSession(client, user.id, sessionToken, csrfToken);
@@ -1337,8 +1335,6 @@ export async function createAuthApi(pool, options = {}) {
       const body = await readJson(req);
       requireKeys(body, ["email", "password"], ["companyName", "branchName", "warehouseName"]);
       const email = normalizeEmail(body.email);
-      const suppliedName = typeof body.companyName === "string" ? body.companyName.trim() : "";
-      const savedPasswordAsName = typeof body.password === "string" && safeEqual(suppliedName, body.password.trim());
       const branchName = body.branchName === undefined ? "Main Branch" : typeof body.branchName === "string" ? body.branchName.trim() : "";
       const warehouseName = body.warehouseName === undefined ? "Main Warehouse" : typeof body.warehouseName === "string" ? body.warehouseName.trim() : "";
       const validName = (value) => value.length > 0 && [...value].length <= 150 && !/[\u0000-\u001f\u007f]/u.test(value);
@@ -1346,7 +1342,6 @@ export async function createAuthApi(pool, options = {}) {
       if (!email) fields.email = "Enter a valid email address.";
       const passwordError = validatePassword(body.password);
       if (passwordError) fields.password = passwordError;
-      if (body.companyName !== undefined && !savedPasswordAsName && !validName(suppliedName)) fields.companyName = "Enter a name between 1 and 150 characters.";
       if (!validName(branchName)) fields.branchName = "Enter a name between 1 and 150 characters.";
       if (!validName(warehouseName)) fields.warehouseName = "Enter a name between 1 and 150 characters.";
       if (Object.keys(fields).length) throw new HttpError(400, "validation_failed", fields);
@@ -1363,8 +1358,7 @@ export async function createAuthApi(pool, options = {}) {
         await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [keyedHash(config.rateSecret, `signup-lock:${email}`)]);
         if ((await client.query("SELECT 1 FROM stockroom.users WHERE email_normalized=$1 FOR UPDATE", [email])).rowCount) throw new HttpError(409, "account_exists");
         const user = (await client.query("INSERT INTO stockroom.users(email,email_normalized,password_hash) VALUES ($1,$2,$3) RETURNING id,email", [email, email, passwordHash])).rows[0];
-        const companyName = body.companyName === undefined || savedPasswordAsName ? email.slice(0, 150) : suppliedName;
-        const memberships = await createOwnerWorkspace(client, user, { companyName, branchName, warehouseName }, req);
+        const memberships = await createOwnerWorkspace(client, user, { branchName, warehouseName }, req);
         await client.query("INSERT INTO stockroom.security_events(user_id,action,ip_hash,request_id) VALUES ($1,'signup_succeeded',$2,$3)", [user.id, keyedHash(config.rateSecret, `ip:${clientIp(req, config)}`), req.requestId || null]);
         await createSession(client, user.id, sessionToken, csrfToken);
         return { user, memberships };
@@ -1735,6 +1729,7 @@ export async function createAuthApi(pool, options = {}) {
               tax_regime=EXCLUDED.tax_regime,invoice_prefix=EXCLUDED.invoice_prefix,footer_note=EXCLUDED.footer_note,updated_by=EXCLUDED.updated_by,updated_at=now()
             RETURNING legal_name,address,city,state,postal_code,state_code,email,phone,gstin,tax_regime,invoice_prefix,footer_note`,
             [tenantId,input.legalName,input.address,input.city,input.state,input.postalCode,input.stateCode,input.email,input.phone,input.gstin,input.taxRegime,input.invoicePrefix,input.footerNote,session.user_id]));
+          await client.query("UPDATE stockroom.tenants SET name=$2,updated_at=now() WHERE id=$1 AND name IS DISTINCT FROM $2", [tenantId, row.legal_name]);
           await auditLocation(client, req, tenantId, session.user_id, "invoice.profile_updated", "tenant", tenantId, { taxRegime: input.taxRegime, stateCode: input.stateCode });
         } else {
           ({ rows: [row] } = await client.query(`SELECT legal_name,address,city,state,postal_code,state_code,email,phone,gstin,tax_regime,invoice_prefix,footer_note

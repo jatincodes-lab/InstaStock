@@ -109,7 +109,7 @@ test("signup atomically creates a tenant owner and session without emailing", as
   assert.equal(res.status, 201);
   assert.deepEqual(JSON.parse(res.body), {
     user: { id: "user-1", email: "new.user@example.com" },
-    memberships: [{ tenantId: "tenant-1", name: "Northstar Trading", role: "tenant_owner", tenantWide: true, branches: [], warehouses: [] }],
+    memberships: [{ tenantId: "tenant-1", name: "new.user@example.com", role: "tenant_owner", tenantWide: true, branches: [], warehouses: [] }],
   });
   assert.match(res.headers["Set-Cookie"][0], /^stockroom_session=[A-Za-z0-9_-]{43}; Path=\//);
   assert.match(res.headers["Set-Cookie"][0], /HttpOnly/);
@@ -127,7 +127,7 @@ test("signup atomically creates a tenant owner and session without emailing", as
   assert.match(sql, /INSERT INTO stockroom.sessions/);
   assert.equal(sql.includes("email_outbox"), false);
   assert.equal(pool.state.created.some(({ params }) => params.includes(input.password)), false);
-  assert.equal(pool.state.created.some(({ sql: query, params }) => query.startsWith("INSERT INTO stockroom.tenants") && params[0] === "Northstar Trading"), true);
+  assert.equal(pool.state.created.some(({ sql: query, params }) => query.startsWith("INSERT INTO stockroom.tenants") && params[0] === "new.user@example.com"), true);
   assert.equal(pool.state.created.some(({ sql: query, params }) => query.startsWith("INSERT INTO stockroom.users") && params[0] === "new.user@example.com" && params[1] === "new.user@example.com"), true);
   assert.equal(pool.state.created.some(({ sql: query, params }) => query.startsWith("INSERT INTO stockroom.branches") && params[1] === "Main Branch"), true);
   assert.equal(pool.state.created.some(({ sql: query, params }) => query.startsWith("INSERT INTO stockroom.warehouses") && params[2] === "Main Warehouse"), true);
@@ -150,7 +150,6 @@ test("signup rejects invalid email, password, and blank or oversized names", asy
     ["email", "not-an-email", "email"],
     ["password", "short", "password"],
     ["password", "😀".repeat(600), "password"],
-    ["companyName", "  ", "companyName"],
     ["branchName", "x".repeat(151), "branchName"],
     ["warehouseName", "Bad\nName", "warehouseName"],
   ]) {
