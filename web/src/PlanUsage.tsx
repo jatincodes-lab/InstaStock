@@ -1,8 +1,7 @@
-import { ContentSkeleton } from "./components/ui/skeleton";
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
-import { ArrowUpRight, FileText, Package, RotateCw, Store, Users, Warehouse, X } from "lucide-react";
+﻿import { ContentSkeleton } from "./components/ui/skeleton";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, FileText, Package, RotateCw, Store, Users, Warehouse } from "lucide-react";
 import { Button } from "./components/ui/button";
-import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from "./components/ui/drawer";
 import { AuthError, createAuthClient, type PlanTier, type PlanUsage } from "./lib/auth.mjs";
 import "./plan-usage.css";
 
@@ -21,6 +20,22 @@ const resources = [
 
 type Snapshot = Awaited<ReturnType<typeof auth.tenantPlan>>;
 type UpgradeKey = Exclude<PlanTier["key"], "free">;
+type RazorpayPayment = { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string };
+type RazorpayOptions = { key: string; amount: number; currency: string; name: string; description: string; order_id: string; handler: (payment: RazorpayPayment) => void | Promise<void>; modal: { ondismiss: () => void }; theme: { color: string } };
+declare global { interface Window { Razorpay?: new (options: RazorpayOptions) => { open: () => void; on: (event: "payment.failed", callback: (response: { error?: { description?: string } }) => void) => void } } }
+
+let razorpayLoader: Promise<void> | null = null;
+function loadRazorpay() {
+  if (window.Razorpay) return Promise.resolve();
+  if (!razorpayLoader) razorpayLoader = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.onload = () => resolve();
+    script.onerror = () => { razorpayLoader = null; reject(new Error("checkout_unavailable")); };
+    document.head.append(script);
+  });
+  return razorpayLoader;
+}
 
 function limitText(value: number | null) {
   return value === null ? "Unlimited" : number.format(value);
@@ -40,21 +55,15 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   const [refresh, setRefresh] = useState(0);
   const [loadError, setLoadError] = useState("");
   const [submitError, setSubmitError] = useState("");
-  const [needsRefresh, setNeedsRefresh] = useState(false);
-  const [drawerMode, setDrawerMode] = useState<"compare" | "upgrade" | null>(null);
-  const [selection, setSelection] = useState<UpgradeKey | null>(null);
-  const [message, setMessage] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [savingPlan, setSavingPlan] = useState<UpgradeKey | null>(null);
   const sending = useRef(false);
-  const requestStatus = useRef<HTMLHeadingElement>(null);
-  const drawerTrigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let ignore = false;
     auth.tenantPlan(tenantId).then((snapshot) => {
       if (ignore) return;
       setData(snapshot);
-      setNeedsRefresh(false);
       setLoadError("");
     }).catch((error: unknown) => {
       if (ignore) return;
@@ -70,11 +79,6 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
     return () => { ignore = true; };
   }, [refresh, tenantId]);
 
-  function openPlans(event: MouseEvent<HTMLButtonElement>, mode: "compare" | "upgrade") {
-    drawerTrigger.current = event.currentTarget;
-    setDrawerMode(mode);
-  }
-
   function reload() {
     setLoading(true);
     setLoadError("");
@@ -86,32 +90,55 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
     .filter((plan): plan is PlanTier & { key: UpgradeKey } =>
       plan.key !== "free" && planOrder.indexOf(plan.key) > planOrder.indexOf(data.plan.key))
     .sort((a, b) => a.monthlyPrice - b.monthlyPrice) ?? [];
-  const selected = plans.find((plan) => plan.key === selection);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selected || !data?.canRequest || data.request || loading || needsRefresh || sending.current) return;
+  async function upgrade(plan: PlanTier & { key: UpgradeKey }) {
+    if (!data?.canRequest || !data.checkoutAvailable || loading || sending.current) return;
     sending.current = true;
-    setSaving(true);
+    setSavingPlan(plan.key);
     setSubmitError("");
+    setNotice("");
     try {
-      const { request } = await auth.requestUpgrade(tenantId, selected.key, message.trim());
-      setDrawerMode(null);
-      setData({ ...data, request });
-      setMessage("");
+      await loadRazorpay();
+      const Razorpay = window.Razorpay;
+      if (!Razorpay) throw new Error("checkout_unavailable");
+      const order = await auth.createPlanPaymentOrder(tenantId, plan.key);
+      await new Promise<void>((resolve) => {
+        let verifying = false;
+        const checkout = new Razorpay({
+          key: order.key_id, amount: order.amount, currency: order.currency, order_id: order.order_id,
+          name: "StockSpace", description: `${plan.name} plan upgrade`, theme: { color: "#174d3c" },
+          handler: async (payment) => {
+            if (verifying) return;
+            verifying = true;
+            setSubmitError("");
+            try {
+              await auth.verifyPlanPayment(tenantId, payment);
+              setNotice("Payment verified. Your workspace plan has been updated.");
+              reload();
+            } catch {
+              setNotice("Payment confirmation is pending. Refresh to check your plan before paying again.");
+            } finally { resolve(); }
+          },
+          modal: { ondismiss: () => { if (!verifying) resolve(); } },
+        });
+        checkout.on("payment.failed", (response) => setSubmitError(response.error?.description || "Payment failed. No plan change was made."));
+        checkout.open();
+      });
     } catch (error) {
       const code = error instanceof AuthError ? error.code : "";
-      if (code === "upgrade_request_exists" || code === "upgrade_plan_not_higher" || code === "not_found" || code === "forbidden") {
-        setNeedsRefresh(true);
-        setSubmitError(code === "upgrade_request_exists"
-          ? "This workspace already has an open request. Refresh to see its status."
-          : "The workspace plan or your permissions changed. Refresh before requesting an upgrade.");
+      if (code === "payment_order_pending") {
+        const pendingPlan = error instanceof AuthError ? error.fields.plan : "";
+        setSubmitError(`This workspace already started a ${pendingPlan || "plan"} checkout. Select that plan to resume.`);
+      } else if (code === "upgrade_plan_not_higher") {
+        reload();
+        setNotice("Your workspace plan changed. Check your current plan below.");
+      } else if (code === "unauthenticated") {
+        setSubmitError("Your session expired. Sign in again to upgrade.");
       } else {
-        setSubmitError(code === "unauthenticated" ? "Your session expired. Sign in again to request an upgrade." : "Could not send your request. Your note is saved on this page. Try again.");
+        setSubmitError("Could not start checkout. Please try again.");
       }
     } finally {
       sending.current = false;
-      setSaving(false);
+      setSavingPlan(null);
     }
   }
 
@@ -133,8 +160,6 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
     : request?.status === "contacted" ? "Workspace owner contacted"
     : "Awaiting follow-up";
 
-  const canUpgrade = Boolean(data?.canRequest && !request && plans.length);
-  const inUpgrade = drawerMode === "upgrade" && canUpgrade;
   const capacityNotes = plans.flatMap((plan) => {
     const additions = priority.flatMap(({ used, max, limit, label }) => {
       const next = plan[limit];
@@ -148,9 +173,10 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   return <main className="plan-usage-page">
     <header className="dash-page-heading">
       <div><h1>Plan and usage</h1><p>See your workspace limits and how much room you have left.</p></div>
-      <Button type="button" variant="outline" onClick={reload} disabled={loading || saving}><RotateCw size={14} />Refresh</Button>
+      <Button type="button" variant="outline" onClick={reload} disabled={loading || Boolean(savingPlan)}><RotateCw size={14} />Refresh</Button>
     </header>
     {loadError && <p className="plan-usage-error" role="alert">{loadError}</p>}
+    {notice && <p role="status">{notice}</p>}
     {loading && !data && <ContentSkeleton label="Loading plan and usage" layout="plan" rows={5} />}
     {data && <>
       <section className="plan-usage-summary" aria-labelledby="current-plan-title">
@@ -159,19 +185,17 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
           <div><h2 id="current-plan-title">{data.plan.name}</h2>
             <p>₹{number.format(data.plan.monthlyPrice)} {data.plan.monthlyPrice === 0 ? "forever" : "/ month before GST"}</p></div>
         </div>
-        {canUpgrade && <Button className="plan-usage-desktop-action" type="button" onClick={(event) => openPlans(event, "upgrade")}>Upgrade plan</Button>}
       </section>
       {(request || priority.length > 0) && <section className={`plan-usage-advice${request ? " has-request" : ""}`}>
         <div aria-live="polite">
           {request ? <>
-            <h3 ref={requestStatus} tabIndex={-1}>{requestedPlan ? `${requestedPlan} upgrade request` : "Upgrade request"} · {requestLabel}</h3>
+            <h3>{requestedPlan ? `${requestedPlan} upgrade request` : "Upgrade request"} · {requestLabel}</h3>
             <p>Our team will coordinate with the workspace owner.</p>
           </> : priority.length > 0 && <>
             <h3>{full.length ? "Limit reached" : "Approaching limits"} for {list.format(priority.map(({ label }) => label.toLowerCase()))}</h3>
             {capacityNotes.length > 0 && <p>{capacityNotes.join(" ")}</p>}
           </>}
         </div>
-        {plans.length > 0 && <Button className="plan-usage-compare" type="button" variant="link" onClick={(event) => openPlans(event, "compare")}>Compare plans</Button>}
       </section>}
 
       <section className="plan-usage-section" aria-labelledby="usage-title">
@@ -200,69 +224,40 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         </ul>
       </section>
 
-      {plans.length > 0 && <div className="plan-usage-mobile-actions">
-        <Button type="button" variant="link" onClick={(event) => openPlans(event, "compare")}>Compare plans</Button>
-        {canUpgrade && <Button type="button" onClick={(event) => openPlans(event, "upgrade")}>Upgrade plan</Button>}
-      </div>}
-      <Drawer direction="right" open={drawerMode !== null && plans.length > 0} dismissible={!saving}
-        onOpenChange={(open) => { if (!open && !saving) setDrawerMode(null); }}>
-        <DrawerContent className="plan-usage-drawer" onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (request && requestStatus.current) requestStatus.current.focus();
-          else if (drawerTrigger.current?.isConnected) drawerTrigger.current.focus();
-        }}>
-          <DrawerHeader className="plan-usage-drawer-header">
-            <div>
-              <DrawerTitle>{inUpgrade ? "Upgrade plan" : "Compare plans"}</DrawerTitle>
-              <DrawerDescription>Paid plans are coming soon. Workspace owners can request an upgrade.</DrawerDescription>
-            </div>
-            <DrawerClose asChild><Button type="button" variant="outline" size="icon" aria-label="Close plan options" disabled={saving}><X size={18} /></Button></DrawerClose>
-          </DrawerHeader>
-          <form className="plan-usage-drawer-body" onSubmit={submit}>
-            {loadError && <p className="plan-usage-error" role="alert">{loadError}</p>}
-            <fieldset className="plan-usage-options" disabled={saving}>
-              <legend className="sr-only">{inUpgrade ? "Choose a plan to request" : "Available plans"}</legend>
-              {plans.map((plan) => {
-                const unlocked = priority.filter(({ used, max, limit }) => addsCapacity(used, max, plan[limit]));
-                return <article key={plan.key} className={`plan-usage-option${selected?.key === plan.key ? " is-selected" : ""}`}>
-                  <h3>{inUpgrade ? <label>
-                    <span>{plan.name}</span>
-                    <input type="radio" name="upgrade-plan" value={plan.key} checked={selected?.key === plan.key} onChange={() => setSelection(plan.key)} />
-                  </label> : plan.name}</h3>
-                  <p className="plan-usage-price"><strong>₹{number.format(plan.monthlyPrice)}</strong> / month before GST</p>
-                  {plan.key === suggested?.key && <p className="plan-usage-fit">Adds capacity for {list.format(unlocked.map(({ label }) => label.toLowerCase()))}</p>}
-                  <dl>{usage.map(({ key, limit, label, max }) => {
-                    const next = plan[limit];
-                    const opensLimit = unlocked.some((resource) => resource.key === key);
-                    return <div key={key} className={opensLimit ? "is-highlighted" : undefined}>
-                      <dt>{label === "Invoices this month" ? "Invoices per month" : label}</dt>
-                      <dd>{next === max ? `${limitText(next)} · same as current plan` : <>
-                        <span>{limitText(max)}</span><span aria-hidden="true"> → </span><span className="sr-only"> to </span><strong>{limitText(next)}{next === null && limit === "monthlyInvoices" ? "*" : ""}</strong>
-                      </>}</dd>
-                    </div>;
-                  })}</dl>
-                </article>;
-              })}
-            </fieldset>
-            {plans.some((plan) => plan.monthlyInvoices === null) && <p className="plan-usage-footnote">*Unlimited invoices are subject to fair use.</p>}
-            {inUpgrade ? <>
-              <div className="plan-usage-note">
-                <label htmlFor="plan-upgrade-note">Tell us what you need <span>(optional)</span></label>
-                <textarea id="plan-upgrade-note" rows={2} maxLength={500} value={message} onChange={(event) => setMessage(event.target.value)} disabled={saving} />
-              </div>
-              {submitError && <p className="plan-usage-error" role="alert">{submitError} {needsRefresh && <Button type="button" variant="outline" size="sm" onClick={reload} disabled={loading}>Refresh plan</Button>}</p>}
-              <div className="plan-usage-submit">
-                <Button type="submit" disabled={!selected || saving || loading || needsRefresh}>
-                  {saving ? "Sending…" : selected ? `Request ${selected.name} upgrade` : "Select a plan to continue"}
-                  <ArrowUpRight size={15} aria-hidden="true" />
-                </Button>
-              </div>
-            </> : canUpgrade ? <div className="plan-usage-submit">
-              <Button type="button" onClick={() => setDrawerMode("upgrade")}>Choose a plan <ArrowUpRight size={15} aria-hidden="true" /></Button>
-            </div> : <p className="plan-usage-footnote">{request ? "An upgrade request is already open for this workspace." : "Only the workspace owner can request a plan change."}</p>}
-          </form>
-        </DrawerContent>
-      </Drawer>
+      {plans.length > 0 && <section className="plan-usage-section" aria-labelledby="upgrade-title">
+        <div className="plan-usage-section-heading">
+          <h2 id="upgrade-title">Available upgrades</h2>
+          {data.canRequest && <p>{data.checkoutAvailable
+            ? "Pay once with Razorpay. Your new plan takes effect when payment is confirmed."
+            : "Online upgrades are currently unavailable."}</p>}
+        </div>
+        {submitError && <p className="plan-usage-error" role="alert">{submitError}</p>}
+        <div className="plan-usage-options">
+          {plans.map((plan) => {
+            const unlocked = priority.filter(({ used, max, limit }) => addsCapacity(used, max, plan[limit]));
+            return <article key={plan.key} className="plan-usage-option">
+              <h3>{plan.name}</h3>
+              <p className="plan-usage-price"><strong>₹{number.format(plan.monthlyPrice)}</strong> one-time payment</p>
+              {plan.key === suggested?.key && <p className="plan-usage-fit">Adds capacity for {list.format(unlocked.map(({ label }) => label.toLowerCase()))}</p>}
+              <dl>{usage.map(({ key, limit, label, max }) => {
+                const next = plan[limit];
+                const opensLimit = unlocked.some((resource) => resource.key === key);
+                return <div key={key} className={opensLimit ? "is-highlighted" : undefined}>
+                  <dt>{label === "Invoices this month" ? "Invoices per month" : label}</dt>
+                  <dd>{next === max ? `${limitText(next)} · same as current plan` : <strong>{limitText(next)}{next === null && limit === "monthlyInvoices" ? "*" : ""}</strong>}</dd>
+                </div>;
+              })}</dl>
+              {data.canRequest && <Button className="plan-usage-upgrade" type="button"
+                disabled={!data.checkoutAvailable || Boolean(savingPlan) || loading} onClick={() => void upgrade(plan)}>
+                {savingPlan === plan.key ? "Waiting for payment…" : `Upgrade to ${plan.name}`}
+                <ArrowUpRight size={15} aria-hidden="true" />
+              </Button>}
+            </article>;
+          })}
+        </div>
+        {!data.canRequest && <p className="plan-usage-footnote">Only workspace owners can purchase upgrades.</p>}
+        {plans.some((plan) => plan.monthlyInvoices === null) && <p className="plan-usage-footnote">*Unlimited invoices are subject to fair use.</p>}
+      </section>}
     </>}
   </main>;
 }

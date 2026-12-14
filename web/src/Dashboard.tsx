@@ -815,5 +815,5 @@ export default function Dashboard({ workspace, onSignOut, demo = false }: { work
       </div>
     </div>
   </main>;
-  return demo ? content : <PlanLimits tenantId={workspace.tenantId} key={workspace.tenantId}>{content}</PlanLimits>;
+  return demo ? content : <PlanLimits tenantId={workspace.tenantId} key={workspace.tenantId} onViewPlans={() => void navigate("Plan & usage")}>{content}</PlanLimits>;
 }

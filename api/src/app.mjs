@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createAuthApi } from "./auth.mjs";
+import { handleRazorpayWebhook } from "./razorpay-webhook.mjs";
 
 export async function createHandler(pool, options = {}) {
   const auth = await createAuthApi(pool, options.auth);
@@ -11,6 +12,7 @@ export async function createHandler(pool, options = {}) {
     res.setHeader("Cache-Control", "no-store");
     try {
       const url = new URL(req.url, "http://stockroom.local");
+      if (await handleRazorpayWebhook(pool, req, res, options.env || process.env)) return;
       if (req.method === "GET" && url.pathname === "/api/v1/health") {
         try {
           await pool.query("SELECT 1");

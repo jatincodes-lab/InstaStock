@@ -1,9 +1,10 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { createHashGate, cookie, hashPassword, hashToken, keyedHash, normalizeEmail, readCookie, safeEqual, validatePassword, verifyPassword, BusyError, createToken } from "./security.mjs";
 import { transactionalEmail } from "./mailer.mjs";
 import { EXPORT_LIMIT, parseContactCsv, writeCsv } from "./csv.mjs";
 import { exchangeGoogleCode, googleAuthorizationUrl, googleEmailIsAuthoritative, verifyGoogleIdToken } from "./google-oauth.mjs";
+import { confirmPlanPayment, PLAN_RANK, razorpayCredentials } from "./plan-payments.mjs";
 
 const API = "/api/v1";
 const SESSION_ABSOLUTE_SECONDS = 12 * 60 * 60;
@@ -26,7 +27,6 @@ const PLAN_CATALOG = {
   starter: { key: "starter", name: "Starter", monthlyPrice: 499, annualPrice: 4999, teamMembers: 5, activeProducts: 5000, monthlyInvoices: 3000, branches: 1, warehouses: 3 },
   business: { key: "business", name: "Business", monthlyPrice: 1499, annualPrice: 14999, teamMembers: 20, activeProducts: null, monthlyInvoices: null, branches: 5, warehouses: 10 },
 };
-const PLAN_RANK = { free: 0, starter: 1, business: 2 };
 const TEAM_RESERVED_PERMISSIONS = new Set(["members.manage", "ownership.transfer"]);
 const TEAM_PERMISSION_REQUIREMENTS = {
   "catalog.manage": "catalog.read", "contacts.manage": "contacts.read",
@@ -5185,7 +5185,12 @@ export async function createAuthApi(pool, options = {}) {
         if (body.status !== request.status && !transitions[request.status].includes(body.status)) throw new HttpError(409, "invalid_status_transition");
         const notes = body.adminNotes === undefined ? request.admin_notes : body.adminNotes.trim();
         await client.query("UPDATE stockroom.upgrade_requests SET status=$2,admin_notes=$3,assigned_to=COALESCE(assigned_to,$4),updated_at=now() WHERE id=$1", [id, body.status, notes, admin.id]);
-        if (body.status === "upgraded") await client.query("UPDATE stockroom.tenants SET plan_key=$2,updated_at=now() WHERE id=$1", [request.tenant_id, request.requested_plan_key]);
+        if (body.status === "upgraded" && request.status !== "upgraded") {
+          const { rows: [tenant] } = await client.query("SELECT plan_key FROM stockroom.tenants WHERE id=$1 FOR UPDATE", [request.tenant_id]);
+          if (PLAN_RANK[request.requested_plan_key] > PLAN_RANK[tenant.plan_key]) {
+            await client.query("UPDATE stockroom.tenants SET plan_key=$2,updated_at=now() WHERE id=$1", [request.tenant_id, request.requested_plan_key]);
+          }
+        }
         await logPlatformAdminEvent(client, admin.id, "upgrade_request.updated", "upgrade_request", id, request.tenant_id, { fromStatus: request.status, toStatus: body.status, plan: body.status === "upgraded" ? request.requested_plan_key : undefined });
         return { id, status: body.status, adminNotes: notes };
       });
@@ -5208,8 +5213,8 @@ export async function createAuthApi(pool, options = {}) {
                   ${quotaUsage.warehouses} AS active_warehouses
              FROM stockroom.tenants t WHERE t.id=$1`, [tenantId]
         );
-        const { rows: [request] } = await client.query("SELECT id,requested_plan_key,status,created_at FROM stockroom.upgrade_requests WHERE tenant_id=$1 AND status IN ('new','contacted','offer_sent')", [tenantId]);
-        return { invoiceResetOn: row.resets_on, plans: Object.values(PLAN_CATALOG), plan: PLAN_CATALOG[row.plan_key], usage: { activeMembers: row.active_members, activeProducts: row.active_products, invoicesThisMonth: row.invoices_this_month, activeBranches: row.active_branches, activeWarehouses: row.active_warehouses }, canRequest: actor.role === "tenant_owner", request: request ? { id: request.id, plan: request.requested_plan_key, status: request.status, createdAt: request.created_at } : null };
+        const { rows: [request] } = await client.query("SELECT id,requested_plan_key,status,created_at FROM stockroom.upgrade_requests WHERE tenant_id=$1 AND status IN ('new','contacted','offer_sent') AND requested_plan_key=ANY($2::text[])", [tenantId, Object.keys(PLAN_RANK).filter((key) => PLAN_RANK[key] > PLAN_RANK[row.plan_key])]);
+        return { invoiceResetOn: row.resets_on, plans: Object.values(PLAN_CATALOG), plan: PLAN_CATALOG[row.plan_key], usage: { activeMembers: row.active_members, activeProducts: row.active_products, invoicesThisMonth: row.invoices_this_month, activeBranches: row.active_branches, activeWarehouses: row.active_warehouses }, canRequest: actor.role === "tenant_owner", checkoutAvailable: Boolean(razorpayCredentials(env)), request: request ? { id: request.id, plan: request.requested_plan_key, status: request.status, createdAt: request.created_at } : null };
       });
       json(res, 200, output); return true;
     }
@@ -5265,6 +5270,8 @@ export async function createAuthApi(pool, options = {}) {
           if (actor.role !== "tenant_owner") throw new HttpError(404, "not_found");
           const { rows: [tenant] } = await client.query("SELECT plan_key FROM stockroom.tenants WHERE id=$1 FOR UPDATE", [tenantId]);
           if (!tenant || PLAN_RANK[body.planKey] <= PLAN_RANK[tenant.plan_key]) throw new HttpError(400, "upgrade_plan_not_higher");
+          const { rows: [pendingPayment] } = await client.query("SELECT id FROM stockroom.plan_payments WHERE tenant_id=$1 AND status='created' LIMIT 1", [tenantId]);
+          if (pendingPayment) throw new HttpError(409, "payment_order_pending");
           const { rows: [request] } = await client.query("INSERT INTO stockroom.upgrade_requests(tenant_id,requested_by,current_plan_key,requested_plan_key,message) VALUES ($1,$2,$3,$4,$5) RETURNING id,status,requested_plan_key,created_at", [tenantId, session.user_id, tenant.plan_key, body.planKey, message]);
           await client.query("INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,summary) VALUES ($1,$2,'subscription.upgrade_requested','upgrade_request',$3,$4::jsonb)", [tenantId, session.user_id, request.id, JSON.stringify({ fromPlan: tenant.plan_key, toPlan: body.planKey })]);
           return { request: { id: request.id, plan: request.requested_plan_key, status: request.status, createdAt: request.created_at } };
@@ -5274,6 +5281,71 @@ export async function createAuthApi(pool, options = {}) {
         if (error?.code === "23505" && error.constraint === "upgrade_requests_one_open_per_tenant_idx") throw new HttpError(409, "upgrade_request_exists");
         throw error;
       }
+    }
+
+    const planPaymentMatch = new RegExp(`^${API}/tenants/(${UUID})/plan-payments/(orders|verify)$`, "i").exec(path);
+    if (planPaymentMatch && method === "POST") {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const tenantId = planPaymentMatch[1].toLowerCase();
+      const mode = planPaymentMatch[2].toLowerCase();
+      const credentials = razorpayCredentials(env);
+      if (!credentials) throw new HttpError(503, "payments_unavailable");
+      const { keyId, secret, authorization } = credentials;
+
+      if (mode === "orders") {
+        const body = await readJson(req, false, 8192);
+        requireKeys(body, ["planKey"], ["message"]);
+        if (!["starter", "business"].includes(body.planKey)) throw new HttpError(400, "validation_failed");
+        const output = await transaction(async (client) => {
+          const actor = await tenantAccess(client, session, tenantId);
+          if (actor.role !== "tenant_owner") throw new HttpError(404, "not_found");
+          const { rows: [tenant] } = await client.query("SELECT plan_key FROM stockroom.tenants WHERE id=$1 FOR UPDATE", [tenantId]);
+          if (!tenant || PLAN_RANK[body.planKey] <= PLAN_RANK[tenant.plan_key]) throw new HttpError(400, "upgrade_plan_not_higher");
+          if (body.message !== undefined && (typeof body.message !== "string" || body.message.length > 500)) throw new HttpError(400, "validation_failed");
+          const message = (body.message || "").trim();
+          const { rows: [existing] } = await client.query("SELECT razorpay_order_id,plan_key,amount,currency FROM stockroom.plan_payments WHERE tenant_id=$1 AND status='created' ORDER BY created_at DESC LIMIT 1 FOR UPDATE", [tenantId]);
+          if (existing?.plan_key === body.planKey) return { key_id: keyId, order_id: existing.razorpay_order_id, amount: existing.amount, currency: existing.currency };
+          if (existing) throw new HttpError(409, "payment_order_pending", { plan: PLAN_CATALOG[existing.plan_key].name });
+          const amount = PLAN_CATALOG[body.planKey].monthlyPrice * 100;
+          if (!Number.isSafeInteger(amount) || amount < 100) throw new HttpError(400, "invalid_amount");
+          const receipt = `ss_${randomBytes(12).toString("hex")}`;
+          let response;
+          try {
+            response = await fetch("https://api.razorpay.com/v1/orders", {
+              method: "POST",
+              headers: {
+                Authorization: authorization,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ amount, currency: "INR", receipt, notes: { tenant_id: tenantId, plan_key: body.planKey } }),
+              signal: AbortSignal.timeout(10000),
+            });
+          } catch { throw new HttpError(502, "payment_provider_unavailable"); }
+          const order = await response.json().catch(() => null);
+          if (!response.ok || !order?.id || order.amount !== amount || order.currency !== "INR") throw new HttpError(502, "payment_order_failed");
+          await client.query("INSERT INTO stockroom.plan_payments(tenant_id,initiated_by,plan_key,message,amount,currency,razorpay_order_id) VALUES ($1,$2,$3,$4,$5,'INR',$6)", [tenantId, session.user_id, body.planKey, message, amount, order.id]);
+          return { key_id: keyId, order_id: order.id, amount, currency: "INR" };
+        });
+        json(res, 201, output); return true;
+      }
+
+      const body = await readJson(req, false, 8192);
+      requireKeys(body, ["razorpay_payment_id", "razorpay_order_id", "razorpay_signature"]);
+      if (![body.razorpay_payment_id, body.razorpay_order_id].every((value) => typeof value === "string" && /^[A-Za-z0-9_]{5,64}$/.test(value)) || typeof body.razorpay_signature !== "string" || !/^[a-f0-9]{64}$/i.test(body.razorpay_signature)) throw new HttpError(400, "validation_failed");
+      const actor = await transaction(async (client) => tenantAccess(client, session, tenantId));
+      if (actor.role !== "tenant_owner") throw new HttpError(404, "not_found");
+      const { rows: [stored] } = await pool.query("SELECT id,tenant_id,initiated_by,plan_key,amount,currency,status,razorpay_order_id,razorpay_payment_id FROM stockroom.plan_payments WHERE tenant_id=$1 AND razorpay_order_id=$2", [tenantId, body.razorpay_order_id]);
+      if (!stored) throw new HttpError(400, "payment_order_not_found");
+      const expected = createHmac("sha256", secret).update(`${stored.razorpay_order_id}|${body.razorpay_payment_id}`).digest();
+      const supplied = Buffer.from(body.razorpay_signature, "hex");
+      if (!timingSafeEqual(expected, supplied)) throw new HttpError(400, "payment_signature_invalid");
+      const result = await confirmPlanPayment(pool, credentials, stored, body.razorpay_payment_id);
+      if (result === "unavailable") throw new HttpError(502, "payment_status_unavailable");
+      if (result === "pending") throw new HttpError(409, "payment_not_captured");
+      if (result === "mismatch") throw new HttpError(400, "payment_mismatch");
+      json(res, 200, { verified: true }); return true;
     }
 
     const auditEventsMatch = new RegExp(`^${API}/tenants/(${UUID})/audit-events$`, "i").exec(path);

@@ -265,7 +265,7 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
     }
 
     if (response.ok && method !== "GET" && typeof window !== "undefined") {
-      const changed = /^\/tenants\/([^/]+)\/(?:products|branches|members|invitations|upgrade-requests)(?:\/|$)/.exec(path)
+      const changed = /^\/tenants\/([^/]+)\/(?:products|branches|members|invitations|upgrade-requests|plan-payments\/verify)(?:\/|$)/.exec(path)
         || /^\/tenants\/([^/]+)\/sales\/[^/]+\/invoices$/.exec(path);
       if (changed) window.dispatchEvent(new CustomEvent("stockroom:usage-changed", { detail: changed[1] }));
     }
@@ -827,6 +827,18 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
     async requestUpgrade(tenantId, planKey, message = "") {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/upgrade-requests`, { root: "/api/v1", method: "POST", body: { planKey, message }, csrfToken: await csrfToken() });
       if (typeof result?.request?.id !== "string" || typeof result.request.status !== "string") throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async createPlanPaymentOrder(tenantId, planKey, message = "") {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/plan-payments/orders`, { root: "/api/v1", method: "POST", body: { planKey, message }, csrfToken: await csrfToken() });
+      if (typeof result?.key_id !== "string" || typeof result.order_id !== "string" || !Number.isInteger(result.amount) || result.amount < 100 || result.currency !== "INR") throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async verifyPlanPayment(tenantId, payment) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/plan-payments/verify`, { root: "/api/v1", method: "POST", body: payment, csrfToken: await csrfToken() });
+      if (result?.verified !== true) throw new AuthError(0, "invalid_response");
       return result;
     },
 

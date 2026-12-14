@@ -200,11 +200,13 @@ export function createAuthClient(options?: {
   stockOnHand(tenantId: string, warehouseId: string): Promise<StockOnHandSnapshot>;
   stockMovements(tenantId: string, warehouseId: string, cursor?: string): Promise<StockMovementPage>;
   auditEvents(tenantId: string, filters?: { cursor?: string; from?: string; to?: string; action?: string; entityType?: string; actor?: string; q?: string }): Promise<{ events: Array<{ id: string; action: string; entityType: string; entityId: string | null; occurredAt: string; actor: string; summary: Record<string, unknown> }>; nextCursor: string | null }>;
-  tenantPlan(tenantId: string): Promise<{ invoiceResetOn: string; plans: PlanTier[]; plan: PlanTier; usage: PlanUsage; canRequest: boolean; request: { id: string; plan: string; status: string; createdAt: string } | null }>;
+  tenantPlan(tenantId: string): Promise<{ invoiceResetOn: string; plans: PlanTier[]; plan: PlanTier; usage: PlanUsage; canRequest: boolean; checkoutAvailable?: boolean; request: { id: string; plan: string; status: string; createdAt: string } | null }>;
   notifications(tenantId: string): Promise<WorkspaceNotificationFeed>;
   markNotificationsRead(tenantId: string, ids: string[]): Promise<WorkspaceNotificationFeed>;
   markAllNotificationsRead(tenantId: string): Promise<WorkspaceNotificationFeed>;
   requestUpgrade(tenantId: string, planKey: "starter" | "business", message?: string): Promise<{ request: { id: string; plan: string; status: string; createdAt: string } }>;
+  createPlanPaymentOrder(tenantId: string, planKey: "starter" | "business", message?: string): Promise<{ key_id: string; order_id: string; amount: number; currency: "INR" }>;
+  verifyPlanPayment(tenantId: string, payment: { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }): Promise<{ verified: true }>;
   platformAdminSession(): Promise<{ id: string; email: string }>;
   platformAdminOverview(): Promise<{ workspaces: number; active_workspaces: number; active_users: number; open_requests: number; new_requests: number; free_workspaces: number; starter_workspaces: number; business_workspaces: number }>;
   platformAdminPlans(): Promise<PlanTier[]>;
