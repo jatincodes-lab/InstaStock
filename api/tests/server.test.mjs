@@ -30,8 +30,8 @@ function request(method, url, headers = {}, body = "") {
   return req;
 }
 
-function authPool(user, csrf) {
-  const membership = { id: "member-1", tenant_id: "tenant-1", tenant_name: "Northstar", role: "tenant_owner" };
+function authPool(user, csrf, tenantName = "Northstar") {
+  const membership = { id: "member-1", tenant_id: "tenant-1", tenant_name: tenantName, role: "tenant_owner" };
   const scopes = { rows: [], rowCount: 0 };
   return {
     async query(sql) {
@@ -45,10 +45,20 @@ function authPool(user, csrf) {
     },
     async connect() {
       return {
-        async query(sql) {
+        async query(sql, params = []) {
           if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return { rows: [], rowCount: 0 };
           if (sql.includes("SELECT status,must_change_password FROM stockroom.users")) return { rows: [{ status: "active", must_change_password: false }], rowCount: 1 };
           if (sql.includes("SELECT m.id, m.tenant_id")) return { rows: [membership], rowCount: 1 };
+          if (sql.startsWith("SELECT name FROM stockroom.tenants")) return { rows: [{ name: membership.tenant_name }], rowCount: 1 };
+          if (sql.startsWith("UPDATE stockroom.tenants SET name")) {
+            assert.deepEqual(params, [membership.tenant_id, user.email_normalized]);
+            membership.tenant_name = params[1];
+            return { rows: [], rowCount: 1 };
+          }
+          if (sql.startsWith("INSERT INTO stockroom.audit_events")) {
+            assert.equal(params[6], "{}");
+            return { rows: [], rowCount: 1 };
+          }
           if (sql.includes("membership_branch_scopes") || sql.includes("membership_warehouse_scopes")) return scopes;
           if (sql.includes("INSERT INTO stockroom.sessions") || sql.includes("INSERT INTO stockroom.security_events")) return { rows: [], rowCount: 1 };
           assert.fail(`Unexpected client query: ${sql}`);
@@ -265,6 +275,20 @@ test("login creates an opaque cookie session and returns only active memberships
   assert.match(res.headers["Set-Cookie"][0], /^stockroom_session=[A-Za-z0-9_-]{43}; Path=\//);
   assert.match(res.headers["Set-Cookie"][0], /HttpOnly/);
   assert.equal(res.headers["Set-Cookie"][0].includes("stored-hash"), false);
+});
+
+test("password login repairs a workspace name that matches the verified password", async () => {
+  const csrf = "csrf-test-value";
+  const password = "correct password stored by autofill";
+  const user = { id: "user-1", email: "person@example.com", email_normalized: "person@example.com", password_hash: "stored-hash", status: "active" };
+  const handler = await createHandler(authPool(user, csrf, password), { auth: { ...authOptions, verifyPassword: async (value) => value === password } });
+  const res = response();
+  await handler(request("POST", "/api/v1/auth/login", {
+    origin: "http://localhost:5173", cookie: `stockroom_csrf=${csrf}`, "x-csrf-token": csrf, "content-type": "application/json",
+  }, JSON.stringify({ email: user.email, password })), res);
+  assert.equal(res.status, 200);
+  assert.equal(JSON.parse(res.body).memberships[0].name, user.email);
+  assert.equal(res.body.includes(password), false);
 });
 
 test("login gives unknown users the same generic credential error", async () => {

@@ -57,7 +57,7 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [email, password, companyName]
+              required: [email, password]
               properties:
                 email: { type: string, format: email, maxLength: 254 }
                 password: { type: string, minLength: 15, maxLength: 128 }
@@ -136,7 +136,6 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [companyName]
               properties:
                 companyName: { type: string, minLength: 1, maxLength: 150 }
                 branchName: { type: string, minLength: 1, maxLength: 150, default: Main Branch }
@@ -339,6 +338,28 @@ paths:
         '401': { description: Session is absent, expired, or revoked. }
         '404': { description: Tenant or location permission is unavailable. }
         '409': { description: No active branch and warehouse are available to this membership. }
+    patch:
+      summary: Rename the workspace
+      description: Requires settings.manage and same-origin CSRF.
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [businessName]
+              properties:
+                businessName: { type: string, minLength: 1, maxLength: 150 }
+      responses:
+        '200': { description: Updated businessName. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { description: Session is absent, expired, or revoked. }
+        '403': { $ref: '#/components/responses/CsrfError' }
+        '404': { description: Tenant or permission not found. }
   /api/v1/tenants/{tenantId}/branches:
     post:
       summary: Create a branch

@@ -249,13 +249,13 @@ export default function LandingPage() {
     </section>
 
     <section className="marketing-pricing" id="pricing">
-      <div className="marketing-pricing-heading marketing-reveal"><h2>A plan for<br /><em>every stage.</em></h2><p>Start free, then add capacity as your business grows. Prices exclude GST.</p></div>
+      <div className="marketing-pricing-heading marketing-reveal"><h2>A plan for<br /><em>every stage.</em></h2><p>Start free, then upgrade when your workspace needs more capacity.</p></div>
       <div className="marketing-pricing-grid" data-marketing-stagger>
         <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Free</p><h3>₹0 <span>forever</span></h3><p className="marketing-plan-for">For small shops getting started</p><ul><li>2 team members</li><li>500 active products</li><li>200 invoices per month</li><li>1 branch · 1 warehouse</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={signupHref}>Start free <ArrowRight size={15} /></a></Button></article>
-        <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Starter</p><h3>₹499 <span>/ month</span></h3><p className="marketing-plan-for">₹4,999 per year · save ₹989</p><ul><li>5 team members</li><li>5,000 active products</li><li>3,000 invoices per month</li><li>1 branch · 3 warehouses</li></ul><p className="marketing-plan-coming">Paid plans coming soon</p></article>
-        <article className="marketing-plan marketing-plan--featured" data-marketing-stagger-item><p className="marketing-plan-name">Business <span>POPULAR</span></p><h3>₹1,499 <span>/ month</span></h3><p className="marketing-plan-for">₹14,999 per year · save ₹2,989</p><ul><li>20 team members</li><li>Unlimited active products</li><li>Unlimited invoices*</li><li>5 branches · 10 warehouses</li></ul><p className="marketing-plan-coming">Paid plans coming soon</p></article>
+        <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Starter</p><h3>₹499 <span>one-time payment</span></h3><p className="marketing-plan-for">For shops adding products and staff</p><ul><li>5 team members</li><li>5,000 active products</li><li>3,000 invoices per month</li><li>1 branch · 3 warehouses</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={`${signupHref}&plan=starter`}>Get Starter <ArrowRight size={15} /></a></Button></article>
+        <article className="marketing-plan marketing-plan--featured" data-marketing-stagger-item><p className="marketing-plan-name">Business <span>POPULAR</span></p><h3>₹1,499 <span>one-time payment</span></h3><p className="marketing-plan-for">For teams working across multiple branches</p><ul><li>20 team members</li><li>Unlimited active products</li><li>Unlimited invoices*</li><li>5 branches · 10 warehouses</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={`${signupHref}&plan=business`}>Get Business <ArrowRight size={15} /></a></Button></article>
       </div>
-      <p className="marketing-pricing-footnote"><a href="/free-inventory-software">See what StockSpace Free includes</a>. *Unlimited invoices are subject to fair use. Prices are shown before GST.</p>
+      <p className="marketing-pricing-footnote"><a href="/free-inventory-software">See what StockSpace Free includes</a>. *Unlimited invoices are subject to fair use.</p>
     </section>
 
     <section className="marketing-close">

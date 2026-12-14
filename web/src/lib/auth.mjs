@@ -398,7 +398,7 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
       return result;
     },
 
-    async completeGoogleSignup({ companyName }) {
+    async completeGoogleSignup({ companyName } = {}) {
       const result = await request("/google/signup", {
         method: "POST",
         body: { companyName },
@@ -414,6 +414,12 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/workspace`, { root: "/api/v1" });
       if (!isWorkspace(result)) throw new AuthError(0, "invalid_response");
       return { ...result, tenantId };
+    },
+
+    async renameWorkspace(tenantId, businessName) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/workspace`, { root: "/api/v1", method: "PATCH", body: { businessName }, csrfToken: await csrfToken() });
+      if (typeof result?.businessName !== "string" || !result.businessName) throw new AuthError(0, "invalid_response");
+      return result.businessName;
     },
 
     async salesDiscountSettings(tenantId) {

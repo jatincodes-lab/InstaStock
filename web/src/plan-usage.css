@@ -88,7 +88,10 @@
   background: #fff;
 }
 .plan-usage-option h3 { grid-area: title; margin: 0; font-size: 18px; }
+.plan-usage-option--preferred { border-color: #618a68; }
+.plan-usage-option h3 span { color: var(--plan-muted); font-size: 12px; font-weight: 500; margin-inline-start: 10px; }
 .plan-usage-upgrade { grid-area: upgrade; margin-top: 14px; min-height: 44px; }
+.plan-usage-upgrade:disabled { cursor: default; }
 .plan-usage-section .plan-usage-error { margin-bottom: 12px; }
 .plan-usage-price { grid-area: price; margin: 3px 0 7px; color: var(--plan-muted); font-size: 12px; }
 .plan-usage-price strong { color: var(--plan-ink); font-size: 24px; }

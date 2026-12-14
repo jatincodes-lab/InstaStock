@@ -6,15 +6,39 @@ import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import { ConfirmDialogProvider } from "./components/ConfirmDialog";
 import { AuthError, createAuthClient, type Session } from "./lib/auth.mjs";
+import { upgradePlanFromQuery } from "./lib/upgrade-plan";
 import Dashboard from "./Dashboard";
 import type { Workspace } from "./Workspace";
 import StockDesk from "./StockDesk";
 
 type Screen = "landing" | "signin" | "signup" | "forgot" | "reset" | "signedin" | "notfound" | "restricted";
-type SignupValues = { companyName: string };
 const auth = createAuthClient();
 const LandingPage = lazy(() => import("./LandingPage"));
 const workspaceHome = "/?workspace=overview";
+const googlePlanKey = "stockspace.google-upgrade-plan";
+
+function authHref(screen: "signin" | "signup" | "forgot" | "reset") {
+  const plan = upgradePlanFromQuery(window.location.search);
+  return `/?screen=${screen}${plan ? `&plan=${plan}` : ""}`;
+}
+
+function workspaceAfterAuth() {
+  const plan = upgradePlanFromQuery(window.location.search);
+  return plan ? `/?workspace=plan-usage&plan=${plan}` : workspaceHome;
+}
+
+function restoreGoogleUpgrade() {
+  const url = new URL(window.location.href);
+  if (url.pathname !== "/login" && !url.searchParams.has("google_signup") && !url.searchParams.has("google_error")) return;
+  try {
+    const plan = sessionStorage.getItem(googlePlanKey);
+    sessionStorage.removeItem(googlePlanKey);
+    if (plan === "starter" || plan === "business") {
+      url.searchParams.set("plan", plan);
+      window.history.replaceState(null, "", url);
+    }
+  } catch { /* Checkout remains available from Plan and usage. */ }
+}
 
 function routeScreen(): Screen {
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
@@ -39,7 +63,7 @@ function signedInScreen(screen: Screen): Screen {
   if (screen !== "signin" && screen !== "signup" && screen !== "forgot") return screen;
   const query = new URLSearchParams(window.location.search);
   if (!query.has("google_linked") && !query.has("google_link_error")) {
-    window.history.replaceState(null, "", workspaceHome);
+    window.history.replaceState(null, "", workspaceAfterAuth());
   }
   return "signedin";
 }
@@ -120,7 +144,14 @@ function SessionCheckingScreen({ step }: { step: "session" | "workspace" }) {
 }
 
 function GoogleButton({ label }: { label: string }) {
-  return <Button variant="unstyled" type="button" className="google-button" onClick={() => window.location.assign("/api/v1/auth/google/start")}>
+  return <Button variant="unstyled" type="button" className="google-button" onClick={() => {
+    try {
+      const plan = upgradePlanFromQuery(window.location.search);
+      if (plan) sessionStorage.setItem(googlePlanKey, plan);
+      else sessionStorage.removeItem(googlePlanKey);
+    } catch { /* Checkout remains available from Plan and usage. */ }
+    window.location.assign("/api/v1/auth/google/start");
+  }}>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.35 12.2c0-.7-.06-1.37-.18-2.02H12v3.82h5.24a4.48 4.48 0 0 1-1.95 2.94v2.4h3.16c1.85-1.7 2.9-4.2 2.9-7.14Z"/><path fill="#34A853" d="M12 21.75c2.64 0 4.86-.88 6.48-2.4l-3.16-2.41c-.88.59-2 .94-3.32.94-2.55 0-4.71-1.72-5.48-4.04H3.25v2.48A9.78 9.78 0 0 0 12 21.75Z"/><path fill="#FBBC05" d="M6.52 13.84a5.88 5.88 0 0 1 0-3.68V7.68H3.25a9.8 9.8 0 0 0 0 8.64l3.27-2.48Z"/><path fill="#EA4335" d="M12 6.12c1.44 0 2.73.5 3.75 1.5l2.82-2.83C16.85 3.2 14.64 2.25 12 2.25a9.78 9.78 0 0 0-8.75 5.43l3.27 2.48C7.29 7.84 9.45 6.12 12 6.12Z"/></svg>{label}
   </Button>;
 }
@@ -138,7 +169,7 @@ function FirstLoginPasswordScreen({ email }: { email: string }) {
     setPending(true); setMessage("");
     try {
       await auth.changePassword(currentPassword, newPassword);
-      window.location.replace(workspaceHome);
+      window.location.replace(workspaceAfterAuth());
     } catch (error) {
       const code = error instanceof AuthError ? error.code : "";
       setMessage(code === "invalid_credentials" ? "The initial password is incorrect." : code === "password_unchanged" ? "Choose a password different from the initial password." : code === "validation_failed" ? "Choose a password with at least 15 characters." : code === "rate_limited" ? "Too many attempts. Wait and try again." : "Password update failed. Please try again.");
@@ -170,7 +201,6 @@ export default function App() {
   const [selectedTenant, setSelectedTenant] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [signupValues, setSignupValues] = useState<SignupValues>({ companyName: "" });
   const [signupErrors, setSignupErrors] = useState<Record<string, string>>({});
   const [googleSignupEmail, setGoogleSignupEmail] = useState<string | null>(null);
   const [checkingGoogleSignup, setCheckingGoogleSignup] = useState(() => routeScreen() === "signup");
@@ -188,6 +218,7 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+    restoreGoogleUpgrade();
     const googleError = new URLSearchParams(window.location.search).get("google_error");
     if (googleError) {
       const messages: Record<string, string> = {
@@ -198,7 +229,7 @@ export default function App() {
         google_unavailable: "Google sign-in is not configured yet. Use your email and password.",
       };
       setMessage(messages[googleError] || "Google sign-in could not be completed. Please try again.");
-      window.history.replaceState(null, "", "/?screen=signin");
+      window.history.replaceState(null, "", authHref("signin"));
     }
     if (routeScreen() === "signup") {
       auth.googleSignupPending().then((pendingSignup) => {
@@ -208,7 +239,7 @@ export default function App() {
           setEmail(pendingSignup.email);
         } else if (new URLSearchParams(window.location.search).has("google_signup")) {
           setMessage("Google signup expired. Please choose Sign up with Google again.");
-          window.history.replaceState(null, "", "/?screen=signup");
+          window.history.replaceState(null, "", authHref("signup"));
         }
       }).catch((error: unknown) => {
         if (active) setMessage(errorMessage(error, "signup"));
@@ -256,7 +287,7 @@ export default function App() {
   if (screen === "landing" && !checkingGoogleSignup) return <Suspense fallback={null}><LandingPage /></Suspense>;
 
   function navigate(next: "signin" | "signup" | "forgot" | "reset") {
-    const path = `/?screen=${next}`;
+    const path = authHref(next);
     window.history.pushState(null, "", path);
     setScreen(next);
     setPassword("");
@@ -281,11 +312,6 @@ export default function App() {
     setMessage(errorMessage(error, "session"));
   }
 
-  function updateSignup<K extends keyof SignupValues>(key: K, value: SignupValues[K]) {
-    setSignupValues((current) => ({ ...current, [key]: value }));
-    setSignupErrors((current) => ({ ...current, [key]: "" }));
-  }
-
   async function submitLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const errors: { email?: string; password?: string } = {};
@@ -301,7 +327,7 @@ export default function App() {
       setSession(current);
       setSelectedTenant(current.memberships[0]?.tenantId || "");
       setPassword("");
-      if (routeScreen() !== "signedin") window.history.replaceState(null, "", workspaceHome);
+      if (routeScreen() !== "signedin") window.history.replaceState(null, "", workspaceAfterAuth());
       if (!current.user.mustChangePassword && current.memberships.length === 1) {
         try { setWorkspace(await auth.workspace(current.memberships[0].tenantId)); }
         catch (error) { handleWorkspaceError(error); }
@@ -319,14 +345,13 @@ export default function App() {
     setSignupErrors({});
     try {
       const current = googleSignupEmail
-        ? await auth.completeGoogleSignup(signupValues)
-        : await auth.signup({ email: email.trim(), password, ...signupValues });
+        ? await auth.completeGoogleSignup()
+        : await auth.signup({ email: email.trim(), password });
       setSession(current);
       setSelectedTenant(current.memberships[0]?.tenantId || "");
       setPassword("");
       setGoogleSignupEmail(null);
-      setSignupValues({ companyName: "" });
-      window.history.replaceState(null, "", workspaceHome);
+      window.history.replaceState(null, "", workspaceAfterAuth());
       if (current.memberships.length === 1) {
         try { setWorkspace(await auth.workspace(current.memberships[0].tenantId)); }
         catch (error) { handleWorkspaceError(error); }
@@ -335,7 +360,7 @@ export default function App() {
       if (error instanceof AuthError && error.code === "google_signup_expired") {
         setGoogleSignupEmail(null);
         setMessage("Google signup expired. Please choose Sign up with Google again.");
-        window.history.replaceState(null, "", "/?screen=signup");
+        window.history.replaceState(null, "", authHref("signup"));
       } else {
         setMessage(errorMessage(error, "signin"));
         if (error instanceof AuthError) setSignupErrors(error.fields);
@@ -402,7 +427,12 @@ export default function App() {
   if (session?.user.mustChangePassword) return <FirstLoginPasswordScreen email={session.user.email} />;
   if (screen === "notfound") return <RecoveryScreen kind="notfound" onHome={returnHome} />;
   if (screen === "restricted") return <RecoveryScreen kind="restricted" onHome={returnHome} />;
-  if (workspace && session) return <ConfirmDialogProvider><Dashboard key={workspace.tenantId} workspace={workspace} onSignOut={signOut} /></ConfirmDialogProvider>;
+  if (workspace && session) return <ConfirmDialogProvider><Dashboard key={workspace.tenantId} workspace={workspace} onSignOut={signOut} onBusinessNameChange={(businessName) => {
+    const tenantId = workspace.tenantId;
+    setWorkspace((current) => current?.tenantId === tenantId ? { ...current, businessName } : current);
+    setSession((current) => current && { ...current, memberships: current.memberships.map((membership) =>
+      membership.tenantId === tenantId ? { ...membership, name: businessName } : membership) });
+  }} /></ConfirmDialogProvider>;
 
   return <main className="page-frame">
     <section className="app-shell" aria-label="StockSpace account">
@@ -429,7 +459,7 @@ export default function App() {
                 <div className="form-icon"><Package size={20} strokeWidth={1.8} /></div>
                 <p className="form-kicker">GET STARTED</p>
                 <h2 id="account-title">{googleSignupEmail ? "Complete your workspace" : "Create your workspace"}</h2>
-                <p className="form-subtitle">{googleSignupEmail ? "Your Google email is verified. Add your company name to finish setup." : "Create your account and start with the Free plan. No email verification."}</p>
+                <p className="form-subtitle">Your workspace starts on the Free plan. You can change its name in Settings.</p>
               </div>
               {!googleSignupEmail && <><GoogleButton label="Sign up with Google" /><div className="login-divider"><span>or use your email</span></div></>}
               <form onSubmit={submitSignup} className="signin-form">
@@ -437,7 +467,6 @@ export default function App() {
                   <div className="field-group"><Label htmlFor="signup-email">Email address</Label><Input id="signup-email" name="email" type="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} required autoFocus aria-invalid={Boolean(signupErrors.email)} aria-describedby={signupErrors.email ? "signup-email-error" : undefined} />{signupErrors.email && <span className="field-error" id="signup-email-error">{signupErrors.email}</span>}</div>
                   <div className="field-group"><Label htmlFor="signup-password">Password</Label><Input id="signup-password" name="password" type="password" autoComplete="new-password" minLength={15} maxLength={128} value={password} onChange={(event) => { setPassword(event.target.value); setSignupErrors((current) => ({ ...current, password: "" })); }} required aria-invalid={Boolean(signupErrors.password)} aria-describedby={signupErrors.password ? "signup-password-error" : "signup-password-hint"} /><span className={signupErrors.password ? "field-error" : "field-hint"} id={signupErrors.password ? "signup-password-error" : "signup-password-hint"}>{signupErrors.password || "Use at least 15 characters."}</span></div>
                 </>}
-                <div className="field-group"><Label htmlFor="company-name">Company name</Label><Input id="company-name" name="companyName" autoComplete="organization" maxLength={150} value={signupValues.companyName} onChange={(event) => updateSignup("companyName", event.target.value)} required aria-invalid={Boolean(signupErrors.companyName)} aria-describedby={signupErrors.companyName ? "company-name-error" : undefined} />{signupErrors.companyName && <span className="field-error" id="company-name-error">{signupErrors.companyName}</span>}</div>
                 <p className="signup-default-locations">We’ll create a Main Branch and Main Warehouse. You can rename or add locations later.</p>
                 {message && <p className="form-message" role="alert">{message}</p>}
                 <Button type="submit" className="submit-button" disabled={pending}>{pending ? "Creating workspace…" : googleSignupEmail ? "Create workspace" : "Create account"}<ArrowRight size={17} /></Button>

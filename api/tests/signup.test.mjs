@@ -75,7 +75,10 @@ function signupPool({ duplicate = false, raceDuplicate = false, failAt = "", blo
           }
           let rows = [];
           let rowCount = 1;
-          if (sql.startsWith("INSERT INTO stockroom.tenants")) rows = [{ id: "tenant-1" }];
+          if (sql.startsWith("INSERT INTO stockroom.tenants")) {
+            membershipRow.tenant_name = params[0];
+            rows = [{ id: "tenant-1" }];
+          }
           else if (sql.startsWith("INSERT INTO stockroom.users")) { pending.user = { id: "user-1" }; rows = [{ id: "user-1", email: "new.user@example.com" }]; }
           else if (sql.startsWith("INSERT INTO stockroom.branches")) rows = [{ id: "branch-1" }];
           else if (sql.startsWith("INSERT INTO stockroom.warehouses")) {
@@ -128,6 +131,18 @@ test("signup atomically creates a tenant owner and session without emailing", as
   assert.equal(pool.state.created.some(({ sql: query, params }) => query.startsWith("INSERT INTO stockroom.users") && params[0] === "new.user@example.com" && params[1] === "new.user@example.com"), true);
   assert.equal(pool.state.created.some(({ sql: query, params }) => query.startsWith("INSERT INTO stockroom.branches") && params[1] === "Main Branch"), true);
   assert.equal(pool.state.created.some(({ sql: query, params }) => query.startsWith("INSERT INTO stockroom.warehouses") && params[2] === "Main Warehouse"), true);
+});
+
+test("signup uses the email when the company name is omitted or was filled with the password", async () => {
+  for (const body of [{ email: input.email, password: input.password }, { ...input, companyName: input.password }]) {
+    const pool = signupPool();
+    const handler = await createHandler(pool, { auth: options });
+    const res = response();
+    await handler(request(body), res);
+    assert.equal(res.status, 201);
+    assert.equal(JSON.parse(res.body).memberships[0].name, "new.user@example.com");
+    assert.equal(pool.state.created.some(({ params }) => params.includes(input.password)), false);
+  }
 });
 
 test("signup rejects invalid email, password, and blank or oversized names", async () => {

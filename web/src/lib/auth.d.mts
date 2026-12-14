@@ -100,10 +100,11 @@ export function createAuthClient(options?: {
   startGoogleLink(): Promise<string>;
   unlinkGoogle(): Promise<void>;
   login(email: string, password: string, rememberMe?: boolean): Promise<Session>;
-  signup(input: { email: string; password: string; companyName: string }): Promise<Session>;
+  signup(input: { email: string; password: string; companyName?: string }): Promise<Session>;
   googleSignupPending(): Promise<{ pending: boolean; email?: string }>;
-  completeGoogleSignup(input: { companyName: string }): Promise<Session>;
+  completeGoogleSignup(input?: { companyName?: string }): Promise<Session>;
   workspace(tenantId: string): Promise<Workspace>;
+  renameWorkspace(tenantId: string, businessName: string): Promise<string>;
   salesDiscountSettings(tenantId: string): Promise<{ defaultDiscountPercent: string; canManage: boolean; canReadPrices: boolean }>;
   updateSalesDiscountSettings(tenantId: string, defaultDiscountPercent: string): Promise<{ defaultDiscountPercent: string; canManage: boolean; canReadPrices: boolean }>;
   createBranch(tenantId: string, input: { name: string; code?: string; address?: string }): Promise<BranchLocation>;
