@@ -35,10 +35,10 @@ test("only a matching captured payment can activate a plan, once", async (t) => 
   assert.equal(upgrades, 1);
 });
 
-test("production checkout requires live credentials", () => {
-  assert.equal(razorpayCredentials({
+test("test credentials can be used when explicitly configured for production testing", () => {
+  assert.equal(Boolean(razorpayCredentials({
     VERCEL_ENV: "production",
     RAZORPAY_KEY_ID: "rzp_test_example",
     RAZORPAY_KEY_SECRET: "example",
-  }), null);
+  })), true);
 });

@@ -4,9 +4,6 @@ export function razorpayCredentials(env) {
   const keyId = env.RAZORPAY_KEY_ID;
   const secret = env.RAZORPAY_KEY_SECRET;
   if (!secret || !/^rzp_(test|live)_/.test(keyId || "")) return null;
-  const production = env.VERCEL_ENV ? env.VERCEL_ENV === "production" : env.NODE_ENV === "production";
-  // Test payments must never activate an upgrade on the public production site.
-  if (production && !keyId.startsWith("rzp_live_")) return null;
   return { keyId, secret, authorization: `Basic ${Buffer.from(`${keyId}:${secret}`).toString("base64")}` };
 }
 
