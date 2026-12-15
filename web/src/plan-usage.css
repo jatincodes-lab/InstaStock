@@ -234,7 +234,7 @@
   background: #fff;
   color: var(--checkout-ink);
   box-shadow: 0 30px 80px rgb(20 30 25 / 30%);
-  font: 400 15px/1.45 "Inter Variable", Inter, sans-serif;
+  font: 400 14px/1.45 "Inter Variable", Inter, sans-serif;
   letter-spacing: normal;
 }
 
@@ -247,7 +247,7 @@
   margin: 0;
   color: inherit;
   font: inherit;
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 700;
   line-height: 1.17;
   letter-spacing: -.015em;
@@ -258,7 +258,7 @@
 .plan-billing-dialog p {
   margin: 8px 0 0;
   color: var(--checkout-muted);
-  font-size: 14.5px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -277,9 +277,9 @@
   border-bottom: 1px solid var(--checkout-line);
 }
 
-.plan-billing-dialog dt { color: var(--checkout-muted); font-size: 14px; }
+.plan-billing-dialog dt { color: var(--checkout-muted); font-size: 13px; }
 .plan-billing-dialog dd { margin: 0; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
-.plan-billing-dialog dd strong { font-size: 22px; font-weight: 700; line-height: 1.2; }
+.plan-billing-dialog dd strong { font-size: 20px; font-weight: 700; line-height: 1.2; }
 
 .plan-billing-dialog .plan-billing-pay {
   box-sizing: border-box;
@@ -322,9 +322,9 @@
 .plan-billing-review > p:first-of-type { margin-top: 4px; font-size: 14px; }
 .plan-billing-review dl { margin-top: 18px; }
 .plan-billing-review dl > div { gap: 20px; padding-block: 14px; }
-.plan-billing-review dd strong { font-size: 26px; }
+.plan-billing-review dd strong { font-size: 23px; }
 .plan-billing-review .plan-billing-review-note { margin-top: 16px; color: #3c4540; font-size: 13px; }
-.plan-billing-review .plan-billing-pay { margin-top: 20px; min-height: 52px; font-size: 16px; }
+.plan-billing-review .plan-billing-pay { margin-top: 20px; min-height: 52px; font-size: 15px; }
 .plan-billing-review .plan-billing-review-close {
   position: absolute;
   top: 14px;
@@ -456,7 +456,7 @@
     box-shadow: 0 -12px 40px rgb(20 30 25 / 30%);
   }
   .plan-billing-dialog::backdrop { backdrop-filter: blur(8px); }
-  .plan-billing-dialog h2 { font-size: 25px; }
+  .plan-billing-dialog h2 { font-size: 23px; }
   .plan-billing-dialog dl > div { grid-template-columns: minmax(78px, 35%) minmax(0, 1fr); }
   .plan-billing-sheet-handle {
     display: block;
@@ -467,7 +467,7 @@
     background: #cfd5d0;
   }
   .plan-billing-review { border-radius: 24px 24px 0 0; }
-  .plan-billing-review h2 { margin: 0; font-size: 24px; }
+  .plan-billing-review h2 { margin: 0; font-size: 22px; }
   .plan-billing-review .plan-billing-review-close { display: none; }
   .plan-payment-art { width: 130px; height: 130px; margin-bottom: 15px; }
 }
