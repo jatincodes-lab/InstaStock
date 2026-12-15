@@ -1,4 +1,4 @@
-﻿import { ContentSkeleton } from "./components/ui/skeleton";
+import { ContentSkeleton } from "./components/ui/skeleton";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, FileText, Package, RotateCw, Store, Users, Warehouse, X } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -22,9 +22,60 @@ const resources = [
 type Snapshot = Awaited<ReturnType<typeof auth.tenantPlan>>;
 type UpgradeKey = Exclude<PlanTier["key"], "free">;
 type PaidPlan = PlanTier & { key: UpgradeKey };
+type CheckoutAttempt = { plan: PaidPlan; orderId: string; amount: number };
+type PaymentResult = CheckoutAttempt & { status: "checking" | "paid" | "failed" | "cancelled" | "refunded" | "review" | "unavailable" };
+
+const paymentTitles = {
+  checking: "Checking your payment…",
+  unavailable: "Payment confirmation pending",
+  paid: "Payment received",
+  failed: "Payment didn’t go through",
+  cancelled: "Checkout closed",
+  refunded: "Payment refunded",
+  review: "Payment needs review",
+};
+
+const paymentMessages = {
+  checking: "We’re checking your payment with Razorpay.",
+  unavailable: "Check the status again before making another payment.",
+  paid: "Your payment is confirmed. See the covered billing period below.",
+  failed: "Razorpay reported that this payment failed. You can try again or choose another payment method at checkout.",
+  cancelled: "You closed the payment window. If your bank shows a charge, check your billing history before paying again.",
+  refunded: "Razorpay reported a refund for this payment.",
+  review: "Contact support before paying again so we can review this payment.",
+};
+
+function PaymentResultDetails({ result, data }: { result: PaymentResult; data: Snapshot | null }) {
+  const payment = data?.history?.find((item) => item.razorpay_order_id === result.orderId);
+  const art = result.status === "paid" ? "success" : result.status === "failed" ? "denied"
+    : result.status === "checking" || result.status === "unavailable" ? "pending" : null;
+  const accessEnds = data?.billingState === "grace" ? data.graceEndsAt : data?.paidThrough;
+  return <>
+    <div className="plan-payment-art" aria-hidden="true">
+      {art ? <img key={art} src={"/payment-" + art + ".svg"} alt="" width={144} height={144} /> : <FileText size={48} />}
+    </div>
+    <div role="status" aria-live="polite" aria-atomic="true">
+      <h2 id="plan-payment-title">{paymentTitles[result.status]}</h2>
+      <p>{result.status === "paid" && !payment?.period_end ? "Razorpay confirmed your payment." : paymentMessages[result.status]}</p>
+    </div>
+    <dl>
+      <div><dt>{result.status === "paid" ? "Amount paid" : "Amount"}</dt><dd><strong>₹{number.format(result.amount / 100)}</strong></dd></div>
+      <div><dt>Plan</dt><dd>{result.plan.name}</dd></div>
+      {result.status === "paid" && payment?.period_start && Date.parse(payment.period_start) > Date.now() &&
+        <div><dt>Starts on</dt><dd>{billingDate(payment.period_start, data?.billingTimezone)}</dd></div>}
+      {result.status === "paid" && payment?.period_end &&
+        <div><dt>Paid through</dt><dd>{billingDate(payment.period_end, data?.billingTimezone)}</dd></div>}
+      {result.status === "paid" && payment?.razorpay_payment_id &&
+        <div><dt>Payment ID</dt><dd>{payment.razorpay_payment_id}</dd></div>}
+      {result.status !== "paid" && accessEnds && data &&
+        <div><dt>Current access</dt><dd>{data.plan.name} until {billingDate(accessEnds, data.billingTimezone)}</dd></div>}
+    </dl>
+  </>;
+}
+
 type RazorpayPayment = { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string };
 type RazorpayOptions = { key: string; amount: number; currency: string; name: string; description: string; order_id: string; handler: (payment: RazorpayPayment) => void | Promise<void>; modal: { ondismiss: () => void }; theme: { color: string } };
-declare global { interface Window { Razorpay?: new (options: RazorpayOptions) => { open: () => void; on: (event: "payment.failed", callback: (response: { error?: { description?: string } }) => void) => void } } }
+declare global { interface Window { Razorpay?: new (options: RazorpayOptions) => { open: () => void } } }
 
 let razorpayLoader: Promise<void> | null = null;
 function loadRazorpay() {
@@ -121,6 +172,20 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   const [paymentState, setPaymentState] = useState<"checking" | "failed" | null>(null);
   const [review, setReview] = useState<PaidPlan | null>(null);
   const [compare, setCompare] = useState(Boolean(preferredPlan));
+  const [result, setResult] = useState<PaymentResult | null>(null);
+  const lastAttempt = useRef<CheckoutAttempt | null>(null);
+  const checkingPayment = useRef(false);
+  const resultDialog = useRef<HTMLDialogElement>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    if (result && !resultDialog.current?.open) resultDialog.current?.showModal();
+  }, [result]);
+
   const reviewDialog = useRef<HTMLDialogElement>(null);
   const sending = useRef(false);
 
@@ -169,6 +234,10 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   }, [refresh, tenantId]);
 
   function reload() {
+    if (paymentState === "checking" && lastAttempt.current) {
+      void checkPayment(lastAttempt.current, [0]);
+      return;
+    }
     setLoading(true);
     setLoadError("");
     setSubmitError("");
@@ -177,51 +246,52 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
     setRefresh((current) => current + 1);
   }
 
-  async function reconcileAfterCheckout(plan: PlanTier & { key: UpgradeKey }, orderId: string, waits: number[]) {
-    for (let attempt = 0; attempt < waits.length; attempt++) {
-      if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, waits[attempt]));
-      try {
-        const status = await auth.reconcilePlanPayments(tenantId, orderId);
-        if (status.status === "checking" || status.status === "failed") setPaymentState(status.status);
-        if (status.status === "failed") return false;
-        if (status.status === "review") {
-          setNotice("Razorpay captured this payment after the checkout changed. Contact support to review the refund.");
-          setRefresh((current) => current + 1);
-          return true;
-        }
-        if (status.status === "refunded") {
-          setSubmitError("");
-          setCelebrationPlan(null);
-          setNotice("Razorpay reports this payment was refunded. The workspace plan was adjusted where safe.");
-          setRefresh((current) => current + 1);
-          return true;
-        }
-        if (status.status !== "paid") continue;
-        const snapshot = await auth.tenantPlan(tenantId);
-        setData(snapshot);
-        setPaymentState(null);
-        window.dispatchEvent(new Event("stockspace:billing-updated"));
-        setLoadError("");
-        setSubmitError("");
-        setCelebrationPlan(plan.key);
-        setNotice(snapshot.renewalQueued ? `Payment confirmed for next month’s ${plan.name} plan.` : `Payment confirmed for ${plan.name}.`);
-        return true;
-      } catch { /* Keep checking the provider; a temporary snapshot failure is recoverable. */ }
-    }
-    return false;
-  }
-
-  async function confirmCheckout(payment: RazorpayPayment, plan: PlanTier & { key: UpgradeKey }) {
+  async function checkPayment(attempt: CheckoutAttempt, waits: number[], dismissed = false) {
+    if (!mounted.current || checkingPayment.current) return;
+    checkingPayment.current = true;
+    lastAttempt.current = attempt;
+    setResult({ ...attempt, status: "checking" });
     setPaymentState("checking");
-    try {
-      await auth.verifyPlanPayment(tenantId, payment);
-    } catch (error) {
-      const code = error instanceof AuthError ? error.code : "";
-      if (code !== "payment_not_captured" && code !== "payment_status_unavailable") throw error;
+    let outcome: PaymentResult["status"] = "unavailable";
+    let sawProcessing = false;
+    for (const wait of waits) {
+      if (wait) await new Promise((resolve) => window.setTimeout(resolve, wait));
+      if (!mounted.current) return;
+      try {
+        const { status } = await auth.reconcilePlanPayments(tenantId, attempt.orderId);
+        if (!mounted.current) return;
+        if (status === "checking") sawProcessing = true;
+        if (status === "paid" || status === "failed" || status === "review" || status === "refunded") {
+          outcome = status;
+          if (status !== "failed") {
+            window.dispatchEvent(new Event("stockspace:billing-updated"));
+            try {
+              const snapshot = await auth.tenantPlan(tenantId);
+              if (mounted.current) {
+                setData(snapshot);
+                const payment = snapshot.history?.find((item) => item.razorpay_order_id === attempt.orderId);
+                if (payment?.status === "refunded") outcome = "refunded";
+                else if (payment?.refund_review) outcome = "review";
+                setLoadError("");
+              }
+            } catch {
+              if (mounted.current) setLoadError("Could not refresh plan and usage. Try again.");
+            }
+          }
+          break;
+        }
+        outcome = dismissed && status === "pending" && !sawProcessing ? "cancelled" : "unavailable";
+      } catch {
+        outcome = "unavailable";
+      }
     }
-    if (await reconcileAfterCheckout(plan, payment.razorpay_order_id, [0, 700, 1400, 2800, 5000, 8000])) return;
-    setNotice("Payment is still being confirmed by Razorpay. Your plan will update once capture is verified. Use Refresh to check again.");
-    setRefresh((current) => current + 1);
+    if (!mounted.current) return;
+    checkingPayment.current = false;
+    if (outcome === "paid") setNotice("Payment confirmed for " + attempt.plan.name + ". See billing history for the covered period.");
+    if (outcome === "review") setNotice("This payment needs refund review. Contact support before paying again.");
+    if (outcome === "refunded") setNotice("Razorpay reports this payment was refunded.");
+    setPaymentState(outcome === "failed" ? "failed" : outcome === "unavailable" ? "checking" : null);
+    setResult((current) => current?.orderId === attempt.orderId ? { ...attempt, status: outcome } : current);
   }
 
   const plans = data?.plans
@@ -232,6 +302,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   async function upgrade(plan: PaidPlan) {
     if (!data?.canRequest || !data.checkoutAvailable || loading || sending.current) return;
     sending.current = true;
+    lastAttempt.current = null;
     setSavingPlan(plan.key);
     setSubmitError("");
     setNotice("");
@@ -244,42 +315,33 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         expectedAmount: plan.monthlyPrice * 100,
         expectedStart: data.renewalEnd ? data.paidThrough ?? null : null,
       });
+      if (!mounted.current) return;
       await new Promise<void>((resolve) => {
-        let verifying = false;
+        const attempt = { plan, orderId: order.order_id, amount: order.amount };
+        let finished = false;
+        async function finish(payment?: RazorpayPayment) {
+          if (finished || !mounted.current) return;
+          finished = true;
+          try {
+            if (payment) {
+              setResult({ ...attempt, status: "checking" });
+              setPaymentState("checking");
+              try {
+                await auth.verifyPlanPayment(tenantId, payment);
+              } catch {
+                // Reconciliation checks the original order directly with Razorpay.
+              }
+            }
+            await checkPayment(attempt, payment ? [0, 700, 1400, 2800, 5000] : [0, 1200, 3000], !payment);
+          } finally {
+            resolve();
+          }
+        }
         const checkout = new Razorpay({
           key: order.key_id, amount: order.amount, currency: order.currency, order_id: order.order_id,
-          name: "StockSpace", description: `${plan.name} · one month`, theme: { color: "#174d3c" },
-          handler: async (payment) => {
-            if (verifying) return;
-            verifying = true;
-            setSubmitError("");
-            try {
-              await confirmCheckout(payment, plan);
-            } catch (error) {
-              const code = error instanceof AuthError ? error.code : "";
-              setCelebrationPlan(null);
-              setNotice(code === "payment_refund_review"
-                ? "This payment needs refund review. Contact support before paying again."
-                : code === "payment_refunded"
-                ? "Razorpay reports this payment was refunded. The plan was not activated."
-                : code === "payment_mismatch" || code === "payment_signature_invalid"
-                  ? "Payment details could not be matched to this order. The plan was not changed. Contact support before trying another payment."
-                  : "Payment confirmation is pending. Refresh to check the status before paying again.");
-              setRefresh((current) => current + 1);
-            } finally { resolve(); }
-          },
-          modal: { ondismiss: () => {
-            if (!verifying) {
-              void reconcileAfterCheckout(plan, order.order_id, [0, 1200, 3000]).finally(() => resolve());
-            }
-          } },
-        });
-        checkout.on("payment.failed", () => {
-          setSubmitError("Checking Razorpay’s final payment status…");
-          void reconcileAfterCheckout(plan, order.order_id, [0, 1200, 3000]).then((confirmed) => {
-            if (!confirmed) setRefresh((current) => current + 1);
-            setSubmitError("");
-          });
+          name: "StockSpace", description: plan.name + " · one month", theme: { color: "#174d3c" },
+          handler: finish,
+          modal: { ondismiss: () => { void finish(); } },
         });
         checkout.open();
       });
@@ -491,6 +553,26 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         </table> : <p className="plan-usage-footnote">No billing records yet.</p>}
       </section>}
     </>}
+    {result && <dialog ref={resultDialog} className="plan-billing-review plan-payment-result"
+      aria-labelledby="plan-payment-title" onClose={() => setResult(null)}>
+      <Button className="plan-billing-review-close" variant="ghost" type="button" aria-label="Close payment status"
+        onClick={() => resultDialog.current?.close()}><X size={20} /></Button>
+      <PaymentResultDetails result={result} data={data} />
+      {result.status === "checking" || result.status === "unavailable" ? <>
+        <Button className="plan-billing-pay" variant="outline" disabled={result.status === "checking" || Boolean(savingPlan)}
+          onClick={() => void checkPayment(result, [0])}>
+          {result.status === "checking" ? "Checking payment status…" : "Check payment status"}
+        </Button>
+        <Button variant="link" onClick={() => resultDialog.current?.close()}>Back to Plan and usage</Button>
+      </> : result.status === "failed" && canCheckout && plans.some((plan) => plan.key === result.plan.key) ? <>
+        <Button className="plan-billing-pay" onClick={() => {
+          const plan = plans.find((item) => item.key === result.plan.key);
+          resultDialog.current?.close();
+          if (plan) setReview(plan);
+        }}>Try again</Button>
+        <Button variant="link" onClick={() => resultDialog.current?.close()}>Back to Plan and usage</Button>
+      </> : <Button className="plan-billing-pay" onClick={() => resultDialog.current?.close()}>Back to Plan and usage</Button>}
+    </dialog>}
     {review && <dialog ref={reviewDialog} className="plan-billing-review" aria-labelledby="plan-billing-review-title" onClose={() => setReview(null)}>
       <Button className="plan-billing-review-close" variant="ghost" type="button" aria-label="Close renewal review" onClick={closeReview}><X size={20} /></Button>
       <h2 id="plan-billing-review-title">{review.key === data?.plan.key ? "Renew" : restoring?.key === review.key ? "Restore" : "Choose"} {review.name}</h2>

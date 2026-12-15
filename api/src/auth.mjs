@@ -5268,7 +5268,7 @@ export async function createAuthApi(pool, options = {}) {
         const plans = plansForEmail(session.email_normalized, env);
         const canRequest = actor.role === "tenant_owner";
         const history = canRequest ? (await client.query(
-          `SELECT id, plan_key, amount, status, created_at, paid_at, period_start, period_end,
+          `SELECT id, plan_key, amount, status, created_at, paid_at, period_start, period_end, razorpay_order_id, razorpay_payment_id,
                   superseded_at IS NOT NULL AS replaced,
                   status='paid' AND (superseded_at IS NOT NULL OR (monthly AND period_end IS NULL)) AS refund_review
              FROM stockroom.plan_payments WHERE tenant_id=$1 ORDER BY created_at DESC, id DESC LIMIT 20`, [tenantId]
