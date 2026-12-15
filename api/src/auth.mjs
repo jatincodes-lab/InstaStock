@@ -27,6 +27,14 @@ const PLAN_CATALOG = {
   starter: { key: "starter", name: "Starter", monthlyPrice: 499, annualPrice: 4999, teamMembers: 5, activeProducts: 5000, monthlyInvoices: 3000, branches: 1, warehouses: 3 },
   business: { key: "business", name: "Business", monthlyPrice: 1499, annualPrice: 14999, teamMembers: 20, activeProducts: null, monthlyInvoices: null, branches: 5, warehouses: 10 },
 };
+
+export function plansForEmail(email, env = process.env) {
+  const testEmail = env.RAZORPAY_LIVE_TEST_EMAIL;
+  const isTestAccount = typeof testEmail === "string" && testEmail.trim().toLowerCase() === email?.trim().toLowerCase();
+  return Object.values(PLAN_CATALOG).map((plan) =>
+    isTestAccount && plan.key === "business" ? { ...plan, monthlyPrice: 1 } : plan
+  );
+}
 const TEAM_RESERVED_PERMISSIONS = new Set(["members.manage", "ownership.transfer"]);
 const TEAM_PERMISSION_REQUIREMENTS = {
   "catalog.manage": "catalog.read", "contacts.manage": "contacts.read",
@@ -5244,7 +5252,8 @@ export async function createAuthApi(pool, options = {}) {
              FROM stockroom.tenants t WHERE t.id=$1`, [tenantId]
         );
         const { rows: [request] } = await client.query("SELECT id,requested_plan_key,status,created_at FROM stockroom.upgrade_requests WHERE tenant_id=$1 AND status IN ('new','contacted','offer_sent') AND requested_plan_key=ANY($2::text[])", [tenantId, Object.keys(PLAN_RANK).filter((key) => PLAN_RANK[key] > PLAN_RANK[row.plan_key])]);
-        return { invoiceResetOn: row.resets_on, plans: Object.values(PLAN_CATALOG), plan: PLAN_CATALOG[row.plan_key], usage: { activeMembers: row.active_members, activeProducts: row.active_products, invoicesThisMonth: row.invoices_this_month, activeBranches: row.active_branches, activeWarehouses: row.active_warehouses }, canRequest: actor.role === "tenant_owner", checkoutAvailable: Boolean(razorpayCredentials(env)), request: request ? { id: request.id, plan: request.requested_plan_key, status: request.status, createdAt: request.created_at } : null };
+        const plans = plansForEmail(session.email_normalized, env);
+        return { invoiceResetOn: row.resets_on, plans, plan: plans.find((plan) => plan.key === row.plan_key), usage: { activeMembers: row.active_members, activeProducts: row.active_products, invoicesThisMonth: row.invoices_this_month, activeBranches: row.active_branches, activeWarehouses: row.active_warehouses }, canRequest: actor.role === "tenant_owner", checkoutAvailable: Boolean(razorpayCredentials(env)), request: request ? { id: request.id, plan: request.requested_plan_key, status: request.status, createdAt: request.created_at } : null };
       });
       json(res, 200, output); return true;
     }
@@ -5364,11 +5373,13 @@ export async function createAuthApi(pool, options = {}) {
           if (!tenant || PLAN_RANK[body.planKey] <= PLAN_RANK[tenant.plan_key]) throw new HttpError(400, "upgrade_plan_not_higher");
           if (body.message !== undefined && (typeof body.message !== "string" || body.message.length > 500)) throw new HttpError(400, "validation_failed");
           const message = (body.message || "").trim();
-          const { rows: [existing] } = await client.query("SELECT razorpay_order_id,plan_key,amount,currency FROM stockroom.plan_payments WHERE tenant_id=$1 AND status='created' ORDER BY created_at DESC LIMIT 1 FOR UPDATE", [tenantId]);
-          if (existing?.plan_key === body.planKey) return { key_id: keyId, order_id: existing.razorpay_order_id, amount: existing.amount, currency: existing.currency };
-          if (existing) throw new HttpError(409, "payment_order_pending", { plan: PLAN_CATALOG[existing.plan_key].name });
-          const amount = PLAN_CATALOG[body.planKey].monthlyPrice * 100;
+          const plans = plansForEmail(session.email_normalized, env);
+          const amount = plans.find((plan) => plan.key === body.planKey).monthlyPrice * 100;
           if (!Number.isSafeInteger(amount) || amount < 100) throw new HttpError(400, "invalid_amount");
+          const { rows: [existing] } = await client.query("SELECT razorpay_order_id,plan_key,amount,currency FROM stockroom.plan_payments WHERE tenant_id=$1 AND status='created' ORDER BY created_at DESC LIMIT 1 FOR UPDATE", [tenantId]);
+          if (existing?.plan_key === body.planKey && Number(existing.amount) === amount && existing.currency === "INR") return { key_id: keyId, order_id: existing.razorpay_order_id, amount: existing.amount, currency: existing.currency };
+          if (existing?.plan_key === body.planKey) throw new HttpError(409, "payment_order_amount_changed", { plan: PLAN_CATALOG[existing.plan_key].name });
+          if (existing) throw new HttpError(409, "payment_order_pending", { plan: PLAN_CATALOG[existing.plan_key].name });
           const { rows: [previousPayment] } = await client.query(
             "SELECT id FROM stockroom.plan_payments WHERE tenant_id=$1 AND plan_key=$2 AND status='paid' ORDER BY paid_at DESC LIMIT 1", [tenantId, tenant.plan_key]
           );

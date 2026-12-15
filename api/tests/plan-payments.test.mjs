@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { plansForEmail } from "../src/auth.mjs";
 import { confirmPlanPayment, razorpayCredentials, reconcilePlanPayment } from "../src/plan-payments.mjs";
+
+test("live test price override is limited to the configured account and Business plan", () => {
+  const email = "the.bondandbeyond.co@gmail.com";
+  const plans = plansForEmail(email, { RAZORPAY_LIVE_TEST_EMAIL: email });
+  assert.equal(plans.find((plan) => plan.key === "business").monthlyPrice, 1);
+  assert.equal(plans.find((plan) => plan.key === "starter").monthlyPrice, 499);
+  assert.equal(plansForEmail("another@example.com", { RAZORPAY_LIVE_TEST_EMAIL: email }).find((plan) => plan.key === "business").monthlyPrice, 1499);
+  assert.equal(plansForEmail(email, {}).find((plan) => plan.key === "business").monthlyPrice, 1499);
+});
 
 test("only a matching captured payment can activate a plan, once", async (t) => {
   const credentials = razorpayCredentials({ RAZORPAY_KEY_ID: "rzp_test_example", RAZORPAY_KEY_SECRET: "example" });

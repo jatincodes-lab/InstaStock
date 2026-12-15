@@ -157,7 +157,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   const plans = data?.plans
     .filter((plan): plan is PlanTier & { key: UpgradeKey } =>
       plan.key !== "free" && planOrder.indexOf(plan.key) > planOrder.indexOf(data.plan.key))
-    .sort((a, b) => a.monthlyPrice - b.monthlyPrice) ?? [];
+    .sort((a, b) => planOrder.indexOf(a.key) - planOrder.indexOf(b.key)) ?? [];
   async function upgrade(plan: PlanTier & { key: UpgradeKey }) {
     if (!data?.canRequest || !data.checkoutAvailable || loading || sending.current) return;
     sending.current = true;
@@ -207,7 +207,9 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
       });
     } catch (error) {
       const code = error instanceof AuthError ? error.code : "";
-      if (code === "payment_order_pending") {
+      if (code === "payment_order_amount_changed") {
+        setSubmitError("A previous checkout for this plan is still open at the old price. Reconcile or close it before retrying.");
+      } else if (code === "payment_order_pending") {
         const pendingPlan = error instanceof AuthError ? error.fields.plan : "";
         setSubmitError(`This workspace already started a ${pendingPlan || "plan"} checkout. Select that plan to resume.`);
       } else if (code === "upgrade_plan_not_higher") {
