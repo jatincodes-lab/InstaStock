@@ -1,7 +1,64 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { plansForEmail } from "../src/auth.mjs";
-import { confirmPlanPayment, razorpayCredentials, reconcilePlanPayment } from "../src/plan-payments.mjs";
+import { confirmPlanPayment, inspectOpenCheckout, razorpayCredentials, reconcilePlanPayment } from "../src/plan-payments.mjs";
+
+test("only empty or failed provider checkouts can be replaced", async (t) => {
+  const record = { razorpay_order_id: "order_example", amount: 149900, currency: "INR" };
+  let items = [];
+  let ok = true;
+  t.mock.method(globalThis, "fetch", async () => ({ ok, json: async () => ({ items }) }));
+  const inspect = () => inspectOpenCheckout({}, record);
+  assert.equal(await inspect(), "replaceable");
+  const payment = { order_id: record.razorpay_order_id, amount: 149900, currency: "INR", amount_refunded: 0 };
+  items = [{ ...payment, status: "failed" }];
+  assert.equal(await inspect(), "replaceable");
+  items = [{ ...payment, status: "authorized" }];
+  assert.equal(await inspect(), "pending");
+  items = [{ ...payment, status: "captured" }];
+  assert.equal(await inspect(), "reconcile");
+  items = [{ ...payment, amount: 100, status: "failed" }];
+  assert.equal(await inspect(), "unavailable");
+  ok = false;
+  assert.equal(await inspect(), "unavailable");
+});
+
+test("monthly renewals extend the paid period once and late captures only request review", async (t) => {
+  const record = { id: "record", tenant_id: "workspace", plan_key: "business", razorpay_order_id: "order_example", amount: 100, currency: "INR", status: "created" };
+  const payment = { id: "pay_example", order_id: record.razorpay_order_id, amount: 100, currency: "INR", status: "captured", amount_refunded: 0 };
+  t.mock.method(globalThis, "fetch", async () => ({ ok: true, json: async () => payment }));
+  const paidThrough = new Date("2027-02-28T09:00:00Z");
+  let current = { status: "created", monthly: true };
+  const starts = [];
+  const actions = [];
+  const pool = { connect: async () => ({
+    async query(sql, values) {
+      if (sql.startsWith("SELECT plan_key")) return { rows: [{ plan_key: "free", status: "active" }] };
+      if (sql.startsWith("SELECT status")) return { rows: [current] };
+      if (sql.includes("current_billing")) return { rows: [{ plan_key: "business", paid_through: paidThrough, renewal_queued: false }] };
+      if (sql.startsWith("UPDATE stockroom.plan_payments SET period_start")) {
+        starts.push(values[1]);
+        current.period_end = new Date("2027-03-28T09:00:00Z");
+      }
+      if (sql.startsWith("UPDATE stockroom.plan_payments SET status='paid'")) {
+        current.status = "paid";
+        current.razorpay_payment_id = values[1];
+      }
+      if (sql.includes("INSERT INTO stockroom.audit_events")) actions.push(values[3]);
+      assert.ok(!sql.startsWith("UPDATE stockroom.tenants"));
+    },
+    release() {},
+  }) };
+  const confirm = () => confirmPlanPayment(pool, {}, record, payment.id);
+  assert.equal(await confirm(), "verified");
+  assert.equal(await confirm(), "verified");
+  assert.deepEqual(starts, [paidThrough]);
+  current = { status: "created", monthly: true, superseded_at: paidThrough };
+  assert.equal(await confirm(), "review");
+  assert.equal(await confirm(), "review");
+  assert.deepEqual(starts, [paidThrough]);
+  assert.deepEqual(actions, ["subscription.upgrade_payment_verified", "subscription.payment_refund_review_required"]);
+});
 
 test("live test price override is limited to the configured account and Business plan", () => {
   const email = "the.bondandbeyond.co@gmail.com";

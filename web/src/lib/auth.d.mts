@@ -201,14 +201,14 @@ export function createAuthClient(options?: {
   stockOnHand(tenantId: string, warehouseId: string): Promise<StockOnHandSnapshot>;
   stockMovements(tenantId: string, warehouseId: string, cursor?: string): Promise<StockMovementPage>;
   auditEvents(tenantId: string, filters?: { cursor?: string; from?: string; to?: string; action?: string; entityType?: string; actor?: string; q?: string }): Promise<{ events: Array<{ id: string; action: string; entityType: string; entityId: string | null; occurredAt: string; actor: string; summary: Record<string, unknown> }>; nextCursor: string | null }>;
-  tenantPlan(tenantId: string): Promise<{ invoiceResetOn: string; plans: PlanTier[]; plan: PlanTier; usage: PlanUsage; canRequest: boolean; checkoutAvailable?: boolean; request: { id: string; plan: string; status: string; createdAt: string } | null }>;
+  tenantPlan(tenantId: string): Promise<{ invoiceResetOn: string; plans: PlanTier[]; plan: PlanTier; usage: PlanUsage; canRequest: boolean; checkoutAvailable?: boolean; paidThrough?: string | null; billingTimezone?: string; renewalQueued?: boolean; history?: { id: string; plan_key: "starter" | "business"; amount: number; status: "created" | "paid" | "refunded"; created_at: string; paid_at: string | null; period_end: string | null; replaced: boolean; refund_review: boolean }[]; request: { id: string; plan: string; status: string; createdAt: string } | null }>;
   notifications(tenantId: string): Promise<WorkspaceNotificationFeed>;
   markNotificationsRead(tenantId: string, ids: string[]): Promise<WorkspaceNotificationFeed>;
   markAllNotificationsRead(tenantId: string): Promise<WorkspaceNotificationFeed>;
   requestUpgrade(tenantId: string, planKey: "starter" | "business", message?: string): Promise<{ request: { id: string; plan: string; status: string; createdAt: string } }>;
   createPlanPaymentOrder(tenantId: string, planKey: "starter" | "business", message?: string): Promise<{ key_id: string; order_id: string; amount: number; currency: "INR" }>;
   verifyPlanPayment(tenantId: string, payment: { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }): Promise<{ verified: true }>;
-  reconcilePlanPayments(tenantId: string): Promise<{ status: "none" | "pending" | "paid" | "refunded"; activated: boolean }>;
+  reconcilePlanPayments(tenantId: string, orderId?: string): Promise<{ status: "none" | "pending" | "paid" | "refunded" | "review"; activated: boolean }>;
   platformAdminSession(): Promise<{ id: string; email: string }>;
   platformAdminOverview(): Promise<{ workspaces: number; active_workspaces: number; active_users: number; open_requests: number; new_requests: number; free_workspaces: number; starter_workspaces: number; business_workspaces: number }>;
   platformAdminPlans(): Promise<PlanTier[]>;

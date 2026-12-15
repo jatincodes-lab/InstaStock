@@ -63,7 +63,7 @@ export async function handleRazorpayWebhook(pool, req, res, env = process.env) {
 
   try {
     const { rows: [stored] } = await pool.query(
-      `SELECT id,tenant_id,initiated_by,plan_key,previous_plan_key,previous_plan_payment_id,amount,currency,status,razorpay_order_id,razorpay_payment_id
+      `SELECT id,tenant_id,initiated_by,plan_key,previous_plan_key,previous_plan_payment_id,amount,currency,status,razorpay_order_id,razorpay_payment_id,monthly
          FROM stockroom.plan_payments WHERE razorpay_order_id=$1`, [orderId]
     );
     if (!stored) { json(res, 200, { received: true }); return true; }

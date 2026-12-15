@@ -116,11 +116,16 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
     setRefresh((current) => current + 1);
   }
 
-  async function reconcileAfterCheckout(plan: PlanTier & { key: UpgradeKey }, waits: number[]) {
+  async function reconcileAfterCheckout(plan: PlanTier & { key: UpgradeKey }, orderId: string, waits: number[]) {
     for (let attempt = 0; attempt < waits.length; attempt++) {
       if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, waits[attempt]));
       try {
-        const status = await auth.reconcilePlanPayments(tenantId);
+        const status = await auth.reconcilePlanPayments(tenantId, orderId);
+        if (status.status === "review") {
+          setNotice("Razorpay captured this payment after the checkout changed. Contact support to review the refund.");
+          setRefresh((current) => current + 1);
+          return true;
+        }
         if (status.status === "refunded") {
           setSubmitError("");
           setCelebrationPlan(null);
@@ -128,13 +133,14 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
           setRefresh((current) => current + 1);
           return true;
         }
+        if (status.status !== "paid") continue;
         const snapshot = await auth.tenantPlan(tenantId);
         setData(snapshot);
         setLoadError("");
         if (planOrder.indexOf(snapshot.plan.key) >= planOrder.indexOf(plan.key)) {
           setSubmitError("");
           setCelebrationPlan(plan.key);
-          setNotice(`Payment confirmed. ${snapshot.plan.name} is now active for this workspace.`);
+          setNotice(`Payment confirmed for ${plan.name}.`);
           return true;
         }
       } catch { /* Keep checking the provider; a temporary snapshot failure is recoverable. */ }
@@ -149,14 +155,15 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
       const code = error instanceof AuthError ? error.code : "";
       if (code !== "payment_not_captured" && code !== "payment_status_unavailable") throw error;
     }
-    if (await reconcileAfterCheckout(plan, [0, 700, 1400, 2800, 5000, 8000])) return;
+    if (await reconcileAfterCheckout(plan, payment.razorpay_order_id, [0, 700, 1400, 2800, 5000, 8000])) return;
     setNotice("Payment is still being confirmed by Razorpay. Your plan will update once capture is verified. Use Refresh to check again.");
     setRefresh((current) => current + 1);
   }
 
   const plans = data?.plans
     .filter((plan): plan is PlanTier & { key: UpgradeKey } =>
-      plan.key !== "free" && planOrder.indexOf(plan.key) > planOrder.indexOf(data.plan.key))
+      plan.key !== "free" && (planOrder.indexOf(plan.key) > planOrder.indexOf(data.plan.key)
+        || (plan.key === data.plan.key && Boolean(data.paidThrough) && !data.renewalQueued)))
     .sort((a, b) => planOrder.indexOf(a.key) - planOrder.indexOf(b.key)) ?? [];
   async function upgrade(plan: PlanTier & { key: UpgradeKey }) {
     if (!data?.canRequest || !data.checkoutAvailable || loading || sending.current) return;
@@ -173,7 +180,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         let verifying = false;
         const checkout = new Razorpay({
           key: order.key_id, amount: order.amount, currency: order.currency, order_id: order.order_id,
-          name: "StockSpace", description: `${plan.name} plan upgrade`, theme: { color: "#174d3c" },
+          name: "StockSpace", description: `${plan.name} · one month`, theme: { color: "#174d3c" },
           handler: async (payment) => {
             if (verifying) return;
             verifying = true;
@@ -183,7 +190,9 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
             } catch (error) {
               const code = error instanceof AuthError ? error.code : "";
               setCelebrationPlan(null);
-              setNotice(code === "payment_refunded"
+              setNotice(code === "payment_refund_review"
+                ? "This payment needs refund review. Contact support before paying again."
+                : code === "payment_refunded"
                 ? "Razorpay reports this payment was refunded. The plan was not activated."
                 : code === "payment_mismatch" || code === "payment_signature_invalid"
                   ? "Payment details could not be matched to this order. The plan was not changed. Contact support before trying another payment."
@@ -193,13 +202,13 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
           },
           modal: { ondismiss: () => {
             if (!verifying) {
-              void reconcileAfterCheckout(plan, [0, 1200, 3000]).finally(() => resolve());
+              void reconcileAfterCheckout(plan, order.order_id, [0, 1200, 3000]).finally(() => resolve());
             }
           } },
         });
         checkout.on("payment.failed", (response) => {
           setSubmitError("Checking Razorpay’s final payment status…");
-          void reconcileAfterCheckout(plan, [0, 1200, 3000]).then((confirmed) => {
+          void reconcileAfterCheckout(plan, order.order_id, [0, 1200, 3000]).then((confirmed) => {
             if (!confirmed) setSubmitError(response.error?.description || "Payment was not captured. No plan change was made.");
           });
         });
@@ -207,7 +216,16 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
       });
     } catch (error) {
       const code = error instanceof AuthError ? error.code : "";
-      if (code === "payment_order_amount_changed") {
+      if (code === "payment_in_progress") {
+        setSubmitError("Razorpay is processing an earlier payment. Refresh before trying again.");
+      } else if (code === "payment_status_unavailable") {
+        setSubmitError("Razorpay could not confirm the previous checkout. Try again later or contact support.");
+      } else if (code === "payment_refund_review") {
+        setSubmitError("The previous payment needs refund review. Contact support before paying again.");
+      } else if (code === "payment_status_updated" || code === "renewal_already_paid") {
+        reload();
+        setNotice("Payment status changed. Check your refreshed plan before paying again.");
+      } else if (code === "payment_order_amount_changed") {
         setSubmitError("A previous checkout for this plan is still open at the old price. Reconcile or close it before retrying.");
       } else if (code === "payment_order_pending") {
         const pendingPlan = error instanceof AuthError ? error.fields.plan : "";
@@ -280,6 +298,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
           <span>Current plan</span>
           <div><h2 id="current-plan-title">{data.plan.name}</h2>
             {data.plan.key === "free" && <p>₹0 forever</p>}</div>
+          {data.paidThrough && <p>Paid through {new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: data.billingTimezone }).format(new Date(data.paidThrough))}. {data.renewalQueued ? "Next month is already paid." : "Renews manually."}</p>}
         </div>
       </section>
       {(request || priority.length > 0) && <section className={`plan-usage-advice${request ? " has-request" : ""}`}>
@@ -296,9 +315,9 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
 
       {plans.length > 0 && <section className="plan-usage-section" aria-labelledby="upgrade-title">
         <div className="plan-usage-section-heading">
-          <h2 id="upgrade-title">Available upgrades</h2>
+          <h2 id="upgrade-title">{data.paidThrough ? "Renew or change plan" : "Available upgrades"}</h2>
           {data.canRequest && (data.checkoutAvailable
-            ? <p>Pay once with Razorpay. Your new plan takes effect when payment is confirmed.</p>
+            ? <p>Each payment covers one month. Upgrades start when payment is confirmed. Early renewals extend your paid access.</p>
             : <p role="status">Online checkout is currently unavailable. <Button type="button" variant="link" onClick={reload} disabled={loading}>Check again</Button></p>)}
         </div>
         {submitError && <p className="plan-usage-error" role="alert">{submitError}</p>}
@@ -307,7 +326,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
             const unlocked = priority.filter(({ used, max, limit }) => addsCapacity(used, max, plan[limit]));
             return <article key={plan.key} className={`plan-usage-option${preferredPlan === plan.key ? " plan-usage-option--preferred" : ""}`}>
               <h3>{plan.name}{preferredPlan === plan.key && <span>Selected plan</span>}</h3>
-              <p className="plan-usage-price"><strong>₹{number.format(plan.monthlyPrice)}</strong> one-time payment</p>
+              <p className="plan-usage-price"><strong>₹{number.format(plan.monthlyPrice)}</strong> per month</p>
               {plan.key === suggested?.key && <p className="plan-usage-fit">Adds capacity for {list.format(unlocked.map(({ label }) => label.toLowerCase()))}</p>}
               <dl>{usage.map(({ key, limit, label, max }) => {
                 const next = plan[limit];
@@ -319,7 +338,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
               })}</dl>
               {data.canRequest && data.checkoutAvailable && <Button className="plan-usage-upgrade" type="button"
                 aria-busy={savingPlan === plan.key} disabled={Boolean(savingPlan) || loading} onClick={() => void upgrade(plan)}>
-                {savingPlan === plan.key ? "Waiting for payment…" : `Upgrade to ${plan.name}`}
+                {savingPlan === plan.key ? "Waiting for payment…" : plan.key === data.plan.key ? `Renew ${plan.name}` : `Upgrade to ${plan.name}`}
                 <ArrowUpRight size={15} aria-hidden="true" />
               </Button>}
             </article>;
@@ -329,6 +348,12 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         {plans.some((plan) => plan.monthlyInvoices === null) && <p className="plan-usage-footnote">*Unlimited invoices are subject to fair use.</p>}
       </section>}
       {preferredPlan && !plans.some((plan) => plan.key === preferredPlan) && <p role="status">Your workspace already has {preferredPlan === "business" ? "Business" : "Starter"} or a higher plan.</p>}
+      {!!data.history?.length && <section className="plan-usage-section" aria-labelledby="payment-history-title">
+        <h2 id="payment-history-title">Recent payments</h2>
+        <ul>{data.history.map((payment) => <li key={payment.id}>
+          {new Date(payment.paid_at ?? payment.created_at).toLocaleDateString("en-IN")} · {payment.plan_key === "business" ? "Business" : "Starter"} · ₹{number.format(payment.amount / 100)} · {payment.refund_review ? "Refund review needed" : payment.status === "refunded" ? "Refunded" : payment.status === "paid" ? "Paid" : payment.replaced ? "Replaced" : "Checkout started"}
+        </li>)}</ul>
+      </section>}
 
       <section className="plan-usage-section" aria-labelledby="usage-title">
         <div className="plan-usage-section-heading"><h2 id="usage-title">What you’ve used</h2><p>Totals cover the whole workspace.</p></div>

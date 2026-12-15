@@ -848,9 +848,9 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
       return result;
     },
 
-    async reconcilePlanPayments(tenantId) {
-      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/plan-payments/reconcile`, { root: "/api/v1", method: "POST", body: {}, csrfToken: await csrfToken() });
-      if (!result || !["none", "pending", "paid", "refunded"].includes(result.status) || typeof result.activated !== "boolean") throw new AuthError(0, "invalid_response");
+    async reconcilePlanPayments(tenantId, orderId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/plan-payments/reconcile`, { root: "/api/v1", method: "POST", body: orderId ? { orderId } : {}, csrfToken: await csrfToken() });
+      if (!result || !["none", "pending", "paid", "refunded", "review"].includes(result.status) || typeof result.activated !== "boolean") throw new AuthError(0, "invalid_response");
       return result;
     },
 
