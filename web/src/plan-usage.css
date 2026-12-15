@@ -152,6 +152,60 @@
 .plan-usage-error { margin: 0; padding: 12px 14px; border: 1px solid var(--plan-border); border-radius: 8px; font-size: 13px; }
 .plan-usage-error { color: #8d362e; border-color: #efd6d2; background: #fff6f4; }
 
+.plan-usage-current { width: 100%; }
+.plan-usage-current .plan-billing-date { margin-top: 14px; color: var(--plan-ink); }
+.plan-usage-current .plan-billing-actions { margin-top: 18px; gap: 12px; }
+.plan-billing-actions button, .plan-billing-callout button { min-height: 44px; }
+.plan-billing-callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid #dfe4df;
+  border-inline-start: 4px solid #65736a;
+  border-radius: 12px;
+  background: #fff;
+  color: #1d2721;
+}
+.plan-billing-callout.is-grace { border-inline-start-color: #975400; }
+.plan-billing-callout h3 { margin: 0; font-size: 17px; line-height: 1.35; }
+.plan-billing-callout p { margin: 4px 0; line-height: 1.55; }
+.plan-billing-callout > div > strong { color: #854700; }
+.plan-billing-callout button { flex: none; }
+.plan-billing-reminder { margin-bottom: 16px; padding-block: 10px; }
+.plan-billing-change { align-self: flex-start; }
+.plan-billing-history { width: 100%; border-collapse: collapse; font-size: 14px; text-align: left; }
+.plan-billing-history th, .plan-billing-history td { padding: 14px 8px; border-bottom: 1px solid var(--plan-border); }
+.plan-billing-history th { color: var(--plan-muted); font-weight: 500; }
+.plan-billing-history :is(th, td):nth-child(4) { text-align: right; white-space: nowrap; }
+.plan-billing-history td:nth-child(4) { font-weight: 650; }
+.plan-billing-review {
+  position: fixed;
+  inset: 0;
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 26px;
+  overflow: auto;
+  border: 0;
+  border-radius: 20px;
+  background: #fff;
+  color: #1d2721;
+  box-shadow: 0 24px 70px #17291f37;
+}
+.plan-billing-review::backdrop { background: #1d272148; backdrop-filter: blur(4px); }
+.plan-billing-review h2 { margin: 0 38px 0 0; font-size: 26px; }
+.plan-billing-review p, .plan-billing-review small { color: #58635c; }
+.plan-billing-review-close { position: absolute; top: 14px; right: 14px; }
+.plan-billing-review dl { margin: 18px 0; border-top: 1px solid #dfe4df; }
+.plan-billing-review dl > div { display: grid; grid-template-columns: minmax(90px, 1fr) 2fr; gap: 14px; padding: 13px 0; border-bottom: 1px solid #dfe4df; }
+.plan-billing-review dt { color: #58635c; }
+.plan-billing-review dd { margin: 0; }
+.plan-billing-review dd strong { font-size: 24px; }
+.plan-billing-pay { width: 100%; min-height: 48px; }
+.plan-billing-review-links { display: flex; justify-content: space-between; flex-wrap: wrap; margin-block: 5px; }
+
 @media (max-width: 700px) {
   .plan-usage-page { gap: 20px; }
   .plan-usage-page .dash-page-heading { gap: 10px; }
@@ -168,6 +222,18 @@
   .plan-usage-row:not(:has(.plan-usage-track)) { grid-template-areas: "resource amount"; }
   .plan-usage-resource { gap: 9px; }
   .plan-usage-status { font-size: 11px; }
+  .plan-billing-callout { align-items: stretch; flex-direction: column; gap: 10px; }
+  .plan-billing-actions { flex-direction: column; align-items: stretch !important; }
+  .plan-billing-history { display: block; }
+  .plan-billing-history thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .plan-billing-history tbody { display: block; border-top: 1px solid var(--plan-border); }
+  .plan-billing-history tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-block: 12px; gap: 5px 12px; border-bottom: 1px solid var(--plan-border); }
+  .plan-billing-history td { border: 0; padding: 0; }
+  .plan-billing-history td:nth-child(2), .plan-billing-history td:nth-child(3) { grid-column: 1; }
+  .plan-billing-history td:nth-child(3) { color: var(--plan-muted); }
+  .plan-billing-history td:nth-child(4) { grid-column: 2; grid-row: 1; }
+  .plan-billing-history td:nth-child(5) { grid-column: 2; grid-row: 2; text-align: right; }
+  .plan-billing-review { inset: auto 0 0; width: 100%; max-width: none; max-height: 90dvh; margin: 0; border-radius: 22px 22px 0 0; padding: 22px 18px max(22px, env(safe-area-inset-bottom)); }
 }
 
 @media (max-width: 560px) {

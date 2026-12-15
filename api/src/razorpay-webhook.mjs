@@ -70,7 +70,7 @@ export async function handleRazorpayWebhook(pool, req, res, env = process.env) {
     const result = paymentId
       ? await confirmPlanPayment(pool, credentials, stored, paymentId)
       : await reconcilePlanPayment(pool, credentials, stored);
-    if (result === "unavailable" || result === "pending" && eventType !== "payment.authorized") throw new Error("payment_status_unconfirmed");
+    if (result === "unavailable" || (result === "pending" || result === "checking") && eventType !== "payment.authorized") throw new Error("payment_status_unconfirmed");
     json(res, 200, { received: true });
   } catch {
     json(res, 503, { error: "payment_reconciliation_failed" });

@@ -920,12 +920,12 @@ export async function createAuthApi(pool, options = {}) {
 
   async function workspaceNotifications(client, tenantId, actor, userId) {
     const { rows: [tenant] } = await client.query(
-      `SELECT (SELECT plan_key FROM stockroom.current_billing(t)) AS plan_key, ${quotaUsage.teamMembers} AS active_members,
+      `SELECT b.plan_key,b.billing_state,b.paid_through,b.grace_ends_at,t.timezone, ${quotaUsage.teamMembers} AS active_members,
               ${quotaUsage.activeProducts} AS active_products,
               ${quotaUsage.monthlyInvoices} AS invoices_this_month,
               ${quotaUsage.branches} AS active_branches,
               ${quotaUsage.warehouses} AS active_warehouses
-         FROM stockroom.tenants t WHERE t.id=$1`, [tenantId]
+         FROM stockroom.tenants t CROSS JOIN LATERAL stockroom.billing_details(t) b WHERE t.id=$1`, [tenantId]
     );
     if (!tenant) throw new HttpError(404, "not_found");
     const definitions = [
@@ -942,6 +942,18 @@ export async function createAuthApi(pool, options = {}) {
       if (limit === null || limit < 1 || used / limit < 0.8) return [];
       return [{ id: `plan:${resource}`, category: "plan_usage", title: used >= limit ? `${label} limit reached` : `${label} limit nearly reached`, description: `You’re using ${used.toLocaleString("en-IN")} of ${limit.toLocaleString("en-IN")} ${label} on ${plan.name}.`, actionLabel: "Review plans", action: { type: "plan", resource }, severity: used >= limit ? "warning" : "info", createdAt: new Date().toISOString() }];
     });
+    if (actor.role === "tenant_owner" && tenant.billing_state === "grace") {
+      const day = Math.floor((Date.now() - tenant.paid_through.getTime()) / 86400000);
+      const stage = day >= 9 ? 9 : day >= 5 ? 5 : 0;
+      const resource = `renewal${stage}`;
+      const deadline = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: tenant.timezone, timeZoneName: "short" }).format(tenant.grace_ends_at);
+      notifications.unshift({
+        id: `plan:${resource}`, category: "plan_usage", title: `Renew ${plan.name}`,
+        description: `Your paid period ended. ${plan.name} access continues until ${deadline}.`,
+        actionLabel: "Go to Plan and usage", action: { type: "renewal" }, severity: "warning",
+        createdAt: new Date(tenant.paid_through.getTime() + stage * 86400000).toISOString(),
+      });
+    }
     const allLocations = ["tenant_owner", "administrator"].includes(actor.role);
     const { rows: locations } = await client.query(
       `SELECT w.id AS warehouse_id,w.branch_id
@@ -5250,18 +5262,18 @@ export async function createAuthApi(pool, options = {}) {
                    ${quotaUsage.monthlyInvoices} AS invoices_this_month,
                   ${quotaUsage.branches} AS active_branches,
                   ${quotaUsage.warehouses} AS active_warehouses
-             FROM stockroom.tenants t CROSS JOIN LATERAL stockroom.current_billing(t) b WHERE t.id=$1`, [tenantId]
+             FROM stockroom.tenants t CROSS JOIN LATERAL stockroom.billing_details(t) b WHERE t.id=$1`, [tenantId]
         );
         const { rows: [request] } = await client.query("SELECT id,requested_plan_key,status,created_at FROM stockroom.upgrade_requests WHERE tenant_id=$1 AND status IN ('new','contacted','offer_sent') AND requested_plan_key=ANY($2::text[])", [tenantId, Object.keys(PLAN_RANK).filter((key) => PLAN_RANK[key] > PLAN_RANK[row.plan_key])]);
         const plans = plansForEmail(session.email_normalized, env);
         const canRequest = actor.role === "tenant_owner";
         const history = canRequest ? (await client.query(
-          `SELECT id, plan_key, amount, status, created_at, paid_at, period_end,
+          `SELECT id, plan_key, amount, status, created_at, paid_at, period_start, period_end,
                   superseded_at IS NOT NULL AS replaced,
                   status='paid' AND (superseded_at IS NOT NULL OR (monthly AND period_end IS NULL)) AS refund_review
              FROM stockroom.plan_payments WHERE tenant_id=$1 ORDER BY created_at DESC, id DESC LIMIT 20`, [tenantId]
         )).rows : [];
-        return { invoiceResetOn: row.resets_on, plans, plan: plans.find((plan) => plan.key === row.plan_key), paidThrough: row.paid_through, billingTimezone: row.timezone, renewalQueued: row.renewal_queued, history, usage: { activeMembers: row.active_members, activeProducts: row.active_products, invoicesThisMonth: row.invoices_this_month, activeBranches: row.active_branches, activeWarehouses: row.active_warehouses }, canRequest, checkoutAvailable: Boolean(razorpayCredentials(env)), request: request ? { id: request.id, plan: request.requested_plan_key, status: request.status, createdAt: request.created_at } : null };
+        return { invoiceResetOn: row.resets_on, plans, plan: plans.find((plan) => plan.key === row.plan_key), paidThrough: row.paid_through, billingTimezone: row.timezone, renewalQueued: row.renewal_queued, nextPlan: row.next_plan, billingState: row.billing_state, graceEndsAt: row.grace_ends_at, lastPaidPlan: row.last_paid_plan, renewalEnd: row.renewal_end, history, usage: { activeMembers: row.active_members, activeProducts: row.active_products, invoicesThisMonth: row.invoices_this_month, activeBranches: row.active_branches, activeWarehouses: row.active_warehouses }, canRequest, checkoutAvailable: Boolean(razorpayCredentials(env)), request: request ? { id: request.id, plan: request.requested_plan_key, status: request.status, createdAt: request.created_at } : null };
       });
       json(res, 200, output); return true;
     }
@@ -5286,7 +5298,7 @@ export async function createAuthApi(pool, options = {}) {
       if (mode === "read-all") requireKeys(body, []);
       else {
         requireKeys(body, ["ids"]);
-        if (!Array.isArray(body.ids) || body.ids.length > 8 || body.ids.some((id) => typeof id !== "string" || !/^(?:plan:(?:branches|warehouses|activeProducts|monthlyInvoices|teamMembers)|stock:low|sales:(?:dispatch|unpaid))$/.test(id)) || new Set(body.ids).size !== body.ids.length) throw new HttpError(400, "validation_failed");
+        if (!Array.isArray(body.ids) || body.ids.length > 9 || body.ids.some((id) => typeof id !== "string" || !/^(?:plan:(?:branches|warehouses|activeProducts|monthlyInvoices|teamMembers|renewal[059])|stock:low|sales:(?:dispatch|unpaid))$/.test(id)) || new Set(body.ids).size !== body.ids.length) throw new HttpError(400, "validation_failed");
       }
       const tenantId = notificationsMatch[1].toLowerCase();
       const output = await transaction(async (client) => {
@@ -5375,7 +5387,7 @@ export async function createAuthApi(pool, options = {}) {
 
       if (mode === "orders") {
         const body = await readJson(req, false, 8192);
-        requireKeys(body, ["planKey"], ["message"]);
+        requireKeys(body, ["planKey"], ["message", "expectedAmount", "expectedStart"]);
         if (!["starter", "business"].includes(body.planKey)) throw new HttpError(400, "validation_failed");
         const output = await transaction(async (client) => {
           const actor = await tenantAccess(client, session, tenantId);
@@ -5383,20 +5395,27 @@ export async function createAuthApi(pool, options = {}) {
           const { rowCount } = await client.query("SELECT id FROM stockroom.tenants WHERE id=$1 FOR UPDATE", [tenantId]);
           if (!rowCount) throw new HttpError(404, "not_found");
           const { rows: [tenant] } = await client.query(
-            `SELECT b.* FROM stockroom.tenants t CROSS JOIN LATERAL stockroom.current_billing(t) b WHERE t.id=$1`, [tenantId]
+            `SELECT b.* FROM stockroom.tenants t CROSS JOIN LATERAL stockroom.billing_details(t) b WHERE t.id=$1`, [tenantId]
           );
-          if (PLAN_RANK[body.planKey] < PLAN_RANK[tenant.plan_key] || (body.planKey === tenant.plan_key && !tenant.paid_through)) throw new HttpError(400, "upgrade_plan_not_higher");
-          if (body.planKey === tenant.plan_key && tenant.renewal_queued) throw new HttpError(409, "renewal_already_paid");
+          const takesNextPeriod = Boolean(tenant.renewal_end);
+          if (!takesNextPeriod && PLAN_RANK[body.planKey] <= PLAN_RANK[tenant.plan_key]) throw new HttpError(400, "upgrade_plan_not_higher");
+          if (tenant.renewal_queued) throw new HttpError(409, "renewal_already_paid");
           if (body.message !== undefined && (typeof body.message !== "string" || body.message.length > 500)) throw new HttpError(400, "validation_failed");
           const message = (body.message || "").trim();
           const plans = plansForEmail(session.email_normalized, env);
           const amount = plans.find((plan) => plan.key === body.planKey).monthlyPrice * 100;
           if (!Number.isSafeInteger(amount) || amount < 100) throw new HttpError(400, "invalid_amount");
+          const periodStart = takesNextPeriod ? tenant.paid_through : null;
+          if ((body.expectedAmount !== undefined && body.expectedAmount !== amount)
+            || (body.expectedStart !== undefined && body.expectedStart !== (periodStart?.toISOString() ?? null))) {
+            throw new HttpError(409, "billing_quote_changed");
+          }
           const { rows: open } = await client.query(
             "SELECT * FROM stockroom.plan_payments WHERE tenant_id=$1 AND status='created' AND superseded_at IS NULL ORDER BY created_at DESC FOR UPDATE", [tenantId]
           );
           const existing = open[0];
-          if (open.length === 1 && existing.monthly && existing.razorpay_key_id === keyId && existing.plan_key === body.planKey && existing.amount === amount) {
+          if (open.length === 1 && existing.monthly && existing.razorpay_key_id === keyId && existing.plan_key === body.planKey && existing.amount === amount
+            && (existing.quoted_period_start?.toISOString() ?? null) === (periodStart?.toISOString() ?? null)) {
             return { key_id: keyId, order_id: existing.razorpay_order_id, amount, currency: "INR" };
           }
           for (const pending of open) {
@@ -5439,13 +5458,13 @@ export async function createAuthApi(pool, options = {}) {
             throw new HttpError(502, "payment_order_invalid_response");
           }
           await client.query("UPDATE stockroom.plan_payments SET superseded_at=now() WHERE tenant_id=$1 AND status='created' AND superseded_at IS NULL", [tenantId]);
-          await client.query("INSERT INTO stockroom.plan_payments(tenant_id,initiated_by,plan_key,previous_plan_key,message,amount,currency,razorpay_order_id,monthly,razorpay_key_id) VALUES ($1,$2,$3,$4,$5,$6,'INR',$7,true,$8)", [tenantId, session.user_id, body.planKey, tenant.plan_key, message, amount, order.id, keyId]);
+          await client.query("INSERT INTO stockroom.plan_payments(tenant_id,initiated_by,plan_key,previous_plan_key,message,amount,currency,razorpay_order_id,monthly,razorpay_key_id,quoted_period_start) VALUES ($1,$2,$3,$4,$5,$6,'INR',$7,true,$8,$9)", [tenantId, session.user_id, body.planKey, tenant.plan_key, message, amount, order.id, keyId, periodStart]);
           return { key_id: keyId, order_id: order.id, amount, currency: "INR" };
         });
         if (output.reconcile) {
           const result = await reconcilePlanPayment(pool, credentials, output.reconcile);
           if (result === "unavailable") throw new HttpError(502, "payment_status_unavailable");
-          if (result === "pending" || result === "mismatch") throw new HttpError(409, "payment_in_progress");
+          if (result === "pending" || result === "checking" || result === "failed" || result === "mismatch") throw new HttpError(409, "payment_in_progress");
           if (result === "review") throw new HttpError(409, "payment_refund_review");
           throw new HttpError(409, "payment_status_updated");
         }

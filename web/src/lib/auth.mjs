@@ -227,19 +227,20 @@ function isAuditEvent(value) {
     typeof value.actor === "string" && value.summary && typeof value.summary === "object" && !Array.isArray(value.summary);
 }
 
-const notificationIds = /^(?:plan:(?:branches|warehouses|activeProducts|monthlyInvoices|teamMembers)|stock:low|sales:(?:dispatch|unpaid))$/;
+const notificationIds = /^(?:plan:(?:branches|warehouses|activeProducts|monthlyInvoices|teamMembers|renewal[059])|stock:low|sales:(?:dispatch|unpaid))$/;
 function isNotification(value) {
   if (!value || typeof value.id !== "string" || !notificationIds.test(value.id) ||
     !["plan_usage", "stock_sales"].includes(value.category) || typeof value.title !== "string" || typeof value.description !== "string" ||
     typeof value.actionLabel !== "string" || !["info", "warning"].includes(value.severity) || !Number.isFinite(Date.parse(value.createdAt)) ||
     !(value.readAt === null || Number.isFinite(Date.parse(value.readAt)))) return false;
-  if (value.action?.type === "plan") return value.category === "plan_usage" && value.action.resource === value.id.slice(5);
+  if (value.action?.type === "renewal") return value.category === "plan_usage" && /^plan:renewal[059]$/.test(value.id);
+  if (value.action?.type === "plan") return value.category === "plan_usage" && !value.id.startsWith("plan:renewal") && value.action.resource === value.id.slice(5);
   if (value.action?.type === "stock") return value.id === "stock:low" && UUID.test(value.action.warehouseId);
   if (value.action?.type === "dispatch") return value.id === "sales:dispatch" && UUID.test(value.action.orderId) && UUID.test(value.action.warehouseId);
   return value.action?.type === "sales" && value.id === "sales:unpaid";
 }
 function isNotificationFeed(value) {
-  return value && Array.isArray(value.notifications) && value.notifications.length <= 8 && value.notifications.every(isNotification) &&
+  return value && Array.isArray(value.notifications) && value.notifications.length <= 9 && value.notifications.every(isNotification) &&
     new Set(value.notifications.map((item) => item.id)).size === value.notifications.length && Number.isInteger(value.unreadCount) &&
     value.unreadCount === value.notifications.filter((item) => !item.readAt).length;
 }
@@ -836,8 +837,8 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
       return result;
     },
 
-    async createPlanPaymentOrder(tenantId, planKey, message = "") {
-      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/plan-payments/orders`, { root: "/api/v1", method: "POST", body: { planKey, message }, csrfToken: await csrfToken() });
+    async createPlanPaymentOrder(tenantId, planKey, message = "", quote) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/plan-payments/orders`, { root: "/api/v1", method: "POST", body: { planKey, message, ...quote }, csrfToken: await csrfToken() });
       if (typeof result?.key_id !== "string" || typeof result.order_id !== "string" || !Number.isInteger(result.amount) || result.amount < 100 || result.currency !== "INR") throw new AuthError(0, "invalid_response");
       return result;
     },
@@ -850,7 +851,7 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
 
     async reconcilePlanPayments(tenantId, orderId) {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/plan-payments/reconcile`, { root: "/api/v1", method: "POST", body: orderId ? { orderId } : {}, csrfToken: await csrfToken() });
-      if (!result || !["none", "pending", "paid", "refunded", "review"].includes(result.status) || typeof result.activated !== "boolean") throw new AuthError(0, "invalid_response");
+      if (!result || !["none", "pending", "checking", "failed", "paid", "refunded", "review"].includes(result.status) || typeof result.activated !== "boolean") throw new AuthError(0, "invalid_response");
       return result;
     },
 

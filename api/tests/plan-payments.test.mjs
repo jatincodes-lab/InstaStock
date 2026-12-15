@@ -35,7 +35,7 @@ test("monthly renewals extend the paid period once and late captures only reques
     async query(sql, values) {
       if (sql.startsWith("SELECT plan_key")) return { rows: [{ plan_key: "free", status: "active" }] };
       if (sql.startsWith("SELECT status")) return { rows: [current] };
-      if (sql.includes("current_billing")) return { rows: [{ plan_key: "business", paid_through: paidThrough, renewal_queued: false }] };
+      if (sql.includes("billing_details")) return { rows: [{ plan_key: "business", paid_through: paidThrough, renewal_end: new Date("2027-03-31T09:00:00Z"), renewal_queued: false, billing_anchor: 31, timezone: "Asia/Kolkata" }] };
       if (sql.startsWith("UPDATE stockroom.plan_payments SET period_start")) {
         starts.push(values[1]);
         current.period_end = new Date("2027-03-28T09:00:00Z");

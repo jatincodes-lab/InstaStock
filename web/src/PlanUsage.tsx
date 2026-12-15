@@ -1,6 +1,6 @@
 ﻿import { ContentSkeleton } from "./components/ui/skeleton";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, FileText, Package, RotateCw, Store, Users, Warehouse } from "lucide-react";
+import { ArrowUpRight, FileText, Package, RotateCw, Store, Users, Warehouse, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { AuthError, createAuthClient, type PlanTier, type PlanUsage } from "./lib/auth.mjs";
 import { upgradePlanFromQuery } from "./lib/upgrade-plan";
@@ -21,6 +21,7 @@ const resources = [
 
 type Snapshot = Awaited<ReturnType<typeof auth.tenantPlan>>;
 type UpgradeKey = Exclude<PlanTier["key"], "free">;
+type PaidPlan = PlanTier & { key: UpgradeKey };
 type RazorpayPayment = { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string };
 type RazorpayOptions = { key: string; amount: number; currency: string; name: string; description: string; order_id: string; handler: (payment: RazorpayPayment) => void | Promise<void>; modal: { ondismiss: () => void }; theme: { color: string } };
 declare global { interface Window { Razorpay?: new (options: RazorpayOptions) => { open: () => void; on: (event: "payment.failed", callback: (response: { error?: { description?: string } }) => void) => void } } }
@@ -59,6 +60,50 @@ function addsCapacity(used: number, current: number | null, next: number | null)
   return current !== null && (next === null || next > Math.max(current, used));
 }
 
+function billingDate(value: string, timeZone?: string, withTime = true) {
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric", month: "short", year: "numeric", timeZone,
+    ...(withTime && { hour: "numeric", minute: "2-digit", timeZoneName: "short" }),
+  }).format(new Date(value));
+}
+
+function graceTimeLeft(cutoff: string) {
+  const days = Math.ceil((Date.parse(cutoff) - Date.now()) / 86400000);
+  return days > 1 ? `${days} days left` : "Less than a day left";
+}
+
+export function BillingReminder({ tenantId, onOpen }: { tenantId: string; onOpen: () => void }) {
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  useEffect(() => {
+    let ignore = false;
+    let request = 0;
+    const update = async () => {
+      const id = ++request;
+      try {
+        const next = await auth.tenantPlan(tenantId);
+        if (!ignore && id === request) setSnapshot(next);
+      } catch { /* Workspace navigation remains available. */ }
+    };
+    setSnapshot(null);
+    void update();
+    const interval = window.setInterval(update, 60000);
+    window.addEventListener("focus", update);
+    window.addEventListener("stockspace:billing-updated", update);
+    return () => {
+      ignore = true;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", update);
+      window.removeEventListener("stockspace:billing-updated", update);
+    };
+  }, [tenantId]);
+  if (snapshot?.billingState !== "grace" || !snapshot.graceEndsAt || Date.parse(snapshot.graceEndsAt) <= Date.now()) return null;
+  return <aside className="plan-billing-callout plan-billing-reminder is-grace" aria-label="Billing reminder">
+    <p><strong>{snapshot.plan.name} access ends on {billingDate(snapshot.graceEndsAt, snapshot.billingTimezone)}.</strong>{" "}
+      {snapshot.canRequest ? graceTimeLeft(snapshot.graceEndsAt) + "." : "Contact your workspace owner to renew."}</p>
+    {snapshot.canRequest && <Button type="button" variant="link" onClick={onOpen}>Go to Plan and usage</Button>}
+  </aside>;
+}
+
 export default function PlanUsagePage({ tenantId }: { tenantId: string }) {
   return <WorkspacePlanUsage key={tenantId} tenantId={tenantId} />;
 }
@@ -73,22 +118,38 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   const [notice, setNotice] = useState("");
   const [celebrationPlan, setCelebrationPlan] = useState<UpgradeKey | null>(null);
   const [savingPlan, setSavingPlan] = useState<UpgradeKey | null>(null);
+  const [paymentState, setPaymentState] = useState<"checking" | "failed" | null>(null);
+  const [review, setReview] = useState<PaidPlan | null>(null);
+  const [compare, setCompare] = useState(Boolean(preferredPlan));
+  const reviewDialog = useRef<HTMLDialogElement>(null);
   const sending = useRef(false);
+
+  useEffect(() => {
+    if (review && !reviewDialog.current?.open) reviewDialog.current?.showModal();
+  }, [review]);
 
   useEffect(() => {
     let ignore = false;
     (async () => {
-      let reconciliation: Awaited<ReturnType<typeof auth.reconcilePlanPayments>> | null = null;
-      try { reconciliation = await auth.reconcilePlanPayments(tenantId); }
-      catch { if (!ignore) setNotice("Payment status could not be checked right now. Refresh to try again."); }
-      return { snapshot: await auth.tenantPlan(tenantId), reconciliation };
+      const snapshot = await auth.tenantPlan(tenantId);
+      if (!snapshot.canRequest || !snapshot.checkoutAvailable) return { snapshot, reconciliation: null };
+      try {
+        const reconciliation = await auth.reconcilePlanPayments(tenantId);
+        return { snapshot: reconciliation.activated || reconciliation.status === "refunded" || reconciliation.status === "review"
+          ? await auth.tenantPlan(tenantId) : snapshot, reconciliation };
+      } catch {
+        if (!ignore) setNotice("Payment status could not be checked right now. Refresh to try again.");
+        return { snapshot, reconciliation: null };
+      }
     })().then(({ snapshot, reconciliation }) => {
       if (ignore) return;
       setData(snapshot);
       setLoadError("");
+      if (reconciliation) setPaymentState(reconciliation.status === "checking" || reconciliation.status === "failed" ? reconciliation.status : null);
       if (reconciliation?.activated && snapshot.plan.key !== "free") {
+        window.dispatchEvent(new Event("stockspace:billing-updated"));
         setCelebrationPlan(snapshot.plan.key);
-        setNotice(`${snapshot.plan.name} is now active for this workspace.`);
+        setNotice(snapshot.renewalQueued ? "Payment confirmed for your next billing period." : `${snapshot.plan.name} is now active for this workspace.`);
       } else if (reconciliation?.status === "refunded") {
         setCelebrationPlan(null);
         setNotice("Razorpay reports a refund for this plan payment. Workspace access was restored where safe.");
@@ -121,6 +182,8 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
       if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, waits[attempt]));
       try {
         const status = await auth.reconcilePlanPayments(tenantId, orderId);
+        if (status.status === "checking" || status.status === "failed") setPaymentState(status.status);
+        if (status.status === "failed") return false;
         if (status.status === "review") {
           setNotice("Razorpay captured this payment after the checkout changed. Contact support to review the refund.");
           setRefresh((current) => current + 1);
@@ -136,19 +199,20 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         if (status.status !== "paid") continue;
         const snapshot = await auth.tenantPlan(tenantId);
         setData(snapshot);
+        setPaymentState(null);
+        window.dispatchEvent(new Event("stockspace:billing-updated"));
         setLoadError("");
-        if (planOrder.indexOf(snapshot.plan.key) >= planOrder.indexOf(plan.key)) {
-          setSubmitError("");
-          setCelebrationPlan(plan.key);
-          setNotice(`Payment confirmed for ${plan.name}.`);
-          return true;
-        }
+        setSubmitError("");
+        setCelebrationPlan(plan.key);
+        setNotice(snapshot.renewalQueued ? `Payment confirmed for next month’s ${plan.name} plan.` : `Payment confirmed for ${plan.name}.`);
+        return true;
       } catch { /* Keep checking the provider; a temporary snapshot failure is recoverable. */ }
     }
     return false;
   }
 
   async function confirmCheckout(payment: RazorpayPayment, plan: PlanTier & { key: UpgradeKey }) {
+    setPaymentState("checking");
     try {
       await auth.verifyPlanPayment(tenantId, payment);
     } catch (error) {
@@ -162,20 +226,24 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
 
   const plans = data?.plans
     .filter((plan): plan is PlanTier & { key: UpgradeKey } =>
-      plan.key !== "free" && (planOrder.indexOf(plan.key) > planOrder.indexOf(data.plan.key)
-        || (plan.key === data.plan.key && Boolean(data.paidThrough) && !data.renewalQueued)))
+      plan.key !== "free" && !data.renewalQueued && (planOrder.indexOf(plan.key) > planOrder.indexOf(data.plan.key)
+        || Boolean(data.renewalEnd)))
     .sort((a, b) => planOrder.indexOf(a.key) - planOrder.indexOf(b.key)) ?? [];
-  async function upgrade(plan: PlanTier & { key: UpgradeKey }) {
+  async function upgrade(plan: PaidPlan) {
     if (!data?.canRequest || !data.checkoutAvailable || loading || sending.current) return;
     sending.current = true;
     setSavingPlan(plan.key);
     setSubmitError("");
     setNotice("");
+    setPaymentState(null);
     try {
       await loadRazorpay();
       const Razorpay = window.Razorpay;
       if (!Razorpay) throw new Error("checkout_unavailable");
-      const order = await auth.createPlanPaymentOrder(tenantId, plan.key);
+      const order = await auth.createPlanPaymentOrder(tenantId, plan.key, "", {
+        expectedAmount: plan.monthlyPrice * 100,
+        expectedStart: data.renewalEnd ? data.paidThrough ?? null : null,
+      });
       await new Promise<void>((resolve) => {
         let verifying = false;
         const checkout = new Razorpay({
@@ -206,10 +274,11 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
             }
           } },
         });
-        checkout.on("payment.failed", (response) => {
+        checkout.on("payment.failed", () => {
           setSubmitError("Checking Razorpay’s final payment status…");
           void reconcileAfterCheckout(plan, order.order_id, [0, 1200, 3000]).then((confirmed) => {
-            if (!confirmed) setSubmitError(response.error?.description || "Payment was not captured. No plan change was made.");
+            if (!confirmed) setRefresh((current) => current + 1);
+            setSubmitError("");
           });
         });
         checkout.open();
@@ -222,7 +291,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         setSubmitError("Razorpay could not confirm the previous checkout. Try again later or contact support.");
       } else if (code === "payment_refund_review") {
         setSubmitError("The previous payment needs refund review. Contact support before paying again.");
-      } else if (code === "payment_status_updated" || code === "renewal_already_paid") {
+      } else if (code === "payment_status_updated" || code === "renewal_already_paid" || code === "billing_quote_changed") {
         reload();
         setNotice("Payment status changed. Check your refreshed plan before paying again.");
       } else if (code === "payment_order_amount_changed") {
@@ -272,22 +341,36 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
     : request?.status === "contacted" ? "Workspace owner contacted"
     : "Awaiting follow-up";
 
-  const capacityNotes = plans.flatMap((plan) => {
-    const additions = priority.flatMap(({ used, max, limit, label }) => {
-      const next = plan[limit];
-      if (!addsCapacity(used, max, next)) return [];
-      const name = limit === "monthlyInvoices" ? "invoices per month" : label.toLowerCase();
-      return [`${limitText(next)} ${name}`];
-    });
-    return additions.length ? [`${plan.name} gives you ${list.format(additions)}.`] : [];
-  });
+  const free = data?.plans.find((plan) => plan.key === "free");
+  const grace = data?.billingState === "grace" && data.graceEndsAt;
+  const expired = data?.billingState === "expired";
+  const renewing = plans.find((plan) => plan.key === data?.plan.key);
+  const restoring = expired ? plans.find((plan) => plan.key === data?.lastPaidPlan) : undefined;
+  const inProgress = paymentState === "checking";
+  const action = renewing ?? restoring;
+  const attempts = data?.history ?? [];
+  const retry = plans.find((plan) => plan.key === attempts.find((payment) => payment.status === "created" && !payment.replaced)?.plan_key);
+  const dateLabel = (value: string, withTime = true) => billingDate(value, data?.billingTimezone, withTime);
+  const closeReview = () => reviewDialog.current?.close();
+  const canCheckout = Boolean(data?.canRequest && data.checkoutAvailable && !loading && !savingPlan && !inProgress);
+  const reviewPeriod = data && review && data.paidThrough && data.renewalEnd
+    ? [data.paidThrough, data.renewalEnd] : null;
+
+  useEffect(() => {
+    const cutoff = data?.billingState === "grace" ? data.graceEndsAt : data?.billingState === "active" ? data.paidThrough : null;
+    if (!cutoff) return;
+    const remaining = Date.parse(cutoff) - Date.now();
+    const timer = window.setTimeout(() => setRefresh((value) => value + 1), Math.max(1000, Math.min(remaining + 100, 86400000)));
+    return () => window.clearTimeout(timer);
+  }, [data]);
 
   return <main className="plan-usage-page">
     <header className="dash-page-heading">
-      <div><h1>Plan and usage</h1><p>See your workspace limits and how much room you have left.</p></div>
+      <div><h1>Plan and usage</h1><p>See your plan, what you’ve used and your payments.</p></div>
       <Button type="button" variant="outline" onClick={reload} disabled={loading || Boolean(savingPlan)}><RotateCw size={14} />Refresh</Button>
     </header>
     {loadError && <p className="plan-usage-error" role="alert">{loadError}</p>}
+    {submitError && <p className="plan-usage-error" role="alert">{submitError}</p>}
     {notice && <div className={`plan-usage-payment-status${celebrationPlan ? " is-success" : ""}`} role="status" aria-live="polite">
       {celebrationPlan && <span className="plan-usage-success-mark" aria-hidden="true">✓</span>}{notice}
     </div>}
@@ -297,30 +380,46 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         <div className="plan-usage-current">
           <span>Current plan</span>
           <div><h2 id="current-plan-title">{data.plan.name}</h2>
-            {data.plan.key === "free" && <p>₹0 forever</p>}</div>
-          {data.paidThrough && <p>Paid through {new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: data.billingTimezone }).format(new Date(data.paidThrough))}. {data.renewalQueued ? "Next month is already paid." : "Renews manually."}</p>}
+            <p>{data.plan.key === "free" ? "₹0 forever" : data.billingState === "base" ? "Existing plan" : `₹${number.format(data.plan.monthlyPrice)} / month`}</p></div>
+          {!grace && !expired && data.paidThrough && <p className="plan-billing-date">Paid through {dateLabel(data.paidThrough)}.</p>}
+          {data.renewalQueued && <p className="plan-billing-date"><strong>Next month already paid.</strong>{data.nextPlan && data.nextPlan !== data.plan.key && data.paidThrough
+            ? ` Your workspace switches to ${data.plans.find((plan) => plan.key === data.nextPlan)?.name} on ${dateLabel(data.paidThrough)}.` : ""}</p>}
+          {expired && data.graceEndsAt && <p className="plan-billing-date">Your workspace moved to {data.plan.name} on {dateLabel(data.graceEndsAt, false)}. Your data is still available.</p>}
+          {!grace && !expired && !inProgress && paymentState !== "failed" && (action || plans.length > 0) && <div className="plan-billing-actions">
+            {action && data.canRequest && data.checkoutAvailable && <Button disabled={!canCheckout} onClick={() => setReview(action)}>Renew {action.name}</Button>}
+            {plans.some((plan) => plan.key !== data.plan.key) && <Button type="button" variant="link" aria-expanded={compare} onClick={() => setCompare((open) => !open)}>{action ? "Change plan" : "Choose a plan"}</Button>}
+          </div>}
         </div>
       </section>
-      {(request || priority.length > 0) && <section className={`plan-usage-advice${request ? " has-request" : ""}`}>
+      {inProgress ? <aside className="plan-billing-callout" role="status">
+        <div><h3>We’re checking your payment with Razorpay.</h3><p>{grace ? `Your ${data.plan.name} access continues until ${dateLabel(grace)}.` : "Your billing details will update when the payment is confirmed."}</p></div>
+        {data.canRequest && <Button onClick={reload} disabled={loading || Boolean(savingPlan)}>Check payment status</Button>}
+      </aside> : paymentState === "failed" && retry ? <aside className="plan-billing-callout" role="status">
+        <div><h3>Payment failed</h3><p>Razorpay didn’t capture this payment.</p></div>
+        {data.canRequest && <Button disabled={!canCheckout} onClick={() => setReview(retry)}>Retry payment</Button>}
+      </aside> : grace || expired ? <aside className={`plan-billing-callout${grace ? " is-grace" : ""}`}>
+        <div>{grace ? <><h3>Your paid period ended{data.paidThrough ? ` on ${dateLabel(data.paidThrough, false)}` : ""}.</h3>
+          <p>{data.plan.name} access continues until {dateLabel(grace)}.</p><strong>{graceTimeLeft(grace)}</strong></>
+          : <><h3>{data.plan.name} limits now apply</h3><p>You can keep your existing data and add items where you’re still within your plan limits.</p></>}
+          {!data.canRequest && <p>Contact your workspace owner to renew.</p>}</div>
+        {action && data.canRequest && data.checkoutAvailable && <Button disabled={!canCheckout} onClick={() => setReview(action)}>{expired ? "Restore" : "Renew"} {action.name}</Button>}
+      </aside> : null}
+      {(grace || expired) && !inProgress && plans.some((plan) => plan.key !== data.plan.key && plan.key !== restoring?.key) &&
+        <Button className="plan-billing-change" variant="link" aria-expanded={compare} onClick={() => setCompare((open) => !open)}>Choose a different plan</Button>}
+      {request && <section className="plan-usage-advice has-request">
         <div aria-live="polite">
-          {request ? <>
             <h3>{requestedPlan ? `${requestedPlan} upgrade request` : "Upgrade request"} · {requestLabel}</h3>
             <p>Our team will coordinate with the workspace owner.</p>
-          </> : priority.length > 0 && <>
-            <h3>{full.length ? "Limit reached" : "Approaching limits"} for {list.format(priority.map(({ label }) => label.toLowerCase()))}</h3>
-            {capacityNotes.length > 0 && <p>{capacityNotes.join(" ")}</p>}
-          </>}
         </div>
       </section>}
 
-      {plans.length > 0 && <section className="plan-usage-section" aria-labelledby="upgrade-title">
+      {plans.length > 0 && (compare || (data.plan.key === "free" && !expired)) && <section className="plan-usage-section" aria-labelledby="upgrade-title">
         <div className="plan-usage-section-heading">
           <h2 id="upgrade-title">{data.paidThrough ? "Renew or change plan" : "Available upgrades"}</h2>
           {data.canRequest && (data.checkoutAvailable
-            ? <p>Each payment covers one month. Upgrades start when payment is confirmed. Early renewals extend your paid access.</p>
+            ? <p>Each payment covers one month. Renewals and plan changes use the next billing period. New paid plans start when payment is confirmed.</p>
             : <p role="status">Online checkout is currently unavailable. <Button type="button" variant="link" onClick={reload} disabled={loading}>Check again</Button></p>)}
         </div>
-        {submitError && <p className="plan-usage-error" role="alert">{submitError}</p>}
         <div className="plan-usage-options">
           {plans.map((plan) => {
             const unlocked = priority.filter(({ used, max, limit }) => addsCapacity(used, max, plan[limit]));
@@ -337,8 +436,8 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
                 </div>;
               })}</dl>
               {data.canRequest && data.checkoutAvailable && <Button className="plan-usage-upgrade" type="button"
-                aria-busy={savingPlan === plan.key} disabled={Boolean(savingPlan) || loading} onClick={() => void upgrade(plan)}>
-                {savingPlan === plan.key ? "Waiting for payment…" : plan.key === data.plan.key ? `Renew ${plan.name}` : `Upgrade to ${plan.name}`}
+                aria-busy={savingPlan === plan.key} disabled={!canCheckout} onClick={() => setReview(plan)}>
+                {savingPlan === plan.key ? "Waiting for payment…" : plan.key === data.plan.key ? `Renew ${plan.name}` : `Choose ${plan.name}`}
                 <ArrowUpRight size={15} aria-hidden="true" />
               </Button>}
             </article>;
@@ -348,20 +447,15 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         {plans.some((plan) => plan.monthlyInvoices === null) && <p className="plan-usage-footnote">*Unlimited invoices are subject to fair use.</p>}
       </section>}
       {preferredPlan && !plans.some((plan) => plan.key === preferredPlan) && <p role="status">Your workspace already has {preferredPlan === "business" ? "Business" : "Starter"} or a higher plan.</p>}
-      {!!data.history?.length && <section className="plan-usage-section" aria-labelledby="payment-history-title">
-        <h2 id="payment-history-title">Recent payments</h2>
-        <ul>{data.history.map((payment) => <li key={payment.id}>
-          {new Date(payment.paid_at ?? payment.created_at).toLocaleDateString("en-IN")} · {payment.plan_key === "business" ? "Business" : "Starter"} · ₹{number.format(payment.amount / 100)} · {payment.refund_review ? "Refund review needed" : payment.status === "refunded" ? "Refunded" : payment.status === "paid" ? "Paid" : payment.replaced ? "Replaced" : "Checkout started"}
-        </li>)}</ul>
-      </section>}
-
       <section className="plan-usage-section" aria-labelledby="usage-title">
         <div className="plan-usage-section-heading"><h2 id="usage-title">What you’ve used</h2><p>Totals cover the whole workspace.</p></div>
         <ul className="plan-usage-list">
-          {usage.map(({ key, label, detail, icon: Icon, used, max }) => {
+          {usage.map(({ key, limit, label, detail, icon: Icon, used, max }) => {
             const atLimit = max !== null && used >= max;
             const nearLimit = max !== null && !atLimit && used / max >= 0.8;
-            const status = max === null ? "Unlimited" : used > max ? "Over limit"
+            const freeLimit = free?.[limit];
+            const overFree = data.plan.key !== "free" && freeLimit != null && used > freeLimit;
+            const status = overFree ? `Free allows ${number.format(freeLimit)}` : max === null ? "No limit" : used > max ? "Over the plan limit"
               : atLimit ? "Limit reached" : `${number.format(max - used)} left`;
             const tone = atLimit ? " is-at-limit" : nearLimit ? " is-near-limit" : "";
             return <li key={key} className={`plan-usage-row${tone}`}>
@@ -373,13 +467,45 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
                 <span style={{ width: `${atLimit ? 100 : used / max * 100}%` }} />
               </div>}
               <div className="plan-usage-amount">
-                <div className="plan-usage-count"><strong>{number.format(used)}</strong> {max === null ? "used" : `of ${number.format(max)}`}</div>
+                <div className="plan-usage-count"><strong>{number.format(used)}</strong> {max === null ? "" : used > max ? `active · ${data.plan.name} allows ${number.format(max)}` : `of ${number.format(max)}`}</div>
                 <span className="plan-usage-status">{status}</span>
               </div>
             </li>;
           })}
         </ul>
       </section>
+      {data.canRequest && <section className="plan-usage-section" aria-labelledby="payment-history-title">
+        <div className="plan-usage-section-heading"><h2 id="payment-history-title">Billing history</h2></div>
+        {attempts.length ? <table className="plan-billing-history">
+          <thead><tr><th scope="col">Date</th><th scope="col">Plan</th><th scope="col">Period covered</th><th scope="col">Amount</th><th scope="col">Status</th></tr></thead>
+          <tbody>{attempts.map((payment) => {
+            const open = payment.status === "created" && !payment.replaced;
+            const status = payment.refund_review ? "Refund review needed" : payment.status === "refunded" ? "Refunded" : payment.status === "paid" ? "Paid" : payment.replaced ? "Replaced"
+              : open && payment.id === attempts.find((item) => item.status === "created" && !item.replaced)?.id && paymentState ? (inProgress ? "Checking" : "Failed") : "Checkout started";
+            return <tr key={payment.id}>
+              <td>{dateLabel(payment.paid_at ?? payment.created_at, false)}</td><td>{payment.plan_key === "business" ? "Business" : "Starter"}</td>
+              <td>{payment.period_start && payment.period_end ? `${dateLabel(payment.period_start, false)} → ${dateLabel(payment.period_end, false)}` : "—"}</td>
+              <td>₹{number.format(payment.amount / 100)}</td><td>{status}</td>
+            </tr>;
+          })}</tbody>
+        </table> : <p className="plan-usage-footnote">No billing records yet.</p>}
+      </section>}
     </>}
+    {review && <dialog ref={reviewDialog} className="plan-billing-review" aria-labelledby="plan-billing-review-title" onClose={() => setReview(null)}>
+      <Button className="plan-billing-review-close" variant="ghost" type="button" aria-label="Close renewal review" onClick={closeReview}><X size={20} /></Button>
+      <h2 id="plan-billing-review-title">{review.key === data?.plan.key ? "Renew" : restoring?.key === review.key ? "Restore" : "Choose"} {review.name}</h2>
+      <p>Check the details before you pay.</p>
+      <dl>
+        <div><dt>Plan</dt><dd>{review.name} · monthly</dd></div>
+        <div><dt>Amount due</dt><dd><strong>₹{number.format(review.monthlyPrice)}</strong></dd></div>
+        <div><dt>Period covered</dt><dd>{reviewPeriod ? `${dateLabel(reviewPeriod[0])} → ${dateLabel(reviewPeriod[1])}` : "One month from payment confirmation"}</dd></div>
+        <div><dt>Renewal method</dt><dd>Manual renewal</dd></div>
+      </dl>
+      {grace && <p>Renew by {dateLabel(grace)} to keep uninterrupted access.</p>}
+      <Button className="plan-billing-pay" disabled={!canCheckout} onClick={() => { closeReview(); void upgrade(review); }}>Pay ₹{number.format(review.monthlyPrice)}</Button>
+      <div className="plan-billing-review-links"><Button variant="ghost" onClick={closeReview}>Cancel</Button>
+        {plans.some((plan) => plan.key !== review.key) && <Button variant="link" onClick={() => { closeReview(); setCompare(true); }}>Choose a different plan</Button>}</div>
+      <small>Secure payment with Razorpay.</small>
+    </dialog>}
   </main>;
 }

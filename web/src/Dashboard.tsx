@@ -11,7 +11,7 @@ import StockMovementLedger from "./StockMovementLedger";
 import AuditHistory from "./AuditHistory";
 import { PlanLimits } from "./PlanLimits";
 import { NotificationCenter, NotificationsPage } from "./Notifications";
-import PlanUsage from "./PlanUsage";
+import PlanUsage, { BillingReminder } from "./PlanUsage";
 import { upgradePlanFromQuery } from "./lib/upgrade-plan";
 import CustomerAnalysisReport from "./CustomerAnalysisReport";
 import SalesReport from "./SalesReport";
@@ -500,6 +500,10 @@ export default function Dashboard({ workspace, onSignOut, onBusinessNameChange, 
   }
 
   async function handleNotificationAction(action: WorkspaceNotification["action"]) {
+    if (action.type === "renewal") {
+      await navigate("Plan & usage");
+      return;
+    }
     if (action.type === "stock" || action.type === "dispatch") {
       const branch = branches.find((item) => item.active && item.warehouses.some((warehouse) => warehouse.active && warehouse.id === action.warehouseId));
       if (branch && !await selectLocation(branch.id, action.warehouseId)) return;
@@ -775,6 +779,7 @@ export default function Dashboard({ workspace, onSignOut, onBusinessNameChange, 
           <div className="dash-top-actions"><details className="location-picker"><summary aria-label={`Current stock location: ${currentBranch.name}, ${currentWarehouse.name}`}><Building2 size={15} /><span><strong>{currentBranch.name}</strong><small>{currentWarehouse.name}</small></span><ChevronDown size={13} /></summary><div className="location-picker-menu">{branches.filter((branch) => branch.active && branch.warehouses.some((warehouse) => warehouse.active)).map((branch) => <section key={branch.id}><h3>{branch.name}</h3>{branch.warehouses.filter((warehouse) => warehouse.active).map((warehouse) => <Button variant="unstyled" key={warehouse.id} type="button" aria-pressed={warehouse.id === currentWarehouse.id} onClick={(event) => { selectLocation(branch.id, warehouse.id); event.currentTarget.closest("details")?.removeAttribute("open"); }}><Warehouse size={14} />{warehouse.name}{warehouse.id === currentWarehouse.id && <span>Current</span>}</Button>)}</section>)}</div></details>{!demo && <NotificationCenter tenantId={workspace.tenantId} onViewAll={() => void navigate("Notifications")} onAction={(action) => void handleNotificationAction(action)} />}<span className="top-divider" /><details className="profile-menu"><summary aria-label="Account menu"><span className="profile-avatar">{workspace.businessName.charAt(0).toUpperCase()}</span><ChevronDown size={13} /></summary><div><strong>{workspace.businessName}</strong>{!demo && <Button variant="unstyled" type="button" onClick={() => navigate("Settings")}>Workspace settings</Button>}<Button variant="unstyled" type="button" onClick={onSignOut}>{demo ? "Reset demo" : "Back to sign in"}</Button></div></details></div>
         </header>
         <section className="dash-content" id="dashboard-content" tabIndex={-1}>
+          {page !== "Plan & usage" && <BillingReminder key={workspace.tenantId} tenantId={workspace.tenantId} onOpen={() => void navigate("Plan & usage")} />}
           {permissionsError && <p className="team-feedback is-error" role="alert">Workspace access could not be loaded. Only account settings are available until you refresh.</p>}
           {page === "Notifications" ? <NotificationsPage tenantId={workspace.tenantId} onAction={(action) => void handleNotificationAction(action)} /> : page === "Transfers" ? <Transfers tenantId={workspace.tenantId} warehouses={branches.flatMap((branch) => branch.active ? branch.warehouses.filter((warehouse) => warehouse.active).map((warehouse) => ({ id: warehouse.id, name: warehouse.name, branchName: branch.name })) : [])} /> : page === "Overview" ? <>
             <div className="overview-heading"><div className="dash-page-heading"><div><p className="dash-eyebrow">{currentOverviewCopy.eyebrow}</p><h1>{currentOverviewCopy.title}</h1></div></div><div className="overview-actions">{permissionKeys?.includes("members.manage") && <label className="overview-scope-control"><span className="sr-only">Dashboard location scope</span><select value={overviewAllLocations ? "all" : "selected"} onChange={(event) => setOverviewAllLocations(event.target.value === "all")} aria-label="Dashboard location scope"><option value="all">All locations</option><option value="selected">Selected warehouse</option></select></label>}<span className="overview-period">Month to date · {overviewMonthLabel}</span></div></div>

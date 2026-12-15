@@ -39,6 +39,7 @@ async function getPayment(credentials, record, paymentId) {
   const candidates = result.items.filter((payment) => paymentMatches(payment, record));
   return candidates.find((payment) => payment.status === "captured" && payment.amount_refunded === 0)
     || candidates.find((payment) => payment.status === "refunded" || payment.amount_refunded > 0)
+    || candidates.find((payment) => payment.status === "authorized" || payment.status === "created")
     || candidates[0];
 }
 
@@ -47,7 +48,7 @@ async function applyCapturedPayment(pool, record, paymentId, partialRefund = fal
   try {
     await client.query("BEGIN");
     const { rows: [tenant] } = await client.query("SELECT plan_key,status FROM stockroom.tenants WHERE id=$1 FOR UPDATE", [record.tenant_id]);
-    const { rows: [current] } = await client.query("SELECT status,razorpay_payment_id,monthly,superseded_at,period_end FROM stockroom.plan_payments WHERE id=$1 FOR UPDATE", [record.id]);
+    const { rows: [current] } = await client.query("SELECT status,razorpay_payment_id,monthly,superseded_at,period_end,quoted_period_start FROM stockroom.plan_payments WHERE id=$1 FOR UPDATE", [record.id]);
     if (!tenant || !current || tenant.status !== "active") {
       await client.query("ROLLBACK");
       return "unavailable";
@@ -65,18 +66,21 @@ async function applyCapturedPayment(pool, record, paymentId, partialRefund = fal
     let upgraded = !current.monthly && !review && PLAN_RANK[record.plan_key] > PLAN_RANK[tenant.plan_key];
     if (current.monthly && !review) {
       const { rows: [billing] } = await client.query(
-        `SELECT b.* FROM stockroom.tenants t CROSS JOIN LATERAL stockroom.current_billing(t) b WHERE t.id=$1`, [record.tenant_id]
+        `SELECT b.*, t.timezone FROM stockroom.tenants t CROSS JOIN LATERAL stockroom.billing_details(t) b WHERE t.id=$1`, [record.tenant_id]
       );
-      const renewing = billing.plan_key === record.plan_key && billing.paid_through;
-      review = PLAN_RANK[billing.plan_key] > PLAN_RANK[record.plan_key]
-        || (billing.plan_key === record.plan_key && (!renewing || billing.renewal_queued));
+      const renewing = billing.renewal_end && billing.paid_through;
+      review = billing.renewal_queued || (!renewing && PLAN_RANK[record.plan_key] <= PLAN_RANK[billing.plan_key])
+        || Boolean(current.quoted_period_start && (!renewing || +new Date(billing.paid_through) !== +new Date(current.quoted_period_start)));
       if (!review) {
         await client.query(
-          `UPDATE stockroom.plan_payments SET period_start=coalesce($2::timestamptz,date_trunc('milliseconds',statement_timestamp())),
-            period_end=((coalesce($2::timestamptz,date_trunc('milliseconds',statement_timestamp())) AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC'
-            WHERE id=$1`, [record.id, renewing ? billing.paid_through : null]
+          `UPDATE stockroom.plan_payments SET period_start=dates.starts_at,
+            period_end=stockroom.billing_month_end(dates.starts_at, anchor.day, $4),
+            billing_anchor=anchor.day
+            FROM (SELECT coalesce($2::timestamptz,date_trunc('milliseconds',statement_timestamp())) AS starts_at) dates
+            CROSS JOIN LATERAL (SELECT coalesce($3::integer,extract(day FROM dates.starts_at AT TIME ZONE $4)::integer) AS day) anchor
+            WHERE id=$1`, [record.id, renewing ? billing.paid_through : null, renewing ? billing.billing_anchor : null, billing.timezone]
         );
-        upgraded = PLAN_RANK[record.plan_key] > PLAN_RANK[billing.plan_key];
+        upgraded = (!renewing || +new Date(billing.paid_through) <= Date.now()) && PLAN_RANK[record.plan_key] > PLAN_RANK[billing.plan_key];
       }
     }
     if (upgraded && !current.monthly) await client.query("UPDATE stockroom.tenants SET plan_key=$2,updated_at=now() WHERE id=$1", [record.tenant_id, record.plan_key]);
@@ -139,13 +143,14 @@ async function applyRefund(pool, record, paymentId, amountRefunded) {
     if (current.monthly && current.period_end) {
       await client.query(
         `UPDATE stockroom.plan_payments p
-            SET period_start=date_trunc('milliseconds',statement_timestamp()),
-                period_end=((date_trunc('milliseconds',statement_timestamp()) AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC'
-           FROM stockroom.tenants t
-          WHERE t.id=p.tenant_id AND p.tenant_id=$1 AND p.plan_key=$2 AND p.status='paid'
+            SET period_start=dates.starts_at,
+                period_end=stockroom.billing_month_end(dates.starts_at, extract(day FROM dates.starts_at AT TIME ZONE t.timezone)::integer, t.timezone),
+                billing_anchor=extract(day FROM dates.starts_at AT TIME ZONE t.timezone)
+           FROM stockroom.tenants t, (SELECT date_trunc('milliseconds',statement_timestamp()) AS starts_at) dates
+          WHERE t.id=p.tenant_id AND p.tenant_id=$1 AND p.status='paid'
             AND p.paid_at > coalesce(t.billing_reset_at, '-infinity'::timestamptz)
-            AND p.period_start=$3 AND p.period_start > statement_timestamp()`,
-        [record.tenant_id, record.plan_key, current.period_end]
+            AND p.period_start=$2 AND p.period_start > statement_timestamp()`,
+        [record.tenant_id, current.period_end]
       );
     }
     await client.query(
@@ -179,6 +184,8 @@ export async function reconcilePlanPayment(pool, credentials, record) {
   if (payment === null) return "unavailable";
   if (!payment) return "pending";
   if (typeof payment.id !== "string" || !/^pay_[a-z0-9]+$/i.test(payment.id) || !paymentMatches(payment, record)) return "mismatch";
+  if (payment.status === "failed") return "failed";
+  if (payment.status === "created" || payment.status === "authorized") return "checking";
   return applyProviderStatus(pool, record, payment);
 }
 
