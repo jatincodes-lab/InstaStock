@@ -215,6 +215,12 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         setNotice("Your workspace plan changed. Check your current plan below.");
       } else if (code === "payments_unavailable") {
         setSubmitError("Online checkout is currently unavailable. Refresh to check again.");
+      } else if (code === "payment_provider_auth_failed") {
+        setSubmitError("Razorpay rejected the checkout configuration. Please contact support.");
+      } else if (code === "payment_provider_unavailable") {
+        setSubmitError("Razorpay could not be reached. Please try again in a moment.");
+      } else if (code === "payment_order_failed" || code === "payment_order_invalid_response") {
+        setSubmitError("Razorpay could not create a checkout order. If this continues, please contact support.");
       } else if (code === "unauthenticated") {
         setSubmitError("Your session expired. Sign in again to upgrade.");
       } else if (error instanceof Error && error.message === "checkout_unavailable") {

@@ -5386,7 +5386,25 @@ export async function createAuthApi(pool, options = {}) {
             });
           } catch { throw new HttpError(502, "payment_provider_unavailable"); }
           const order = await response.json().catch(() => null);
-          if (!response.ok || !order?.id || order.amount !== amount || order.currency !== "INR") throw new HttpError(502, "payment_order_failed");
+          if (!response.ok) {
+            const providerError = order?.error;
+            const authenticationFailed = response.status === 401 ||
+              (response.status === 400 && typeof providerError?.description === "string" &&
+                /^authentication failed\.?$/i.test(providerError.description.trim()));
+            console.warn("[razorpay] order rejected", {
+              requestId: req.requestId,
+              status: response.status,
+              code: typeof providerError?.code === "string" && /^[A-Z_]{1,60}$/.test(providerError.code) ? providerError.code : null,
+              reason: typeof providerError?.reason === "string" && /^[a-z_]{1,80}$/.test(providerError.reason) ? providerError.reason : null,
+              authenticationFailed,
+            });
+            throw new HttpError(502, authenticationFailed ? "payment_provider_auth_failed" : "payment_order_failed");
+          }
+          if (typeof order?.id !== "string" || !/^order_[a-z0-9]+$/i.test(order.id) ||
+              order.amount !== amount || order.currency !== "INR") {
+            console.warn("[razorpay] invalid order response", { requestId: req.requestId, status: response.status });
+            throw new HttpError(502, "payment_order_invalid_response");
+          }
           await client.query("INSERT INTO stockroom.plan_payments(tenant_id,initiated_by,plan_key,previous_plan_key,previous_plan_payment_id,message,amount,currency,razorpay_order_id) VALUES ($1,$2,$3,$4,$5,$6,$7,'INR',$8)", [tenantId, session.user_id, body.planKey, tenant.plan_key, previousPayment?.id || null, message, amount, order.id]);
           return { key_id: keyId, order_id: order.id, amount, currency: "INR" };
         });
