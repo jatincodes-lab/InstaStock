@@ -1,6 +1,6 @@
 import { ContentSkeleton } from "./components/ui/skeleton";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, FileText, Package, RotateCw, Store, Users, Warehouse, X } from "lucide-react";
+import { ArrowUpRight, CircleCheck, CircleX, Clock3, FileText, MinusCircle, Package, RotateCw, Store, Users, Warehouse, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { AuthError, createAuthClient, type PlanTier, type PlanUsage } from "./lib/auth.mjs";
 import { upgradePlanFromQuery } from "./lib/upgrade-plan";
@@ -22,55 +22,114 @@ const resources = [
 type Snapshot = Awaited<ReturnType<typeof auth.tenantPlan>>;
 type UpgradeKey = Exclude<PlanTier["key"], "free">;
 type PaidPlan = PlanTier & { key: UpgradeKey };
-type CheckoutAttempt = { plan: PaidPlan; orderId: string; amount: number };
+type CheckoutAttempt = { plan: PaidPlan; orderId: string; amount: number; renewal: boolean };
 type PaymentResult = CheckoutAttempt & { status: "checking" | "paid" | "failed" | "cancelled" | "refunded" | "review" | "unavailable" };
 
 const paymentTitles = {
-  checking: "Checking your payment…",
+  checking: "Checking your payment",
   unavailable: "Payment confirmation pending",
   paid: "Payment received",
   failed: "Payment didn’t go through",
-  cancelled: "Checkout closed",
+  cancelled: "Payment cancelled",
   refunded: "Payment refunded",
   review: "Payment needs review",
 };
 
 const paymentMessages = {
-  checking: "We’re checking your payment with Razorpay.",
+  checking: "We’re checking your payment with Razorpay. This can take a few minutes.",
   unavailable: "Check the status again before making another payment.",
-  paid: "Your payment is confirmed. See the covered billing period below.",
-  failed: "Razorpay reported that this payment failed. You can try again or choose another payment method at checkout.",
-  cancelled: "You closed the payment window. If your bank shows a charge, check your billing history before paying again.",
+  paid: "Razorpay confirmed your payment. Thank you.",
+  failed: "Razorpay reported a failed payment. You can try again or choose a different method.",
+  cancelled: "You closed the payment window. No payment was confirmed.",
   refunded: "Razorpay reported a refund for this payment.",
-  review: "Contact support before paying again so we can review this payment.",
+  review: "Check your billing history for this payment before paying again.",
 };
 
+function CancelledPaymentArt() {
+  return <svg viewBox="-4 -4 104 104" className="plan-payment-cancel-art" aria-hidden="true">
+    <g className="plan-payment-room">
+      <path d="M17.7 27.5 48 10v35L17.7 62.5Z" fill="#2f6b55" />
+      <path d="M48 10 78.3 27.5v35L48 45Z" fill="#14332a" />
+      <path d="m48 45-30.3 17.5L48 80l30.3-17.5Z" fill="#cfe9dc" />
+      <path d="M28.7 52.5 40 59v13l-11.3-6.5Z" fill="#12b886" />
+      <path d="m40 59 11.3-6.5v13L40 72Z" fill="#0b8f66" />
+      <path d="m40 46 11.3 6.5L40 59l-11.3-6.5Z" fill="#34d4a1" />
+    </g>
+    <path className="plan-payment-cancel-slot" d="m57 55 11.3 6.5L57 68l-11.3-6.5Z"
+      fill="none" stroke="#12b886" strokeWidth="1.7" strokeDasharray="2.4 2.4" strokeLinejoin="round" />
+    <g className="plan-payment-cancel-lift">
+      <path d="m45.7 48.5 11.3 6.5v13l-11.3-6.5Z" fill="#12b886" />
+      <path d="m57 55 11.3-6.5v13L57 68Z" fill="#0b8f66" />
+      <path d="m57 42 11.3 6.5L57 55l-11.3-6.5Z" fill="#34d4a1" />
+    </g>
+    <g className="plan-payment-cancel-badge">
+      <circle cx="82" cy="16" r="10" fill="#fff" stroke="#1c2420" strokeWidth="2" />
+      <path d="M77.5 16h9" stroke="#1c2420" strokeWidth="2.4" strokeLinecap="round" />
+    </g>
+  </svg>;
+}
+
 function PaymentResultDetails({ result, data }: { result: PaymentResult; data: Snapshot | null }) {
+  const { status } = result;
+  const paid = status === "paid";
+  const checking = status === "checking";
+  const cancelled = status === "cancelled";
   const payment = data?.history?.find((item) => item.razorpay_order_id === result.orderId);
-  const art = result.status === "paid" ? "success" : result.status === "failed" ? "denied"
-    : result.status === "checking" || result.status === "unavailable" ? "pending" : null;
+  const scheduled = paid && payment?.period_start && Date.parse(payment.period_start) > Date.now();
+  const art = paid ? "success" : status === "failed" ? "denied" : checking || status === "unavailable" ? "pending" : null;
+  const StatusIcon = paid ? CircleCheck : status === "failed" ? CircleX : art ? Clock3 : status === "refunded" ? MinusCircle : FileText;
   const accessEnds = data?.billingState === "grace" ? data.graceEndsAt : data?.paidThrough;
+  const access = data && (accessEnds ? data.plan.name + " until " + billingDate(accessEnds, data.billingTimezone) : data.plan.name);
+  const message = scheduled ? "Your next billing period is paid. Thank you."
+    : paid && payment?.period_end ? "Your " + result.plan.name + " plan is " + (result.renewal ? "renewed." : "active.") + " Thank you."
+    : paymentMessages[status];
   return <>
     <div className="plan-payment-art" aria-hidden="true">
-      {art ? <img key={art} src={"/payment-" + art + ".svg"} alt="" width={144} height={144} /> : <FileText size={48} />}
+      {art ? <>
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcSet="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'/%3E" />
+          <img src={"/payment-" + art + ".svg"} alt="" width={150} height={150} />
+        </picture>
+        <StatusIcon className="plan-payment-static-art" size={56} strokeWidth={1.5} />
+      </> : cancelled ? <CancelledPaymentArt /> : <StatusIcon size={56} strokeWidth={1.5} />}
     </div>
-    <div role="status" aria-live="polite" aria-atomic="true">
-      <h2 id="plan-payment-title">{paymentTitles[result.status]}</h2>
-      <p>{result.status === "paid" && !payment?.period_end ? "Razorpay confirmed your payment." : paymentMessages[result.status]}</p>
+    <div className="plan-payment-heading" role="status" aria-atomic="true">
+      <h2 id="plan-payment-title" tabIndex={-1}>{paymentTitles[status]}
+        {checking && <span className="plan-payment-dots" aria-hidden="true"><i /><i /><i /></span>}
+      </h2>
+      <p>{message}</p>
     </div>
-    <dl>
-      <div><dt>{result.status === "paid" ? "Amount paid" : "Amount"}</dt><dd><strong>₹{number.format(result.amount / 100)}</strong></dd></div>
-      <div><dt>Plan</dt><dd>{result.plan.name}</dd></div>
-      {result.status === "paid" && payment?.period_start && Date.parse(payment.period_start) > Date.now() &&
+    {checking && <div className="plan-payment-progress" aria-hidden="true" />}
+    <dl className="plan-payment-details">
+      <div><dt>{paid ? "Amount paid" : "Amount"}</dt><dd><strong>₹{number.format(result.amount / 100)}</strong></dd></div>
+      {!cancelled && status !== "failed" && <div><dt>Plan</dt><dd>{result.plan.name} · {result.renewal ? "monthly renewal" : "monthly plan"}</dd></div>}
+      {scheduled && payment?.period_start &&
         <div><dt>Starts on</dt><dd>{billingDate(payment.period_start, data?.billingTimezone)}</dd></div>}
-      {result.status === "paid" && payment?.period_end &&
-        <div><dt>Paid through</dt><dd>{billingDate(payment.period_end, data?.billingTimezone)}</dd></div>}
-      {result.status === "paid" && payment?.razorpay_payment_id &&
-        <div><dt>Payment ID</dt><dd>{payment.razorpay_payment_id}</dd></div>}
-      {result.status !== "paid" && accessEnds && data &&
-        <div><dt>Current access</dt><dd>{data.plan.name} until {billingDate(accessEnds, data.billingTimezone)}</dd></div>}
+      {paid && payment?.period_end && <div><dt>Paid through</dt><dd>{billingDate(payment.period_end, data?.billingTimezone)}</dd></div>}
+      {paid && payment?.razorpay_payment_id && <div><dt>Payment ID</dt><dd>{payment.razorpay_payment_id}</dd></div>}
+      {!paid && status !== "failed" && access && <div><dt>{cancelled ? "Your plan" : "Your access"}</dt><dd>{access}</dd></div>}
+      {cancelled && <div><dt>What happens next</dt><dd>Your current access continues. You can check billing history before trying again.</dd></div>}
+      {status === "failed" && <>
+        <div><dt>Reason</dt><dd>Payment failed</dd></div>
+        <div><dt>Good to know</dt><dd>If your bank shows a hold, check its status before trying again.</dd></div>
+      </>}
     </dl>
   </>;
+}
+
+function PaymentCheckStatus({ nextCheckAt }: { nextCheckAt: number | null }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (nextCheckAt === null) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, [nextCheckAt]);
+  const seconds = nextCheckAt === null ? 0 : Math.ceil((nextCheckAt - now) / 1000);
+  return <div className="plan-payment-check-status">
+    <span className="plan-payment-spinner" aria-hidden="true" />
+    {seconds > 0 ? "Checking again in " + seconds + " s" : "Checking payment status…"}
+  </div>;
 }
 
 type RazorpayPayment = { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string };
@@ -173,6 +232,8 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   const [review, setReview] = useState<PaidPlan | null>(null);
   const [compare, setCompare] = useState(Boolean(preferredPlan));
   const [result, setResult] = useState<PaymentResult | null>(null);
+  const [chooseMethod, setChooseMethod] = useState(false);
+  const [nextCheckAt, setNextCheckAt] = useState<number | null>(null);
   const lastAttempt = useRef<CheckoutAttempt | null>(null);
   const checkingPayment = useRef(false);
   const resultDialog = useRef<HTMLDialogElement>(null);
@@ -183,14 +244,22 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   }, []);
 
   useEffect(() => {
-    if (result && !resultDialog.current?.open) resultDialog.current?.showModal();
+    const dialog = resultDialog.current;
+    if (result && dialog && !dialog.open) {
+      dialog.showModal();
+      dialog.querySelector<HTMLElement>("#plan-payment-title")?.focus({ preventScroll: true });
+    }
   }, [result]);
 
   const reviewDialog = useRef<HTMLDialogElement>(null);
   const sending = useRef(false);
 
   useEffect(() => {
-    if (review && !reviewDialog.current?.open) reviewDialog.current?.showModal();
+    const dialog = reviewDialog.current;
+    if (review && dialog && !dialog.open) {
+      dialog.showModal();
+      dialog.querySelector<HTMLElement>("#plan-billing-review-title")?.focus({ preventScroll: true });
+    }
   }, [review]);
 
   useEffect(() => {
@@ -246,7 +315,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
     setRefresh((current) => current + 1);
   }
 
-  async function checkPayment(attempt: CheckoutAttempt, waits: number[], dismissed = false) {
+  async function checkPayment(attempt: CheckoutAttempt, waits: number[], wasDismissed = () => false) {
     if (!mounted.current || checkingPayment.current) return;
     checkingPayment.current = true;
     lastAttempt.current = attempt;
@@ -255,9 +324,13 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
     let outcome: PaymentResult["status"] = "unavailable";
     let sawProcessing = false;
     for (const wait of waits) {
-      if (wait) await new Promise((resolve) => window.setTimeout(resolve, wait));
+      if (wait) {
+        setNextCheckAt(Date.now() + wait);
+        await new Promise((resolve) => window.setTimeout(resolve, wait));
+      }
       if (!mounted.current) return;
       try {
+        setNextCheckAt(null);
         const { status } = await auth.reconcilePlanPayments(tenantId, attempt.orderId);
         if (!mounted.current) return;
         if (status === "checking") sawProcessing = true;
@@ -280,13 +353,14 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
           }
           break;
         }
-        outcome = dismissed && status === "pending" && !sawProcessing ? "cancelled" : "unavailable";
+        outcome = wasDismissed() && status === "pending" && !sawProcessing ? "cancelled" : "unavailable";
       } catch {
         outcome = "unavailable";
       }
     }
     if (!mounted.current) return;
     checkingPayment.current = false;
+    if (outcome === "cancelled" && !wasDismissed()) outcome = "unavailable";
     if (outcome === "paid") setNotice("Payment confirmed for " + attempt.plan.name + ". See billing history for the covered period.");
     if (outcome === "review") setNotice("This payment needs refund review. Contact support before paying again.");
     if (outcome === "refunded") setNotice("Razorpay reports this payment was refunded.");
@@ -300,7 +374,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         || Boolean(data.renewalEnd)))
     .sort((a, b) => planOrder.indexOf(a.key) - planOrder.indexOf(b.key)) ?? [];
   async function upgrade(plan: PaidPlan) {
-    if (!data?.canRequest || !data.checkoutAvailable || loading || sending.current) return;
+    if (!canCheckout || !data || sending.current || checkingPayment.current) return;
     sending.current = true;
     lastAttempt.current = null;
     setSavingPlan(plan.key);
@@ -317,22 +391,27 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
       });
       if (!mounted.current) return;
       await new Promise<void>((resolve) => {
-        const attempt = { plan, orderId: order.order_id, amount: order.amount };
+        const attempt = { plan, orderId: order.order_id, amount: order.amount,
+          renewal: Boolean(data.renewalEnd && plan.key === data.plan.key) };
+        let receivedCallback = false;
         let finished = false;
         async function finish(payment?: RazorpayPayment) {
-          if (finished || !mounted.current) return;
+          const matchingPayment = payment?.razorpay_order_id === attempt.orderId ? payment : undefined;
+          if (matchingPayment) receivedCallback = true;
+          if (finished) return;
+          if (!mounted.current) { resolve(); return; }
           finished = true;
           try {
-            if (payment) {
+            if (matchingPayment) {
               setResult({ ...attempt, status: "checking" });
               setPaymentState("checking");
               try {
-                await auth.verifyPlanPayment(tenantId, payment);
+                await auth.verifyPlanPayment(tenantId, matchingPayment);
               } catch {
                 // Reconciliation checks the original order directly with Razorpay.
               }
             }
-            await checkPayment(attempt, payment ? [0, 700, 1400, 2800, 5000] : [0, 1200, 3000], !payment);
+            await checkPayment(attempt, payment ? [0, 700, 1400, 2800, 5000] : [0, 1200, 3000], () => !payment && !receivedCallback);
           } finally {
             resolve();
           }
@@ -414,7 +493,19 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   const retry = plans.find((plan) => plan.key === attempts.find((payment) => payment.status === "created" && !payment.replaced)?.plan_key);
   const dateLabel = (value: string, withTime = true) => billingDate(value, data?.billingTimezone, withTime);
   const closeReview = () => reviewDialog.current?.close();
+  const closeResult = () => resultDialog.current?.close();
+  const reviewRetry = (plan: PaidPlan, chooseDifferentMethod = false) => {
+    setChooseMethod(chooseDifferentMethod);
+    closeResult();
+    setReview(plan);
+  };
+  const openHistory = () => {
+    closeResult();
+    window.requestAnimationFrame(() => document.getElementById("payment-history-title")?.focus());
+  };
   const canCheckout = Boolean(data?.canRequest && data.checkoutAvailable && !loading && !savingPlan && !inProgress);
+  const resultRetry = canCheckout && (result?.status === "cancelled" || result?.status === "failed")
+    ? plans.find((plan) => plan.key === result.plan.key) : undefined;
   const reviewPeriod = data && review && data.paidThrough && data.renewalEnd
     ? [data.paidThrough, data.renewalEnd] : null;
 
@@ -477,7 +568,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
 
       {plans.length > 0 && (compare || (data.plan.key === "free" && !expired)) && <section className="plan-usage-section" aria-labelledby="upgrade-title">
         <div className="plan-usage-section-heading">
-          <h2 id="upgrade-title">{data.paidThrough ? "Renew or change plan" : "Available upgrades"}</h2>
+          <h2 id="upgrade-title" tabIndex={-1}>{data.paidThrough ? "Renew or change plan" : "Available upgrades"}</h2>
           {data.canRequest && (data.checkoutAvailable
             ? <p>Each payment covers one month. Renewals and plan changes use the next billing period. New paid plans start when payment is confirmed.</p>
             : <p role="status">Online checkout is currently unavailable. <Button type="button" variant="link" onClick={reload} disabled={loading}>Check again</Button></p>)}
@@ -537,7 +628,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         </ul>
       </section>
       {data.canRequest && <section className="plan-usage-section" aria-labelledby="payment-history-title">
-        <div className="plan-usage-section-heading"><h2 id="payment-history-title">Billing history</h2></div>
+        <div className="plan-usage-section-heading"><h2 id="payment-history-title" tabIndex={-1}>Billing history</h2></div>
         {attempts.length ? <table className="plan-billing-history">
           <thead><tr><th scope="col">Date</th><th scope="col">Plan</th><th scope="col">Period covered</th><th scope="col">Amount</th><th scope="col">Status</th></tr></thead>
           <tbody>{attempts.map((payment) => {
@@ -553,40 +644,51 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         </table> : <p className="plan-usage-footnote">No billing records yet.</p>}
       </section>}
     </>}
-    {result && <dialog ref={resultDialog} className="plan-billing-review plan-payment-result"
-      aria-labelledby="plan-payment-title" onClose={() => setResult(null)}>
-      <Button className="plan-billing-review-close" variant="ghost" type="button" aria-label="Close payment status"
-        onClick={() => resultDialog.current?.close()}><X size={20} /></Button>
+    {result && <dialog ref={resultDialog} className="plan-billing-dialog plan-payment-result"
+      data-status={result.status} aria-labelledby="plan-payment-title" onClose={() => setResult(null)}>
+      <div className="plan-billing-sheet-handle" aria-hidden="true" />
       <PaymentResultDetails result={result} data={data} />
-      {result.status === "checking" || result.status === "unavailable" ? <>
-        <Button className="plan-billing-pay" variant="outline" disabled={result.status === "checking" || Boolean(savingPlan)}
-          onClick={() => void checkPayment(result, [0])}>
-          {result.status === "checking" ? "Checking payment status…" : "Check payment status"}
-        </Button>
-        <Button variant="link" onClick={() => resultDialog.current?.close()}>Back to Plan and usage</Button>
-      </> : result.status === "failed" && canCheckout && plans.some((plan) => plan.key === result.plan.key) ? <>
-        <Button className="plan-billing-pay" onClick={() => {
-          const plan = plans.find((item) => item.key === result.plan.key);
-          resultDialog.current?.close();
-          if (plan) setReview(plan);
-        }}>Try again</Button>
-        <Button variant="link" onClick={() => resultDialog.current?.close()}>Back to Plan and usage</Button>
-      </> : <Button className="plan-billing-pay" onClick={() => resultDialog.current?.close()}>Back to Plan and usage</Button>}
+      <div className="plan-payment-actions">
+        {result.status === "checking" || result.status === "unavailable" ? <>
+          {result.status === "checking" ? <PaymentCheckStatus nextCheckAt={nextCheckAt} /> :
+            <Button className="plan-billing-pay" variant="outline" disabled={Boolean(savingPlan)}
+              onClick={() => void checkPayment(result, [0])}>Check payment status</Button>}
+          <Button className="plan-billing-link" variant="link" onClick={closeResult}>Back to Plan and usage</Button>
+        </> : resultRetry ? <>
+          <Button className="plan-billing-pay" onClick={() => reviewRetry(resultRetry)}>Try again</Button>
+          <div className={"plan-payment-links" + (result.status === "failed" ? " plan-payment-links-split" : "")}>
+            {result.status === "failed" && <Button className="plan-billing-link" variant="link"
+              onClick={() => reviewRetry(resultRetry, true)}>Use a different method</Button>}
+            <Button className="plan-billing-link" variant="link" onClick={closeResult}>Back to Plan and usage</Button>
+          </div>
+        </> : <>
+          <Button className="plan-billing-pay" onClick={closeResult}>
+            {result.status === "paid" ? "Go to Plan and usage" : "Back to Plan and usage"}
+          </Button>
+          {(result.status === "paid" || result.status === "refunded" || result.status === "review") && data?.canRequest &&
+            <Button className="plan-billing-link" variant="link" onClick={openHistory}>View billing history</Button>}
+        </>}
+      </div>
     </dialog>}
-    {review && <dialog ref={reviewDialog} className="plan-billing-review" aria-labelledby="plan-billing-review-title" onClose={() => setReview(null)}>
+    {review && <dialog ref={reviewDialog} className="plan-billing-dialog plan-billing-review" aria-labelledby="plan-billing-review-title" onClose={() => { setReview(null); setChooseMethod(false); }}>
+      <div className="plan-billing-sheet-handle" aria-hidden="true" />
       <Button className="plan-billing-review-close" variant="ghost" type="button" aria-label="Close renewal review" onClick={closeReview}><X size={20} /></Button>
-      <h2 id="plan-billing-review-title">{review.key === data?.plan.key ? "Renew" : restoring?.key === review.key ? "Restore" : "Choose"} {review.name}</h2>
-      <p>Check the details before you pay.</p>
+      <h2 id="plan-billing-review-title" tabIndex={-1}>{review.key === data?.plan.key ? "Renew" : restoring?.key === review.key ? "Restore" : "Choose"} {review.name}</h2>
+      <p>{chooseMethod ? "Choose a different payment method when Razorpay opens." : "Check the details before you pay."}</p>
       <dl>
-        <div><dt>Plan</dt><dd>{review.name} · monthly</dd></div>
+        <div><dt>Plan</dt><dd>{review.name} · {review.key === data?.plan.key && data?.renewalEnd ? "monthly renewal" : "monthly plan"}</dd></div>
         <div><dt>Amount due</dt><dd><strong>₹{number.format(review.monthlyPrice)}</strong></dd></div>
         <div><dt>Period covered</dt><dd>{reviewPeriod ? `${dateLabel(reviewPeriod[0])} → ${dateLabel(reviewPeriod[1])}` : "One month from payment confirmation"}</dd></div>
         <div><dt>Renewal method</dt><dd>Manual renewal</dd></div>
       </dl>
-      {grace && <p>Renew by {dateLabel(grace)} to keep uninterrupted access.</p>}
+      {grace && <p className="plan-billing-review-note">Renew by {dateLabel(grace)} to keep uninterrupted access.</p>}
       <Button className="plan-billing-pay" disabled={!canCheckout} onClick={() => { closeReview(); void upgrade(review); }}>Pay ₹{number.format(review.monthlyPrice)}</Button>
-      <div className="plan-billing-review-links"><Button variant="ghost" onClick={closeReview}>Cancel</Button>
-        {plans.some((plan) => plan.key !== review.key) && <Button variant="link" onClick={() => { closeReview(); setCompare(true); }}>Choose a different plan</Button>}</div>
+      <div className="plan-billing-review-links"><Button className="plan-billing-link plan-billing-muted-link" variant="link" onClick={closeReview}>Cancel</Button>
+        {plans.some((plan) => plan.key !== review.key) && <Button className="plan-billing-link" variant="link" onClick={() => {
+          closeReview();
+          setCompare(true);
+          window.requestAnimationFrame(() => document.getElementById("upgrade-title")?.focus());
+        }}>Choose a different plan</Button>}</div>
       <small>Secure payment with Razorpay.</small>
     </dialog>}
   </main>;
