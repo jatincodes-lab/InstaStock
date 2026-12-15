@@ -4,7 +4,7 @@ import { createHashGate, cookie, hashPassword, hashToken, keyedHash, normalizeEm
 import { transactionalEmail } from "./mailer.mjs";
 import { EXPORT_LIMIT, parseContactCsv, writeCsv } from "./csv.mjs";
 import { exchangeGoogleCode, googleAuthorizationUrl, googleEmailIsAuthoritative, verifyGoogleIdToken } from "./google-oauth.mjs";
-import { confirmPlanPayment, PLAN_RANK, razorpayCredentials } from "./plan-payments.mjs";
+import { confirmPlanPayment, PLAN_RANK, razorpayCredentials, reconcilePlanPayment } from "./plan-payments.mjs";
 
 const API = "/api/v1";
 const SESSION_ABSOLUTE_SECONDS = 12 * 60 * 60;
@@ -5313,7 +5313,7 @@ export async function createAuthApi(pool, options = {}) {
       }
     }
 
-    const planPaymentMatch = new RegExp(`^${API}/tenants/(${UUID})/plan-payments/(orders|verify)$`, "i").exec(path);
+    const planPaymentMatch = new RegExp(`^${API}/tenants/(${UUID})/plan-payments/(orders|verify|reconcile)$`, "i").exec(path);
     if (planPaymentMatch && method === "POST") {
       const session = await currentSession(req, false);
       if (!session) throw new HttpError(401, "unauthenticated");
@@ -5321,6 +5321,35 @@ export async function createAuthApi(pool, options = {}) {
       const tenantId = planPaymentMatch[1].toLowerCase();
       const mode = planPaymentMatch[2].toLowerCase();
       const credentials = razorpayCredentials(env);
+
+      if (mode === "reconcile") {
+        requireKeys(await readJson(req, false, 8192), []);
+        await transaction(async (client) => {
+          const actor = await tenantAccess(client, session, tenantId);
+          if (actor.role !== "tenant_owner") throw new HttpError(404, "not_found");
+        });
+        const { rows: payments } = await pool.query(
+          `SELECT id,tenant_id,initiated_by,plan_key,previous_plan_key,previous_plan_payment_id,amount,currency,status,razorpay_order_id,razorpay_payment_id
+             FROM stockroom.plan_payments WHERE tenant_id=$1 AND status IN ('created','paid')
+            ORDER BY CASE WHEN status='created' THEN 0 ELSE 1 END,created_at DESC LIMIT 2`, [tenantId]
+        );
+        if (!payments.length) { json(res, 200, { status: "none", activated: false }); return true; }
+        if (!credentials) throw new HttpError(503, "payments_unavailable");
+        let status = "none";
+        let activated = false;
+        for (const stored of payments) {
+          const result = await reconcilePlanPayment(pool, credentials, stored);
+          if (result === "unavailable") throw new HttpError(502, "payment_status_unavailable");
+          if (result === "mismatch") throw new HttpError(409, "payment_mismatch");
+          const nextStatus = result === "verified" ? "paid" : result;
+          if (stored.status === "created" || status === "none") status = nextStatus;
+          if (result === "verified") {
+            if (stored.status === "created") activated = true;
+          }
+        }
+        json(res, 200, { status, activated }); return true;
+      }
+
       if (!credentials) throw new HttpError(503, "payments_unavailable");
       const { keyId, secret, authorization } = credentials;
 
@@ -5340,6 +5369,9 @@ export async function createAuthApi(pool, options = {}) {
           if (existing) throw new HttpError(409, "payment_order_pending", { plan: PLAN_CATALOG[existing.plan_key].name });
           const amount = PLAN_CATALOG[body.planKey].monthlyPrice * 100;
           if (!Number.isSafeInteger(amount) || amount < 100) throw new HttpError(400, "invalid_amount");
+          const { rows: [previousPayment] } = await client.query(
+            "SELECT id FROM stockroom.plan_payments WHERE tenant_id=$1 AND plan_key=$2 AND status='paid' ORDER BY paid_at DESC LIMIT 1", [tenantId, tenant.plan_key]
+          );
           const receipt = `ss_${randomBytes(12).toString("hex")}`;
           let response;
           try {
@@ -5355,7 +5387,7 @@ export async function createAuthApi(pool, options = {}) {
           } catch { throw new HttpError(502, "payment_provider_unavailable"); }
           const order = await response.json().catch(() => null);
           if (!response.ok || !order?.id || order.amount !== amount || order.currency !== "INR") throw new HttpError(502, "payment_order_failed");
-          await client.query("INSERT INTO stockroom.plan_payments(tenant_id,initiated_by,plan_key,message,amount,currency,razorpay_order_id) VALUES ($1,$2,$3,$4,$5,'INR',$6)", [tenantId, session.user_id, body.planKey, message, amount, order.id]);
+          await client.query("INSERT INTO stockroom.plan_payments(tenant_id,initiated_by,plan_key,previous_plan_key,previous_plan_payment_id,message,amount,currency,razorpay_order_id) VALUES ($1,$2,$3,$4,$5,$6,$7,'INR',$8)", [tenantId, session.user_id, body.planKey, tenant.plan_key, previousPayment?.id || null, message, amount, order.id]);
           return { key_id: keyId, order_id: order.id, amount, currency: "INR" };
         });
         json(res, 201, output); return true;
@@ -5366,7 +5398,7 @@ export async function createAuthApi(pool, options = {}) {
       if (![body.razorpay_payment_id, body.razorpay_order_id].every((value) => typeof value === "string" && /^[A-Za-z0-9_]{5,64}$/.test(value)) || typeof body.razorpay_signature !== "string" || !/^[a-f0-9]{64}$/i.test(body.razorpay_signature)) throw new HttpError(400, "validation_failed");
       const actor = await transaction(async (client) => tenantAccess(client, session, tenantId));
       if (actor.role !== "tenant_owner") throw new HttpError(404, "not_found");
-      const { rows: [stored] } = await pool.query("SELECT id,tenant_id,initiated_by,plan_key,amount,currency,status,razorpay_order_id,razorpay_payment_id FROM stockroom.plan_payments WHERE tenant_id=$1 AND razorpay_order_id=$2", [tenantId, body.razorpay_order_id]);
+      const { rows: [stored] } = await pool.query("SELECT id,tenant_id,initiated_by,plan_key,previous_plan_key,previous_plan_payment_id,amount,currency,status,razorpay_order_id,razorpay_payment_id FROM stockroom.plan_payments WHERE tenant_id=$1 AND razorpay_order_id=$2", [tenantId, body.razorpay_order_id]);
       if (!stored) throw new HttpError(400, "payment_order_not_found");
       const expected = createHmac("sha256", secret).update(`${stored.razorpay_order_id}|${body.razorpay_payment_id}`).digest();
       const supplied = Buffer.from(body.razorpay_signature, "hex");
@@ -5375,6 +5407,7 @@ export async function createAuthApi(pool, options = {}) {
       if (result === "unavailable") throw new HttpError(502, "payment_status_unavailable");
       if (result === "pending") throw new HttpError(409, "payment_not_captured");
       if (result === "mismatch") throw new HttpError(400, "payment_mismatch");
+      if (result === "refunded") throw new HttpError(409, "payment_refunded");
       json(res, 200, { verified: true }); return true;
     }
 

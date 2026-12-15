@@ -17,6 +17,45 @@
 .plan-usage-page .dash-page-heading h1 { letter-spacing: -.035em; }
 .plan-usage-page .dash-page-heading p { color: var(--plan-muted); }
 .plan-usage-page .dash-page-heading > button { flex: none; }
+.plan-usage-payment-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 16px;
+  border: 1px solid var(--plan-border);
+  border-radius: 12px;
+  color: var(--plan-ink);
+  background: #f8faf8;
+}
+.plan-usage-payment-status.is-success {
+  border-color: #b9ddc8;
+  background: #edf8f1;
+  animation: plan-payment-confirmed 420ms ease-out both;
+}
+.plan-usage-success-mark {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: #16824f;
+  font-weight: 750;
+  animation: plan-payment-check 380ms 100ms ease-out both;
+}
+@keyframes plan-payment-confirmed {
+  from { opacity: .5; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes plan-payment-check {
+  from { opacity: .3; transform: scale(.6); }
+  to { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plan-usage-payment-status.is-success,
+  .plan-usage-success-mark { animation: none; }
+}
 .plan-usage-summary {
   display: flex;
   align-items: flex-end;

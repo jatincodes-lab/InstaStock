@@ -265,7 +265,7 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
     }
 
     if (response.ok && method !== "GET" && typeof window !== "undefined") {
-      const changed = /^\/tenants\/([^/]+)\/(?:products|branches|members|invitations|upgrade-requests|plan-payments\/verify)(?:\/|$)/.exec(path)
+      const changed = /^\/tenants\/([^/]+)\/(?:products|branches|members|invitations|upgrade-requests|plan-payments\/(?:verify|reconcile))(?:\/|$)/.exec(path)
         || /^\/tenants\/([^/]+)\/sales\/[^/]+\/invoices$/.exec(path);
       if (changed) window.dispatchEvent(new CustomEvent("stockroom:usage-changed", { detail: changed[1] }));
     }
@@ -845,6 +845,12 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
     async verifyPlanPayment(tenantId, payment) {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/plan-payments/verify`, { root: "/api/v1", method: "POST", body: payment, csrfToken: await csrfToken() });
       if (result?.verified !== true) throw new AuthError(0, "invalid_response");
+      return result;
+    },
+
+    async reconcilePlanPayments(tenantId) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/plan-payments/reconcile`, { root: "/api/v1", method: "POST", body: {}, csrfToken: await csrfToken() });
+      if (!result || !["none", "pending", "paid", "refunded"].includes(result.status) || typeof result.activated !== "boolean") throw new AuthError(0, "invalid_response");
       return result;
     },
 

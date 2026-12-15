@@ -71,15 +71,28 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   const [loadError, setLoadError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [notice, setNotice] = useState("");
+  const [celebrationPlan, setCelebrationPlan] = useState<UpgradeKey | null>(null);
   const [savingPlan, setSavingPlan] = useState<UpgradeKey | null>(null);
   const sending = useRef(false);
 
   useEffect(() => {
     let ignore = false;
-    auth.tenantPlan(tenantId).then((snapshot) => {
+    (async () => {
+      let reconciliation: Awaited<ReturnType<typeof auth.reconcilePlanPayments>> | null = null;
+      try { reconciliation = await auth.reconcilePlanPayments(tenantId); }
+      catch { if (!ignore) setNotice("Payment status could not be checked right now. Refresh to try again."); }
+      return { snapshot: await auth.tenantPlan(tenantId), reconciliation };
+    })().then(({ snapshot, reconciliation }) => {
       if (ignore) return;
       setData(snapshot);
       setLoadError("");
+      if (reconciliation?.activated && snapshot.plan.key !== "free") {
+        setCelebrationPlan(snapshot.plan.key);
+        setNotice(`${snapshot.plan.name} is now active for this workspace.`);
+      } else if (reconciliation?.status === "refunded") {
+        setCelebrationPlan(null);
+        setNotice("Razorpay reports a refund for this plan payment. Workspace access was restored where safe.");
+      }
     }).catch((error: unknown) => {
       if (ignore) return;
       if (error instanceof AuthError && (error.code === "not_found" || error.code === "forbidden" || error.code === "unauthenticated")) {
@@ -98,6 +111,46 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
     setLoading(true);
     setLoadError("");
     setSubmitError("");
+    setNotice("");
+    setCelebrationPlan(null);
+    setRefresh((current) => current + 1);
+  }
+
+  async function reconcileAfterCheckout(plan: PlanTier & { key: UpgradeKey }, waits: number[]) {
+    for (let attempt = 0; attempt < waits.length; attempt++) {
+      if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, waits[attempt]));
+      try {
+        const status = await auth.reconcilePlanPayments(tenantId);
+        if (status.status === "refunded") {
+          setSubmitError("");
+          setCelebrationPlan(null);
+          setNotice("Razorpay reports this payment was refunded. The workspace plan was adjusted where safe.");
+          setRefresh((current) => current + 1);
+          return true;
+        }
+        const snapshot = await auth.tenantPlan(tenantId);
+        setData(snapshot);
+        setLoadError("");
+        if (planOrder.indexOf(snapshot.plan.key) >= planOrder.indexOf(plan.key)) {
+          setSubmitError("");
+          setCelebrationPlan(plan.key);
+          setNotice(`Payment confirmed. ${snapshot.plan.name} is now active for this workspace.`);
+          return true;
+        }
+      } catch { /* Keep checking the provider; a temporary snapshot failure is recoverable. */ }
+    }
+    return false;
+  }
+
+  async function confirmCheckout(payment: RazorpayPayment, plan: PlanTier & { key: UpgradeKey }) {
+    try {
+      await auth.verifyPlanPayment(tenantId, payment);
+    } catch (error) {
+      const code = error instanceof AuthError ? error.code : "";
+      if (code !== "payment_not_captured" && code !== "payment_status_unavailable") throw error;
+    }
+    if (await reconcileAfterCheckout(plan, [0, 700, 1400, 2800, 5000, 8000])) return;
+    setNotice("Payment is still being confirmed by Razorpay. Your plan will update once capture is verified. Use Refresh to check again.");
     setRefresh((current) => current + 1);
   }
 
@@ -126,16 +179,30 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
             verifying = true;
             setSubmitError("");
             try {
-              await auth.verifyPlanPayment(tenantId, payment);
-              setNotice("Payment verified. Your workspace plan has been updated.");
-              reload();
-            } catch {
-              setNotice("Payment confirmation is pending. Refresh to check your plan before paying again.");
+              await confirmCheckout(payment, plan);
+            } catch (error) {
+              const code = error instanceof AuthError ? error.code : "";
+              setCelebrationPlan(null);
+              setNotice(code === "payment_refunded"
+                ? "Razorpay reports this payment was refunded. The plan was not activated."
+                : code === "payment_mismatch" || code === "payment_signature_invalid"
+                  ? "Payment details could not be matched to this order. The plan was not changed. Contact support before trying another payment."
+                  : "Payment confirmation is pending. Refresh to check the status before paying again.");
+              setRefresh((current) => current + 1);
             } finally { resolve(); }
           },
-          modal: { ondismiss: () => { if (!verifying) resolve(); } },
+          modal: { ondismiss: () => {
+            if (!verifying) {
+              void reconcileAfterCheckout(plan, [0, 1200, 3000]).finally(() => resolve());
+            }
+          } },
         });
-        checkout.on("payment.failed", (response) => setSubmitError(response.error?.description || "Payment failed. No plan change was made."));
+        checkout.on("payment.failed", (response) => {
+          setSubmitError("Checking Razorpay’s final payment status…");
+          void reconcileAfterCheckout(plan, [0, 1200, 3000]).then((confirmed) => {
+            if (!confirmed) setSubmitError(response.error?.description || "Payment was not captured. No plan change was made.");
+          });
+        });
         checkout.open();
       });
     } catch (error) {
@@ -195,7 +262,9 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
       <Button type="button" variant="outline" onClick={reload} disabled={loading || Boolean(savingPlan)}><RotateCw size={14} />Refresh</Button>
     </header>
     {loadError && <p className="plan-usage-error" role="alert">{loadError}</p>}
-    {notice && <p role="status">{notice}</p>}
+    {notice && <div className={`plan-usage-payment-status${celebrationPlan ? " is-success" : ""}`} role="status" aria-live="polite">
+      {celebrationPlan && <span className="plan-usage-success-mark" aria-hidden="true">✓</span>}{notice}
+    </div>}
     {loading && !data && <ContentSkeleton label="Loading plan and usage" layout="plan" rows={5} />}
     {data && <>
       <section className="plan-usage-summary" aria-labelledby="current-plan-title">
