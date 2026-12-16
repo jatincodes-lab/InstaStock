@@ -4,6 +4,7 @@
 .product-compact-actions,.product-compact-actions-panel{display:contents}
 .product-more-actions-toggle{display:none}
 .dash-page-heading.product-heading .product-heading-actions .product-filter-toggle,.product-filter-panel-heading{display:none}
+@media(min-width:401px){.dash-page-heading.product-heading .product-heading-actions .product-more-actions-toggle{display:none}}
 @media(max-width:540px){.product-heading-actions{align-items:stretch;flex-direction:column}.product-heading-actions button{justify-content:center}}
 
 @media(max-width:620px){
