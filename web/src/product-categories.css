@@ -7,15 +7,15 @@
 @media(max-width:620px){
   .product-catalog-toolbar{position:relative;display:block;margin-bottom:18px}
   .dash-page-heading.product-heading{display:flex;align-items:flex-start;gap:8px;margin-bottom:0}
-  .product-heading>div:first-child{min-width:0}
-  .product-heading h1{font-size:22px}
-  .product-heading p:last-child{margin-top:6px;font-size:10px;line-height:1.4}
-  .dash-page-heading.product-heading .product-heading-actions{display:flex;flex-direction:row;align-items:center;flex:none;gap:6px}
+  .product-heading>div:first-child{flex:1;min-width:0;overflow:hidden}
+  .product-heading h1{font-size:18px;line-height:1.2;letter-spacing:-.5px;white-space:nowrap}
+  .product-heading p:last-child{overflow:hidden;margin-top:6px;font-size:8px;line-height:1.25;text-overflow:ellipsis;white-space:nowrap}
+  .dash-page-heading.product-heading .product-heading-actions{display:flex;flex-direction:row;align-items:center;flex:none;gap:4px}
   .product-heading-actions>div{position:relative;flex:none}
   .product-heading-actions>div>[role=alert]{position:absolute;top:calc(100% + 6px);right:0;z-index:40;width:min(260px,calc(100vw - 34px));margin:0;padding:9px 11px;border:1px solid #f0d8d2;border-radius:9px;background:#fff;color:#8d4536;font-size:11px;line-height:1.45;box-shadow:0 8px 22px #243d2d18}
-  .product-heading-actions .product-mobile-action,.product-heading-actions .product-filter-toggle{position:relative;display:grid;place-items:center;width:38px;min-width:38px;height:38px;margin:0;padding:0;gap:0;font-size:0}
+  .product-heading-actions .product-mobile-action,.product-heading-actions .product-filter-toggle{position:relative;display:grid;place-items:center;width:34px;min-width:34px;height:34px;margin:0;padding:0;gap:0;font-size:0}
   .dash-page-heading.product-heading .product-heading-actions .product-filter-toggle{display:grid}
-  .product-heading-actions .product-mobile-action svg,.product-heading-actions .product-filter-toggle svg{width:16px;height:16px;flex:none}
+  .product-heading-actions .product-mobile-action svg,.product-heading-actions .product-filter-toggle svg{width:14px;height:14px;flex:none}
   .product-heading-actions .product-action-label{display:none}
   .product-heading-actions .product-filter-toggle.is-open{border-color:#b7c7ff;background:#edf2ff;color:#315dfb}
   .product-heading-actions .product-filter-count{position:absolute;top:-5px;right:-5px;display:grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border:2px solid #fff;border-radius:20px;background:#315dfb;color:#fff;font:600 9px 'Inter Variable',sans-serif}
