@@ -1,6 +1,6 @@
 import { ContentSkeleton } from "./components/ui/skeleton";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, ClipboardList, LoaderCircle, Plus, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, Check, ClipboardList, LoaderCircle, Plus, RefreshCw, Search, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
@@ -50,12 +50,18 @@ export default function StockCounts({ tenantId, warehouses, products, currentWar
   const [creating, setCreating] = useState(false);
   const [warehouseId, setWarehouseId] = useState(currentWarehouseId);
   const [search, setSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [productSearch, setProductSearch] = useState("");
   const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
   const [blindCount, setBlindCount] = useState(true);
   const [draft, setDraft] = useState<Record<string, Entry>>({});
   const [saved, setSaved] = useState(false);
   const createOperation = useRef<{ signature: string; key: string } | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (searchOpen && window.matchMedia("(max-width: 600px)").matches) searchInputRef.current?.focus();
+  }, [searchOpen]);
 
   const reload = async () => {
     setLoading(true); setLoadError("");
@@ -132,7 +138,7 @@ export default function StockCounts({ tenantId, warehouses, products, currentWar
   const backToList = () => { setSelectedId(""); setCount(null); setCountError(""); setSaved(false); };
 
   return <div className="stock-counts-page">
-    <header className="stock-counts-heading"><div><p className="dash-eyebrow">INVENTORY CONTROL</p><h1>Stock counts</h1><p>Count what is physically in a warehouse and review differences before stock changes.</p></div>{!selectedId && canCreate && <Button onClick={() => { setCreating((value) => !value); setCountError(""); }}><Plus size={16} /> Start stock count</Button>}</header>
+    <header className="stock-counts-heading"><div><p className="dash-eyebrow">INVENTORY CONTROL</p><h1>Stock counts</h1><p>Count what is physically in a warehouse and review differences before stock changes.</p></div><div className="stock-counts-heading-actions">{!selectedId && !creating && <Button type="button" variant="outline" className="stock-count-search-toggle" aria-label={searchOpen ? "Close stock count search" : search ? "Search stock counts, search active" : "Search stock counts"} title={searchOpen ? "Close search" : "Search stock counts"} aria-expanded={searchOpen} aria-controls="stock-count-search" onClick={() => setSearchOpen((open) => !open)}>{searchOpen ? <X size={16} /> : <Search size={16} />}{search && !searchOpen && <span className="stock-count-search-indicator" aria-hidden="true" />}</Button>}{!selectedId && canCreate && <Button type="button" className="stock-count-start-action" aria-label="Start stock count" title="Start stock count" onClick={() => { setCreating((value) => !value); setCountError(""); }}><Plus size={16} /><span>Start stock count</span></Button>}</div></header>
 
     {countError && <div className="stock-count-error" role="alert">{countError}<Button variant="unstyled" type="button" aria-label="Dismiss message" onClick={() => setCountError("")}>×</Button></div>}
 
@@ -159,7 +165,7 @@ export default function StockCounts({ tenantId, warehouses, products, currentWar
         <div className="stock-count-footer"><span>{count.status === "in_progress" ? "Your draft is saved when you choose Save progress." : count.status === "approved" ? "Approved quantities and any adjustments are in stock history." : count.status === "cancelled" ? "This count was cancelled; it did not change stock." : `${differences} rows differ from expected stock.`}</span><div>{count.status === "in_progress" && canEnter && <><Button variant="ghost" onClick={() => void saveCount()} disabled={working || !count.lines.length}>{working && <LoaderCircle className="stock-count-spinner" size={15} />} Save progress</Button><Button onClick={() => void runAction("submit")} disabled={working || !allEntered}>{working && <LoaderCircle className="stock-count-spinner" size={15} />} Submit for review</Button></>}{count.status === "submitted" && canApprove && <><Button variant="ghost" onClick={() => void runAction("reopen")} disabled={working}>Send back for recount</Button><Button onClick={() => void runAction("approve")} disabled={working || !count.lines.length}>{working && <LoaderCircle className="stock-count-spinner" size={15} />} Approve and apply changes</Button></>}</div></div>
       </> : <div className="stock-count-empty" role="alert">{countError || "This count could not be loaded."}<Button variant="ghost" onClick={() => void openCount(selectedId)}><RefreshCw size={14} /> Try again</Button></div>}
     </section> : !creating && <>
-      <div className="stock-count-list-tools"><label><span className="sr-only">Search counts</span><Search size={15} /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search count number or warehouse" /></label><div className="stock-count-filters" role="group" aria-label="Filter stock counts">{filters.map((item) => <Button variant="unstyled" type="button" key={item.id} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>{item.label}</Button>)}</div></div>
+      <div className="stock-count-list-tools"><label id="stock-count-search" className={`stock-count-search-control${searchOpen ? " is-open" : ""}`}><span className="sr-only">Search counts</span><Search size={15} /><Input ref={searchInputRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search count number or warehouse" /></label><div className="stock-count-filters" role="group" aria-label="Filter stock counts">{filters.map((item) => <Button variant="unstyled" type="button" key={item.id} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>{item.label}</Button>)}</div></div>
       {loadError ? <div className="stock-count-empty" role="alert">{loadError}<Button variant="ghost" onClick={() => void reload()}><RefreshCw size={14} /> Retry</Button></div> : loading ? <ContentSkeleton label="Loading stock counts" layout="table" rows={5} /> : visibleCounts.length ? <div className="stock-count-list">{visibleCounts.map((item) => <Button variant="unstyled" className="stock-count-list-item" type="button" key={item.id} onClick={() => void openCount(item.id)}><span className="stock-count-list-icon"><ClipboardList size={18} /></span><span className="stock-count-list-main"><strong>{item.number}</strong><small>{item.warehouse} · Started {dateLabel(item.businessDate)}</small></span><span className="stock-count-list-progress">{item.countedCount} / {item.lineCount} counted</span><span className={`stock-count-status status-${item.status}`}>{statusLabel[item.status]}</span><span className="stock-count-open">→</span></Button>)}</div> : <div className="stock-count-empty"><ClipboardList size={25} /><strong>No stock counts here yet</strong><span>Start a count to compare physical quantities with stockroom records.</span>{canCreate && <Button onClick={() => setCreating(true)}><Plus size={15} /> Start stock count</Button>}</div>}
     </>}
   </div>;
