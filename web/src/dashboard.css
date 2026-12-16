@@ -164,6 +164,7 @@ table{font-family:'Inter Variable',Inter,Arial,sans-serif;font-size:13px;font-va
 .dashboard-shell.sidebar-collapsed .sidebar-bottom{gap:7px;padding-top:8px}
 @media(max-width:850px){
   .dash-sidebar{width:min(300px,calc(100vw - 52px));padding:22px 16px 18px}
+  .dash-sidebar .inventory-trigger .inventory-chevron{margin-left:0}
   .dash-sidebar-content{overflow-y:auto;padding-bottom:10px}
   .dash-sidebar-head{justify-content:space-between;margin:0 0 22px}
   .dash-sidebar-head .dash-brand{padding-right:0;font-size:19px}
