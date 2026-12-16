@@ -131,8 +131,6 @@ function formatMonthToDate() {
   const day = Number(part("day"));
   return `${day > 1 ? `1–${day}` : day} ${part("month")} ${part("year")}`;
 }
-const movementLabels: Record<string, string> = { receipt: "Stock received", issue: "Stock dispatched", transfer_ship: "Transfer sent", transfer_receive: "Transfer received", adjustment: "Stock adjusted", return: "Stock returned", reversal: "Stock movement reversed" };
-
 export default function Dashboard({ workspace, onSignOut, onBusinessNameChange, demo = false }: { workspace: Workspace; onSignOut: () => void; onBusinessNameChange?: (name: string) => void; demo?: boolean }) {
   const { confirm } = useConfirmDialog();
   const [requestedPage, setRequestedPage] = useState(() => readWorkspacePage(demo));
