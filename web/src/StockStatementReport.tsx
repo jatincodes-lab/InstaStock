@@ -1,3 +1,4 @@
+import ReportFilterToggle from "./ReportFilterToggle";
 import { ContentSkeleton, Skeleton } from "./components/ui/skeleton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BarChart3, CalendarDays, ChevronLeft, ChevronRight, Download, RotateCw, Search } from "lucide-react";
@@ -115,6 +116,7 @@ function csvCell(value: string, protectFormula = false) {
 }
 
 export default function StockStatementReport({ tenantId, warehouses, currentWarehouseId, initialView = "all" }: { tenantId: string; warehouses: WarehouseOption[]; currentWarehouseId: string; initialView?: View }) {
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [warehouseId, setWarehouseId] = useState(currentWarehouseId);
   const [from, setFrom] = useState(() => monthStart(today()));
   const [to, setTo] = useState(today);
@@ -217,9 +219,9 @@ export default function StockStatementReport({ tenantId, warehouses, currentWare
   };
 
   return <div className="stock-statement-page">
-    <header className="dash-page-heading stock-statement-heading"><div><p className="dash-eyebrow">REPORTS</p><h1>Stock statement</h1><p>What came in, what went out, and what you have now.</p></div><div className="stock-statement-actions"><Button type="button" variant="ghost" onClick={() => setReload((value) => value + 1)} disabled={tableLoading}><RotateCw size={15} />Refresh</Button><Button type="button" variant="outline" onClick={exportCsv} disabled={tableLoading || exporting || !data?.total || !validRange}><Download size={15} />{exporting ? "Exporting…" : "Export CSV"}</Button></div></header>
+    <header className="dash-page-heading report-toolbar stock-statement-heading"><div><p className="dash-eyebrow">REPORTS</p><h1>Stock statement</h1><p>What came in, what went out, and what you have now.</p></div><div className="stock-statement-actions report-toolbar-actions"><Button type="button" variant="ghost" onClick={() => setReload((value) => value + 1)} disabled={tableLoading}><RotateCw size={15} aria-hidden="true" /><span className="report-action-label">Refresh</span></Button><Button type="button" aria-label="Export CSV" title="Export CSV" variant="outline" onClick={exportCsv} disabled={tableLoading || exporting || !data?.total || !validRange}><Download size={15} /><span className="report-action-label">{exporting ? "Exporting…" : "Export CSV"}</span></Button><ReportFilterToggle controls="stock-statement-filters" open={mobileFiltersOpen} active={warehouseId !== currentWarehouseId || preset !== "month" || view !== "all" || sort !== "attention" || Boolean(search.trim())} onToggle={() => setMobileFiltersOpen((open) => !open)} /></div></header>
 
-    <section className="dash-card stock-statement-filters" aria-label="Stock statement filters">
+    <section id="stock-statement-filters" className={`dash-card stock-statement-filters report-mobile-filters${mobileFiltersOpen ? " is-open" : ""}`} aria-label="Stock statement filters">
       <div className="product-field"><Label htmlFor="statement-warehouse">Warehouse</Label><select id="statement-warehouse" value={warehouseId} onChange={(event) => { setWarehouseId(event.target.value); setOffset(0); }} required>{warehouses.map((item) => <option key={item.id} value={item.id}>{item.branchName} · {item.name}</option>)}</select></div>
       <div className="stock-statement-presets" aria-label="Activity period">{(["today", "7days", "month"] as const).map((item) => <Button variant="unstyled" key={item} type="button" className={preset === item ? "is-active" : ""} onClick={() => dateRange(item)}>{item === "today" ? "Today" : item === "7days" ? "7 days" : "This month"}</Button>)}<Button variant="unstyled" type="button" className={preset === "custom" ? "is-active" : ""} onClick={openCustomCalendar}>Custom</Button></div>
       <div className="stock-statement-range-picker" ref={pickerRef}>

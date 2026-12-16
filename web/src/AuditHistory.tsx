@@ -1,6 +1,7 @@
+import ReportFilterToggle from "./ReportFilterToggle";
 import { ContentSkeleton } from "./components/ui/skeleton";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, ChevronDown, RotateCw, Search } from "lucide-react";
+import { ArrowUpRight, RotateCw, Search } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { createAuthClient } from "./lib/auth.mjs";
 import "./audit-history.css";
@@ -52,9 +53,8 @@ export default function AuditHistory({ tenantId, onOpenSection }: { tenantId: st
   const sourceSection = selected ? sectionForEntity[selected.entityType] : undefined;
 
   return <main className="audit-history">
-    <header className="dash-page-heading audit-heading"><div><p className="dash-eyebrow">REPORTS / ACCOUNTABILITY</p><h1>Audit history</h1><p>See who changed what in your workspace, and when.</p></div><Button type="button" variant="ghost" onClick={() => setReload((value) => value + 1)} disabled={loading}><RotateCw size={14} />Refresh</Button></header>
-    <Button variant="unstyled" className="audit-filter-toggle" type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)}><span>Filters</span><span>{activeFilters}</span><ChevronDown size={14} /></Button>
-    <section className={`dash-card audit-filters${filtersOpen ? " is-open" : ""}`} aria-label="Audit history filters">
+    <header className="dash-page-heading report-toolbar audit-heading"><div><p className="dash-eyebrow">REPORTS / ACCOUNTABILITY</p><h1>Audit history</h1><p>See who changed what in your workspace, and when.</p></div><div className="report-toolbar-actions report-toolbar-single-action"><Button type="button" variant="ghost" onClick={() => setReload((value) => value + 1)} disabled={loading}><RotateCw size={14} aria-hidden="true" /><span className="report-action-label">Refresh</span></Button><ReportFilterToggle controls="audit-filters" open={filtersOpen} active={activeFilters > 0} onToggle={() => setFiltersOpen((open) => !open)} /></div></header>
+    <section id="audit-filters" className={`dash-card audit-filters report-mobile-filters${filtersOpen ? " is-open" : ""}`} aria-label="Audit history filters">
       <label><span>From (UTC)</span><input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} /></label>
       <label><span>To (UTC)</span><input type="date" value={to} min={from} max={defaultTo} onChange={(event) => setTo(event.target.value)} /></label>
       <label><span>Action</span><input value={action} onChange={(event) => setAction(event.target.value.toLowerCase())} placeholder="e.g. transfer.received" /></label>

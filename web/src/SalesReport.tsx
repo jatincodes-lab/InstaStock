@@ -1,3 +1,4 @@
+import ReportFilterToggle from "./ReportFilterToggle";
 import { ContentSkeleton } from "./components/ui/skeleton";
 import { useEffect, useRef, useState } from "react";
 import { RotateCw, Search, X, Eye, CalendarDays, CreditCard, Wallet, Printer, ExternalLink, RefreshCw } from "lucide-react";
@@ -115,6 +116,7 @@ function errorMessage(error: unknown) {
 }
 
 export default function SalesReport({ tenantId, warehouses, currentWarehouseId, canRecordPayments, onOpenInvoice, initiallyUnpaid = false, initialInvoiceId = "" }: { initiallyUnpaid?: boolean; initialInvoiceId?: string; tenantId: string; warehouses: WarehouseOption[]; currentWarehouseId: string; canRecordPayments: boolean; onOpenInvoice: (orderId: string, invoiceId: string, action: SalesReportInvoiceAction) => void }) {
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [warehouseId, setWarehouseId] = useState(currentWarehouseId);
   const [from, setFrom] = useState(() => daysAgo(initiallyUnpaid ? 5 * 365 : 6));
   const [to, setTo] = useState(today);
@@ -172,8 +174,8 @@ export default function SalesReport({ tenantId, warehouses, currentWarehouseId, 
   const invoiceCanRecordPayment = Boolean(invoice && canRecordPayments && invoice.status === "issued" && invoiceBalance !== null && invoiceBalance > 0n);
 
   return <div className="sales-report-page">
-    <div className="dash-page-heading sales-report-heading"><div><p className="dash-eyebrow">SALES</p><h1>Sales report</h1><p>Browse issued invoices and open one to see its items.</p></div><Button type="button" variant="ghost" onClick={() => setReload((value) => value + 1)} disabled={loading}><RotateCw size={14} />Refresh</Button></div>
-    <section className="sales-report-filters">
+    <div className="dash-page-heading report-toolbar sales-report-heading"><div><p className="dash-eyebrow">SALES</p><h1>Sales report</h1><p>Browse issued invoices and open one to see its items.</p></div><div className="report-toolbar-actions report-toolbar-single-action"><Button type="button" variant="ghost" onClick={() => setReload((value) => value + 1)} disabled={loading}><RotateCw size={14} aria-hidden="true" /><span className="report-action-label">Refresh</span></Button><ReportFilterToggle controls="sales-report-filters" open={mobileFiltersOpen} active={warehouseId !== currentWarehouseId || period !== "week" || payment !== "all" || Boolean(search.trim())} onToggle={() => setMobileFiltersOpen((open) => !open)} /></div></div>
+    <section id="sales-report-filters" className={`sales-report-filters report-mobile-filters${mobileFiltersOpen ? " is-open" : ""}`}>
       <div className="product-field"><Label htmlFor="sales-report-warehouse">Warehouse</Label><select id="sales-report-warehouse" value={warehouseId} onChange={(event) => { setWarehouseId(event.target.value); setOffset(0); setSelectedInvoiceId(""); }} required>{warehouses.map((item) => <option key={item.id} value={item.id}>{item.branchName} · {item.name}</option>)}</select></div>
       <div className="sales-report-period"><div className="sales-report-range-tabs" aria-label="Date period"><Button variant="unstyled" className={period === "today" ? "is-active" : ""} type="button" onClick={() => { setPeriod("today"); setFrom(today()); setTo(today()); setOffset(0); }}>Today</Button><Button variant="unstyled" className={period === "week" ? "is-active" : ""} type="button" onClick={() => { setPeriod("week"); setFrom(daysAgo(6)); setTo(today()); setOffset(0); }}>7 days</Button><Button variant="unstyled" className={period === "month" ? "is-active" : ""} type="button" onClick={() => { setPeriod("month"); setFrom(monthStart()); setTo(today()); setOffset(0); }}>This month</Button><Button variant="unstyled" className={period === "custom" ? "is-active" : ""} type="button" onClick={() => setPeriod("custom")}>Custom</Button></div><div className="sales-report-date-inputs"><Input aria-label="From date" type="date" value={from} max={to} onChange={(event) => { setFrom(event.target.value); setPeriod("custom"); setOffset(0); }} /><span>to</span><Input aria-label="To date" type="date" value={to} min={from} max={today()} onChange={(event) => { setTo(event.target.value); setPeriod("custom"); setOffset(0); }} /></div></div>
       <div className="product-field sales-report-search"><Label htmlFor="sales-report-search">Find sale</Label><div><Search size={15} aria-hidden="true" /><Input id="sales-report-search" type="search" maxLength={100} value={searchInput} placeholder="Invoice number or customer" onChange={(event) => setSearchInput(event.target.value)} /></div></div>

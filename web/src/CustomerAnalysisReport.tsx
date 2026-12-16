@@ -1,3 +1,4 @@
+import ReportFilterToggle from "./ReportFilterToggle";
 import { ContentSkeleton } from "./components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { Download, RotateCw, Search, Users } from "lucide-react";
@@ -33,6 +34,7 @@ function csvCell(value: unknown) {
 }
 
 export default function CustomerAnalysisReport({ tenantId, warehouses, currentWarehouseId }: { tenantId: string; warehouses: WarehouseOption[]; currentWarehouseId: string }) {
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [warehouseId, setWarehouseId] = useState(currentWarehouseId);
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(today);
@@ -99,8 +101,8 @@ export default function CustomerAnalysisReport({ tenantId, warehouses, currentWa
   const page = Math.floor(offset / LIMIT) + 1;
   const pageCount = Math.max(1, Math.ceil((data?.total ?? 0) / LIMIT));
   return <div className="customer-analysis-page">
-    <div className="dash-page-heading customer-analysis-heading"><div><p className="dash-eyebrow">CUSTOMER REPORT</p><h1>Customer analysis</h1><p>See invoiced sales, collections, and outstanding balances by customer.</p></div><Button type="button" variant="ghost" onClick={() => setReload((n) => n + 1)} disabled={loading}><RotateCw size={14} />Refresh</Button></div>
-    <section className="dash-card customer-analysis-filters">
+    <div className="dash-page-heading report-toolbar customer-analysis-heading"><div><p className="dash-eyebrow">CUSTOMER REPORT</p><h1>Customer analysis</h1><p>See invoiced sales, collections, and outstanding balances by customer.</p></div><div className="report-toolbar-actions report-toolbar-single-action"><Button type="button" variant="ghost" onClick={() => setReload((n) => n + 1)} disabled={loading}><RotateCw size={14} aria-hidden="true" /><span className="report-action-label">Refresh</span></Button><ReportFilterToggle controls="customer-analysis-filters" open={mobileFiltersOpen} active={warehouseId !== currentWarehouseId || from !== monthStart() || to !== today() || Boolean(search.trim())} onToggle={() => setMobileFiltersOpen((open) => !open)} /></div></div>
+    <section id="customer-analysis-filters" className={`dash-card customer-analysis-filters report-mobile-filters${mobileFiltersOpen ? " is-open" : ""}`}>
       <div className="product-field"><Label htmlFor="customer-analysis-location">Warehouse</Label><select id="customer-analysis-location" value={warehouseId} onChange={(event) => { setWarehouseId(event.target.value); setOffset(0); }} required>{warehouses.map((item) => <option key={item.id} value={item.id}>{item.branchName} · {item.name}</option>)}</select></div>
       <div className="product-field"><Label htmlFor="customer-analysis-from">From</Label><Input id="customer-analysis-from" type="date" value={from} max={to} onChange={(event) => { setFrom(event.target.value); setOffset(0); }} /></div>
       <div className="product-field"><Label htmlFor="customer-analysis-to">To</Label><Input id="customer-analysis-to" type="date" value={to} min={from} max={today()} onChange={(event) => { setTo(event.target.value); setOffset(0); }} /></div>

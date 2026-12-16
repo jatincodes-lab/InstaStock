@@ -1,3 +1,4 @@
+import ReportFilterToggle from "./ReportFilterToggle";
 import { ContentSkeleton } from "./components/ui/skeleton";
 import { useEffect, useMemo, useState } from "react";
 import { BarChart3, Download, RotateCw } from "lucide-react";
@@ -46,6 +47,7 @@ function csvValue(value: unknown) {
 
 export default function Reports({ tenantId, warehouses, currentWarehouseId }: { tenantId: string; warehouses: WarehouseOption[]; currentWarehouseId: string }) {
   const [type, setType] = useState<ReportType>("stock");
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [warehouseId, setWarehouseId] = useState(currentWarehouseId);
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(dateToday());
@@ -94,8 +96,8 @@ export default function Reports({ tenantId, warehouses, currentWarehouseId }: { 
   }
 
   return <>
-    <div className="dash-page-heading reports-heading"><div><p className="dash-eyebrow">WORKSPACE</p><h1>Reports</h1><p>Explore stock and transactions by product category.</p></div><Button type="button" variant="ghost" onClick={() => setReload((value) => value + 1)} disabled={loading}><RotateCw size={14} />Refresh</Button></div>
-    <section className="dash-card reports-filters">
+    <div className="dash-page-heading report-toolbar reports-heading"><div><p className="dash-eyebrow">WORKSPACE</p><h1>Reports</h1><p>Explore stock and transactions by product category.</p></div><div className="report-toolbar-actions report-toolbar-single-action"><Button type="button" variant="ghost" onClick={() => setReload((value) => value + 1)} disabled={loading}><RotateCw size={14} aria-hidden="true" /><span className="report-action-label">Refresh</span></Button><ReportFilterToggle controls="reports-filters" open={mobileFiltersOpen} active={warehouseId !== currentWarehouseId || type !== "stock" || from !== monthStart() || to !== dateToday() || categoryId !== "all"} onToggle={() => setMobileFiltersOpen((open) => !open)} /></div></div>
+    <section id="reports-filters" className={`dash-card reports-filters report-mobile-filters${mobileFiltersOpen ? " is-open" : ""}`}>
       <div className="product-field"><Label htmlFor="report-type">Report</Label><select id="report-type" value={type} onChange={(event) => { setType(event.target.value as ReportType); setOffset(0); }}>{(data?.availableReports ?? ["stock"]).map((report) => <option key={report} value={report}>{report === "stock" ? "Stock on hand" : report === "sales" ? "Invoiced sales" : "Received purchases"}</option>)}</select></div>
       <div className="product-field"><Label htmlFor="report-warehouse">Warehouse</Label><select id="report-warehouse" value={warehouseId} onChange={(event) => { setWarehouseId(event.target.value); setOffset(0); }} required>{warehouses.map((item) => <option key={item.id} value={item.id}>{item.branchName} · {item.name}</option>)}</select></div>
       {type !== "stock" && <><div className="product-field"><Label htmlFor="report-from">From</Label><Input id="report-from" type="date" value={from} max={to} onChange={(event) => { setFrom(event.target.value); setOffset(0); }} /></div><div className="product-field"><Label htmlFor="report-to">To</Label><Input id="report-to" type="date" value={to} min={from} onChange={(event) => { setTo(event.target.value); setOffset(0); }} /></div></>}
