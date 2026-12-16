@@ -8,9 +8,9 @@
   .dash-page-heading.categories-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;column-gap:8px;row-gap:4px;margin-bottom:0}
   .categories-heading>div:first-child{display:contents}
   .categories-heading h1{grid-column:1;grid-row:1;min-width:0;margin:0;font-size:18px;line-height:1.2;letter-spacing:-.5px;white-space:nowrap}
-  .categories-heading>div:first-child>p:last-child{grid-column:1/-1;grid-row:2;min-width:0;margin:0;font-size:8px;line-height:1.4}
+  .categories-heading>div:first-child>p:last-child{grid-column:1/-1;grid-row:2;min-width:0;margin:0;font-size:9px;line-height:1.4}
   .categories-heading-actions{grid-column:2;grid-row:1;display:flex;flex-direction:row;align-items:center;gap:4px}
-  .categories-heading-actions .categories-mobile-action,.categories-heading-actions .categories-filter-toggle{position:relative;display:grid;place-items:center;width:34px;min-width:34px;height:34px;margin:0;padding:0;gap:0;font-size:0}
+  .categories-heading-actions .categories-mobile-action,.categories-heading-actions .categories-filter-toggle{position:relative;display:grid;place-items:center;box-sizing:border-box;width:34px;min-width:34px;height:34px;min-height:34px;aspect-ratio:1;margin:0;padding:0;gap:0;border-radius:8px;font-size:0}
   .categories-heading-actions .categories-mobile-action svg,.categories-heading-actions .categories-filter-toggle svg{width:14px;height:14px;flex:none}
   .categories-heading-actions .categories-action-label{display:none}
   .dash-page-heading.categories-heading .categories-heading-actions .categories-filter-toggle{display:grid}
