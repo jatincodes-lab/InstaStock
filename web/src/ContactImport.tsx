@@ -64,10 +64,10 @@ export default function ContactImport({ tenantId, onImported }: { tenantId: stri
   }
 
   return <>
-    <Button type="button" variant="ghost" onClick={() => {
+    <Button type="button" variant="ghost" className="product-mobile-action product-import-action" aria-label="Import contacts from CSV" title="Import CSV" onClick={() => {
       setFile(null); setResult(null); setError(""); setNotice("");
       dialog.current?.showModal();
-    }}><Upload size={15} />Import CSV</Button>
+    }}><Upload size={15} aria-hidden="true" /><span className="product-action-label">Import CSV</span></Button>
     {notice && <p role="status">{notice}</p>}
     <dialog ref={dialog} className="product-dialog" aria-labelledby="contact-import-title"
       onCancel={(event) => { if (pending.current) event.preventDefault(); }}>

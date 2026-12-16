@@ -1,12 +1,13 @@
 import { ContentSkeleton } from "./components/ui/skeleton";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ChevronLeft, ChevronRight, Plus, RotateCcw, Search, UserRound, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, Ellipsis, Filter, Plus, RotateCcw, Search, UserRound, Users, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { useConfirmDialog } from "./components/ConfirmDialog";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import { AuthError } from "./lib/auth.mjs";
 import { indiaStates } from "./lib/indiaStates";
+import "./product-categories.css";
 import "./contacts.css";
 
 export type ContactRole = "supplier" | "customer";
@@ -45,7 +46,12 @@ export default function Contacts({ csvActions, contacts, total, filters, loading
   const [pageError, setPageError] = useState("");
   const [saving, setSaving] = useState(false);
   const [queryDraft, setQueryDraft] = useState(filters.q);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [csvMenuOpen, setCsvMenuOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const csvMenuRef = useRef<HTMLDivElement>(null);
+  const csvToggleRef = useRef<HTMLButtonElement>(null);
+  const filterToggleRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -54,6 +60,24 @@ export default function Contacts({ csvActions, contacts, total, filters, loading
   }, [dialogOpen]);
 
   useEffect(() => setQueryDraft(filters.q), [filters.q]);
+
+  useEffect(() => {
+    if (!csvMenuOpen) return;
+    const closeOnOutsidePress = (event: PointerEvent) => {
+      if (event.target instanceof Node && !csvMenuRef.current?.contains(event.target)) setCsvMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || csvMenuRef.current?.querySelector("dialog[open]")) return;
+      setCsvMenuOpen(false);
+      csvToggleRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", closeOnOutsidePress);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePress);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [csvMenuOpen]);
 
   function openNew() {
     setEditing(null); setForm(emptyInput()); setGstinTouched(false); setFormError(""); setDialogOpen(true);
@@ -99,17 +123,52 @@ export default function Contacts({ csvActions, contacts, total, filters, loading
 
   const start = total ? filters.offset + 1 : 0;
   const end = Math.min(filters.offset + filters.limit, total);
+  const hasFilters = Boolean(filters.q.trim()) || filters.role !== "all" || filters.status !== "active";
+  const filterLabel = filtersOpen ? "Close contact filters" : "Filter contacts";
 
   return <>
-    <div className="dash-page-heading contacts-heading"><div><p className="dash-eyebrow">BUSINESS DIRECTORY</p><h1>Contacts</h1><p>Manage the suppliers and customers your team works with.</p></div><div className="product-heading-actions">{csvActions}<Button disabled={saving} onClick={openNew}><Plus size={15} />Add contact</Button></div></div>
-    <form className="contacts-filters" onSubmit={(event) => { event.preventDefault(); onSearch({ ...filters, q: queryDraft.trim(), offset: 0 }); }}>
+    <div className="dash-page-heading product-heading contacts-heading">
+      <div><p className="dash-eyebrow">BUSINESS DIRECTORY</p><h1>Contacts</h1><p>Manage the suppliers and customers your team works with.</p></div>
+      <div className="product-heading-actions">
+        {csvActions && <div ref={csvMenuRef} className={`product-compact-actions${csvMenuOpen ? " is-open" : ""}`}>
+          <Button ref={csvToggleRef} type="button" variant="outline" className="product-more-actions-toggle"
+            aria-label={csvMenuOpen ? "Close CSV actions" : "More CSV actions"} title="CSV actions"
+            aria-expanded={csvMenuOpen} aria-controls="contacts-csv-actions" onClick={() => setCsvMenuOpen((open) => !open)}>
+            <Ellipsis size={17} aria-hidden="true" />
+          </Button>
+          <div id="contacts-csv-actions" className="product-compact-actions-panel">{csvActions}</div>
+        </div>}
+        <Button ref={filterToggleRef} type="button" variant="outline" className={`product-filter-toggle${filtersOpen ? " is-open" : ""}`}
+          aria-label={hasFilters ? `${filterLabel} (active filters)` : filterLabel} title={filterLabel}
+          aria-expanded={filtersOpen} aria-controls="contacts-filters" onClick={() => setFiltersOpen((open) => !open)}>
+          {filtersOpen ? <X size={16} aria-hidden="true" /> : <Filter size={16} aria-hidden="true" />}
+          {hasFilters && <span className="product-filter-indicator" aria-hidden="true" />}
+        </Button>
+        <Button type="button" className="product-mobile-action" disabled={saving} onClick={openNew} aria-label="Add contact" title="Add contact">
+          <Plus size={15} aria-hidden="true" /><span className="product-action-label">Add contact</span>
+        </Button>
+      </div>
+    </div>
+    <form id="contacts-filters" className={`contacts-filters${filtersOpen ? " is-open" : ""}`}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && filtersOpen && filterToggleRef.current?.getClientRects().length) {
+          event.preventDefault();
+          setFiltersOpen(false);
+          filterToggleRef.current.focus();
+        }
+      }} onSubmit={(event) => { event.preventDefault(); onSearch({ ...filters, q: queryDraft.trim(), offset: 0 }); }}>
       <label className="contacts-search"><Search size={16} /><Input aria-label="Search contacts" maxLength={100} placeholder="Search name, email, phone, or GSTIN" value={queryDraft} onChange={(event) => setQueryDraft(event.target.value)} /></label>
       <label><span>Type</span><select value={filters.role} onChange={(event) => onSearch({ ...filters, role: event.target.value as ContactFilters["role"], offset: 0 })}><option value="all">All types</option><option value="supplier">Suppliers</option><option value="customer">Customers</option></select></label>
       <label><span>Status</span><select value={filters.status} onChange={(event) => onSearch({ ...filters, status: event.target.value as ContactFilters["status"], offset: 0 })}><option value="active">Active</option><option value="archived">Archived</option><option value="all">All contacts</option></select></label>
       <Button type="submit" variant="ghost">Search</Button>
     </form>
     {pageError && <p className="product-error" role="alert">{pageError}</p>}
-    {loading ? <ContentSkeleton label="Loading contacts" layout="table" rows={5} /> : loadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load contacts</h2><p>{loadError}</p><Button variant="ghost" onClick={onReload}>Try again</Button></section> : contacts.length === 0 ? <section className="dash-card contacts-empty"><Users size={27} /><h2>No contacts found</h2><p>{filters.q || filters.role !== "all" ? "Try changing your search or filters." : "Add a supplier or customer to get started."}</p>{!filters.q && filters.role === "all" && <Button onClick={openNew}><Plus size={15} />Add contact</Button>}</section> : <>
+    {loading ? <ContentSkeleton label="Loading contacts" layout="table" rows={5} /> : loadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load contacts</h2><p>{loadError}</p><Button variant="ghost" onClick={onReload}>Try again</Button></section> : contacts.length === 0 ? <section className="dash-card contacts-empty">
+      <Users size={27} aria-hidden="true" />
+      <h2><span className="contacts-empty-desktop-title">No contacts found</span><span className="contacts-empty-mobile-title">{hasFilters ? "No matching contacts" : "No contacts yet"}</span></h2>
+      <p>{hasFilters ? "Try changing your search or filters." : "Add a supplier or customer to get started."}</p>
+      {!filters.q && filters.role === "all" && <Button type="button" onClick={openNew}><Plus size={15} />Add contact</Button>}
+    </section> : <>
       <div className="contacts-table-wrap"><table className="contacts-table" aria-label="Contacts"><thead><tr><th scope="col">Contact</th><th scope="col">Phone and email</th><th scope="col">GSTIN</th><th scope="col">Discount</th><th scope="col">Location</th><th scope="col">Actions</th></tr></thead><tbody>{contacts.map((contact) => <tr className={contact.active ? "" : "is-archived"} key={contact.id}>
         <td><div className="contacts-table-person"><span className="contact-avatar" aria-hidden="true">{contact.name.trim().charAt(0).toUpperCase()}</span><div><strong>{contact.name}</strong><div className="contact-badges">{contact.roles.map((role) => <span className={`contact-role is-${role}`} key={role}>{role}</span>)}<span className={`location-status ${contact.active ? "is-active" : ""}`}>{contact.active ? "Active" : "Archived"}</span></div></div></div></td>
         <td><div className="contacts-table-stack">{contact.mobile && <span>{contact.mobile}</span>}{contact.email && <span>{contact.email}</span>}{!contact.mobile && !contact.email && <span>—</span>}</div></td>
