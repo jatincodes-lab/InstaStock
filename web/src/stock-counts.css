@@ -18,12 +18,11 @@
   .stock-counts-heading-actions .stock-count-start-action span{display:none}
   .stock-count-search-indicator{position:absolute;top:6px;right:6px;width:7px;height:7px;border:1px solid #fff;border-radius:50%;background:#315dfb}
   .stock-count-list-tools{align-items:stretch;gap:10px;margin-bottom:12px}
-  .stock-count-search-control{display:none;box-sizing:border-box;width:100%;height:44px;min-width:0;padding:0 10px;border:1px solid #dfe5dc;border-radius:8px;background:#fff;color:#849087}
-  .stock-count-search-control.is-open{display:flex}
+  .stock-count-list-tools>label.stock-count-search-control{display:none;box-sizing:border-box;width:100%;height:44px;min-width:0;padding:0 10px;border:1px solid #dfe5dc;border-radius:8px;background:#fff;color:#849087}
+  .stock-count-list-tools>label.stock-count-search-control.is-open{display:flex}
   .stock-count-search-control .input{width:100%;height:40px;padding:0;border:0;background:transparent;box-shadow:none;font-size:14px}
   .stock-count-search-control .input:focus{outline:0}
-  .stock-count-filters{box-sizing:border-box;width:100%;flex-wrap:nowrap;gap:4px;padding:4px;border:1px solid #e2e8df;border-radius:10px;background:#f3f5f1;scrollbar-width:none;-webkit-overflow-scrolling:touch}
-  .stock-count-filters::-webkit-scrollbar{display:none}
-  .stock-count-filters button{flex:0 0 auto;min-height:40px;padding:6px 10px;border:1px solid transparent;border-radius:7px;font-size:10px;white-space:nowrap}
+  .stock-count-filters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));box-sizing:border-box;width:100%;overflow:hidden;gap:3px;padding:4px;border:1px solid #e2e8df;border-radius:10px;background:#f3f5f1}
+  .stock-count-filters button{display:flex;min-width:0;min-height:40px;align-items:center;justify-content:center;padding:5px 2px;border:1px solid transparent;border-radius:7px;font-size:9px;line-height:1.15;text-align:center;white-space:normal;overflow-wrap:anywhere}
   .stock-count-filters button[aria-pressed=true]{border-color:#e4e9e0;background:#fff;color:#36533b;box-shadow:0 1px 3px #243d2d12}
 }
