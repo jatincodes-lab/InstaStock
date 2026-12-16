@@ -901,6 +901,18 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
       return result.events;
     },
 
+    async platformAdminPayments(filters = {}) {
+      const query = new URLSearchParams(Object.fromEntries(Object.entries(filters).filter(([, value]) => Boolean(value))));
+      const result = await request(`/platform-admin/payments?${query}`, { root: "/api/v1" });
+      if (!Array.isArray(result?.payments) || !result.summary || !result.payments.every((payment) =>
+        typeof payment.id === "string" && typeof payment.workspace === "string" && ["created", "paid", "refunded"].includes(payment.status) &&
+        Number.isInteger(payment.amount) && typeof payment.currency === "string" && typeof payment.created_at === "string") ||
+        !/^\d+$/.test(result.summary.captured_amount) || ![result.summary.paid_count, result.summary.pending_count, result.summary.refunded_count].every(Number.isInteger)) {
+        throw new AuthError(0, "invalid_response");
+      }
+      return result;
+    },
+
     async platformAdminSetPlan(tenantId, planKey) {
       const csrf = await csrfToken();
       return request(`/platform-admin/workspaces/${encodeURIComponent(tenantId)}/plan`, { root: "/api/v1", method: "PATCH", body: { planKey }, csrfToken: csrf });

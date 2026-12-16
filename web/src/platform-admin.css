@@ -183,8 +183,9 @@
 
 .platform-status { display: inline-flex; width: fit-content; padding: 3px 8px; border-radius: 5px; color: #484f4b; background: #edf1ee; font-size: 11px; font-weight: 700; text-transform: capitalize; white-space: nowrap; }
 .platform-status.status-active, .platform-status.status-upgraded { color: #1f6045; background: #dff0e6; }
+.platform-status.status-paid { color: #1f6045; background: #dff0e6; }
 .platform-status.status-new, .platform-status.status-offer_sent { color: #764910; background: #faedd6; }
-.platform-status.status-suspended, .platform-status.status-disabled { color: #873a32; background: #f9e7e4; }
+.platform-status.status-suspended, .platform-status.status-disabled, .platform-status.status-refunded { color: #873a32; background: #f9e7e4; }
 
 .platform-admin-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 6px; color: var(--admin-muted); font-size: 12px; }
 .platform-admin-pagination > span { margin-right: auto; }
@@ -314,4 +315,21 @@
 
 @media (prefers-reduced-motion: reduce) {
   .platform-admin-metric { transition: none; }
+}
+
+.platform-admin-payment-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.platform-admin-payment-metrics .platform-admin-metric { cursor: default; }
+.platform-admin-date-range { display: flex; flex-wrap: wrap; gap: 10px; }
+.platform-admin-date-range label { display: grid; gap: 4px; color: var(--admin-muted); font-size: 12px; font-weight: 650; }
+.platform-admin-date-range input { min-height: 44px; padding: 6px 9px; border: 1px solid #cddbd2; border-radius: 7px; color: var(--admin-ink); background: var(--admin-surface); font: inherit; }
+.platform-admin-payment-ids { display: grid; max-width: 250px; gap: 3px; font: 11px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .platform-admin-date-range { width: 100%; }
+  .platform-admin-date-range label { flex: 1; min-width: 130px; }
+  .platform-admin-date-range input { width: 100%; font-size: 16px; }
+}
+
+@media (max-width: 480px) {
+  .platform-admin-payment-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

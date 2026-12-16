@@ -5,19 +5,20 @@ import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import { ConfirmDialogProvider, useConfirmDialog } from "./components/ConfirmDialog";
-import { AuthError, createAuthClient, type PlatformAdminUser, type PlatformAdminWorkspace, type PlanTier, type UpgradeRequest } from "./lib/auth.mjs";
+import { AuthError, createAuthClient, type PlatformAdminPayment, type PlatformAdminPaymentSummary, type PlatformAdminUser, type PlatformAdminWorkspace, type PlanTier, type UpgradeRequest } from "./lib/auth.mjs";
 import "./platform-admin.css";
 
 const auth = createAuthClient();
-type Section = "Overview" | "Workspaces" | "Users" | "Plans" | "Upgrade requests" | "Admin activity";
+type Section = "Overview" | "Workspaces" | "Users" | "Payments" | "Plans" | "Upgrade requests" | "Admin activity";
 const sections: Array<{ name: Section; icon: typeof Building2 }> = [
   { name: "Overview", icon: Activity }, { name: "Workspaces", icon: Building2 }, { name: "Users", icon: Users },
-  { name: "Upgrade requests", icon: ClipboardList }, { name: "Plans", icon: CreditCard }, { name: "Admin activity", icon: Activity },
+  { name: "Payments", icon: CreditCard }, { name: "Upgrade requests", icon: ClipboardList }, { name: "Plans", icon: CreditCard }, { name: "Admin activity", icon: Activity },
 ];
 const descriptions: Record<Section, string> = {
   Overview: "Monitor workspace activity and see which upgrade requests need attention.",
   Workspaces: "Find a workspace, check its usage, and manage its plan.",
   Users: "Find users and review their workspace access and sign-in activity.",
+  Payments: "Review StockSpace plan payments recorded through Razorpay.",
   Plans: "Compare pricing and limits across the available plans.",
   "Upgrade requests": "Review customer requests, record follow-ups, and assign upgrades.",
   "Admin activity": "Review actions taken by platform admins.",
@@ -26,6 +27,7 @@ const pageSize = 25;
 const planLabels: Record<string, string> = { free: "Free", starter: "Starter", business: "Business" };
 const statusNext: Record<UpgradeRequest["status"], UpgradeRequest["status"][]> = { new: ["contacted", "closed"], contacted: ["offer_sent", "upgraded", "closed"], offer_sent: ["upgraded", "closed"], upgraded: [], closed: [] };
 const money = (value: number) => value === 0 ? "Free" : `₹${value.toLocaleString("en-IN")}`;
+const paymentMoney = (amount: number, currency: string) => new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount / 100);
 const formatDate = (value: string | null) => value ? new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "Never";
 
 export default function PlatformAdmin() {
@@ -39,12 +41,14 @@ function PlatformAdminPanel() {
   const [loginError, setLoginError] = useState(""); const [pending, setPending] = useState(false);
   const [section, setSection] = useState<Section>("Overview"); const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [search, setSearch] = useState(""); const [status, setStatus] = useState("");
+  const [paymentFrom, setPaymentFrom] = useState(""); const [paymentTo, setPaymentTo] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
   const [offset, setOffset] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [overview, setOverview] = useState<Record<string, number> | null>(null);
   const [workspaces, setWorkspaces] = useState<PlatformAdminWorkspace[]>([]); const [users, setUsers] = useState<PlatformAdminUser[]>([]);
   const [plans, setPlans] = useState<PlanTier[]>([]); const [requests, setRequests] = useState<UpgradeRequest[]>([]);
+  const [payments, setPayments] = useState<PlatformAdminPayment[]>([]); const [paymentSummary, setPaymentSummary] = useState<PlatformAdminPaymentSummary | null>(null);
   const [events, setEvents] = useState<Array<{ id: string; admin_email: string; workspace: string | null; action: string; entity_type: string; details: Record<string, unknown>; occurred_at: string }>>([]);
   const [notes, setNotes] = useState<Record<string, string>>({}); const [savingId, setSavingId] = useState("");
 
@@ -53,7 +57,7 @@ function PlatformAdminPanel() {
   useEffect(() => {
     if (!admin) return;
     let active = true; setLoading(true); setError(""); setLoadFailed(false);
-    const filters = { q: search.trim(), status, limit: pageSize + 1, offset };
+    const filters = { q: search.trim(), status, from: paymentFrom, to: paymentTo, limit: pageSize + 1, offset };
     const task = async () => {
       try {
         if (section === "Overview") {
@@ -65,6 +69,8 @@ function PlatformAdminPanel() {
           const value = await auth.platformAdminUsers(filters); if (active) setUsers(value);
         } else if (section === "Plans") {
           const value = await auth.platformAdminPlans(); if (active) setPlans(value);
+        } else if (section === "Payments") {
+          const value = await auth.platformAdminPayments(filters); if (active) { setPayments(value.payments); setPaymentSummary(value.summary); }
         } else if (section === "Upgrade requests") {
           const value = await auth.platformAdminUpgradeRequests(filters); if (active) setRequests(value);
         } else {
@@ -76,11 +82,11 @@ function PlatformAdminPanel() {
       finally { if (active) setLoading(false); }
     };
     void task(); return () => { active = false; };
-  }, [admin, section, reload, search, status, offset]);
+  }, [admin, section, reload, search, status, paymentFrom, paymentTo, offset]);
 
   function openSection(next: Section, requestStatus = "") {
     if (next === section && requestStatus === status) return;
-    setSection(next); setSearch(""); setStatus(requestStatus); setOffset(0); setLoading(true);
+    setSection(next); setSearch(""); setStatus(requestStatus); setPaymentFrom(""); setPaymentTo(""); setOffset(0); setLoading(true);
   }
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
@@ -128,9 +134,9 @@ function PlatformAdminPanel() {
     </section>
   </main>;
 
-  const searchable = section === "Workspaces" || section === "Users" || section === "Upgrade requests";
+  const searchable = section === "Workspaces" || section === "Users" || section === "Payments" || section === "Upgrade requests";
   const rowCount = section === "Workspaces" ? workspaces.length : section === "Users" ? users.length
-    : section === "Upgrade requests" ? requests.length : section === "Admin activity" ? events.length : 0;
+    : section === "Payments" ? payments.length : section === "Upgrade requests" ? requests.length : section === "Admin activity" ? events.length : 0;
   const hasNextPage = rowCount > pageSize;
   const refresh = () => { setLoading(true); setReload((value) => value + 1); };
 
@@ -160,10 +166,14 @@ function PlatformAdminPanel() {
           <Button className="platform-admin-outline" type="button" variant="ghost" onClick={refresh} disabled={loading}><RefreshCw size={15} />Refresh</Button>
         </header>
         {searchable && <div className="platform-admin-toolbar">
-          <label className="platform-admin-search"><Search size={17} aria-hidden="true" /><Input type="search" aria-label={`Search ${section.toLowerCase()}`} placeholder={section === "Users" ? "Search by email" : "Search by workspace or email"} maxLength={100} value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); setLoading(true); }} /></label>
-          {section === "Upgrade requests" && <label className="platform-admin-filter">Status<select value={status} onChange={(event) => { setStatus(event.target.value); setOffset(0); setLoading(true); }}>
-            <option value="">All statuses</option><option value="new">New</option><option value="contacted">Contacted</option><option value="offer_sent">Offer sent</option><option value="upgraded">Upgraded</option><option value="closed">Closed</option>
+          <label className="platform-admin-search"><Search size={17} aria-hidden="true" /><Input type="search" aria-label={`Search ${section.toLowerCase()}`} placeholder={section === "Users" ? "Search by email" : section === "Payments" ? "Search workspace, email, or Razorpay ID" : "Search by workspace or email"} maxLength={100} value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); setLoading(true); }} /></label>
+          {(section === "Upgrade requests" || section === "Payments") && <label className="platform-admin-filter">Status<select value={status} onChange={(event) => { setStatus(event.target.value); setOffset(0); setLoading(true); }}>
+            {section === "Payments" ? <><option value="">All payment statuses</option><option value="created">Pending</option><option value="paid">Paid</option><option value="refunded">Refunded</option></> : <><option value="">All statuses</option><option value="new">New</option><option value="contacted">Contacted</option><option value="offer_sent">Offer sent</option><option value="upgraded">Upgraded</option><option value="closed">Closed</option></>}
           </select></label>}
+          {section === "Payments" && <div className="platform-admin-date-range">
+            <label>From (UTC)<input type="date" max={paymentTo || undefined} value={paymentFrom} onChange={(event) => { setPaymentFrom(event.target.value); setOffset(0); setLoading(true); }} /></label>
+            <label>To (UTC)<input type="date" min={paymentFrom || undefined} value={paymentTo} onChange={(event) => { setPaymentTo(event.target.value); setOffset(0); setLoading(true); }} /></label>
+          </div>}
         </div>}
         {error && <p className="platform-admin-error" role="alert">{error}</p>}
         {loading ? <div className="platform-admin-card"><ContentSkeleton label={`Loading ${section.toLowerCase()}`} rows={5} /></div> : !loadFailed && <>
@@ -215,6 +225,29 @@ function PlatformAdminPanel() {
             </tbody></table>
             {!users.length && !error && <p className="platform-admin-empty">{search ? "No users match your search." : "No users found."}</p>}
           </section>}
+          {section === "Payments" && <>
+            {paymentSummary && <div className="platform-admin-metrics platform-admin-payment-metrics" aria-label="All-time plan payment totals">
+              <div className="platform-admin-card platform-admin-metric"><span><CreditCard size={17} />Gross captured, before refunds</span><strong>{paymentMoney(Number(paymentSummary.captured_amount), "INR")}</strong></div>
+              <div className="platform-admin-card platform-admin-metric"><span>Paid payments</span><strong>{paymentSummary.paid_count.toLocaleString("en-IN")}</strong></div>
+              <div className="platform-admin-card platform-admin-metric"><span>Pending payments</span><strong>{paymentSummary.pending_count.toLocaleString("en-IN")}</strong></div>
+              <div className="platform-admin-card platform-admin-metric"><span>Refunded payments</span><strong>{paymentSummary.refunded_count.toLocaleString("en-IN")}</strong></div>
+            </div>}
+            <section className="platform-admin-card platform-admin-table-wrap" aria-label="StockSpace plan payments" tabIndex={0}>
+              <table role="table"><thead><tr><th scope="col">Workspace</th><th scope="col">Owner</th><th scope="col">Plan</th><th scope="col">Amount</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Paid</th><th scope="col">Razorpay IDs</th></tr></thead><tbody role="rowgroup">
+                {payments.slice(0, pageSize).map((payment) => <tr role="row" key={payment.id}>
+                  <th role="rowheader" scope="row"><strong>{payment.workspace}</strong><small>{payment.tenant_id}</small></th>
+                  <AdminTableCell label="Owner">{payment.owner_email || "No active owner"}</AdminTableCell>
+                  <AdminTableCell label="Plan">{planLabels[payment.plan_key]}</AdminTableCell>
+                  <AdminTableCell label="Amount">{paymentMoney(payment.amount, payment.currency)}</AdminTableCell>
+                  <AdminTableCell label="Status"><Status value={payment.status} /></AdminTableCell>
+                  <AdminTableCell label="Created"><time dateTime={payment.created_at}>{formatDate(payment.created_at)}</time></AdminTableCell>
+                  <AdminTableCell label="Paid"><time dateTime={payment.paid_at || undefined}>{formatDate(payment.paid_at)}</time></AdminTableCell>
+                  <AdminTableCell label="Razorpay IDs"><span className="platform-admin-payment-ids"><small>Order: {payment.razorpay_order_id}</small><small>Payment: {payment.razorpay_payment_id || "Pending"}</small></span></AdminTableCell>
+                </tr>)}
+              </tbody></table>
+              {!payments.length && !error && <p className="platform-admin-empty">{search || status || paymentFrom || paymentTo ? "No payments match these filters." : "No plan payments recorded yet."}</p>}
+            </section>
+          </>}
           {section === "Plans" && <div className="platform-admin-plan-grid">
             {plans.map((plan) => <article className="platform-admin-card" key={plan.key}><h2>{plan.name}</h2>
               <strong className="platform-admin-price">{money(plan.monthlyPrice)}{plan.monthlyPrice > 0 && <small> / month</small>}</strong>

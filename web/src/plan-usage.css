@@ -501,7 +501,7 @@
 }
 
 .plan-billing-review {
-  --checkout-top: clamp(16px, 10dvh, 90px);
+  --checkout-top: clamp(16px, 4dvh, 32px);
   width: min(600px, calc(100% - 32px));
   padding: 34px 40px 28px;
   border-radius: 22px;

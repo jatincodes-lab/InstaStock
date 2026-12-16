@@ -5126,20 +5126,47 @@ export async function createAuthApi(pool, options = {}) {
       json(res, 200, overview); return true;
     }
 
-    const platformListMatch = new RegExp(`^${API}/platform-admin/(workspaces|users|upgrade-requests|activity)$`, "i").exec(path);
+    const platformListMatch = new RegExp(`^${API}/platform-admin/(workspaces|users|upgrade-requests|activity|payments)$`, "i").exec(path);
     if (method === "GET" && platformListMatch) {
       const session = await currentSession(req, false);
       if (!session) throw new HttpError(401, "unauthenticated");
       const params = new URL(req.url, "http://localhost").searchParams;
       const keys = [...params.keys()];
       const listType = platformListMatch[1].toLowerCase();
-      const allowed = listType === "upgrade-requests" ? ["status", "q", "limit", "offset"] : listType === "activity" ? ["limit", "offset"] : ["q", "limit", "offset"];
+      const allowed = listType === "upgrade-requests" ? ["status", "q", "limit", "offset"] : listType === "payments" ? ["status", "q", "from", "to", "limit", "offset"] : listType === "activity" ? ["limit", "offset"] : ["q", "limit", "offset"];
       const limitText = params.get("limit") ?? "50"; const offsetText = params.get("offset") ?? "0";
       const q = params.get("q")?.trim() || null; const status = params.get("status") || null;
-      if (new Set(keys).size !== keys.length || keys.some((key) => !allowed.includes(key)) || !/^\d{1,3}$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 100 || !/^\d{1,6}$/.test(offsetText) || Number(offsetText) > 100000 || q && q.length > 100 || status && !["new","contacted","offer_sent","upgraded","closed"].includes(status)) throw new HttpError(400, "validation_failed");
+      const from = params.get("from") || null; const to = params.get("to") || null;
+      const allowedStatuses = listType === "upgrade-requests" ? ["new","contacted","offer_sent","upgraded","closed"] : ["created","paid","refunded"];
+      if (new Set(keys).size !== keys.length || keys.some((key) => !allowed.includes(key)) || !/^\d{1,3}$/.test(limitText) || Number(limitText) < 1 || Number(limitText) > 100 || !/^\d{1,6}$/.test(offsetText) || Number(offsetText) > 100000 || q && q.length > 100 || status && !allowedStatuses.includes(status) || listType === "payments" && (from && !validDate(from) || to && !validDate(to) || from && to && from > to)) throw new HttpError(400, "validation_failed");
       const data = await transaction(async (client) => {
         const admin = await platformAdminAccess(client, session);
         const limit = Number(limitText); const offset = Number(offsetText); const search = q ? `%${q}%` : null;
+        if (listType === "payments") {
+          // shortcut: payment status is webhook-backed, add provider refresh when admins need manual reconciliation.
+          const [{ rows: payments }, { rows: [summary] }] = await Promise.all([
+            client.query(
+              `SELECT p.id,p.tenant_id,t.name AS workspace,owner.email AS owner_email,p.plan_key,p.amount,p.currency,p.status,p.created_at,p.paid_at,p.period_start,p.period_end,p.razorpay_order_id,p.razorpay_payment_id
+                 FROM stockroom.plan_payments p JOIN stockroom.tenants t ON t.id=p.tenant_id
+                 LEFT JOIN LATERAL (
+                   SELECT u.email FROM stockroom.memberships m JOIN stockroom.roles r ON r.id=m.role_id JOIN stockroom.users u ON u.id=m.user_id
+                    WHERE m.tenant_id=p.tenant_id AND m.status='active' AND r.key='tenant_owner' ORDER BY u.email LIMIT 1
+                 ) owner ON true
+                WHERE ($1::text IS NULL OR p.status=$1) AND ($2::text IS NULL OR t.name ILIKE $2 OR owner.email ILIKE $2 OR p.plan_key ILIKE $2 OR p.razorpay_order_id ILIKE $2 OR COALESCE(p.razorpay_payment_id,'') ILIKE $2)
+                  AND ($3::date IS NULL OR p.created_at >= ($3::date::timestamp AT TIME ZONE 'UTC'))
+                  AND ($4::date IS NULL OR p.created_at < (($4::date + 1)::timestamp AT TIME ZONE 'UTC'))
+                ORDER BY p.created_at DESC,p.id LIMIT $5 OFFSET $6`, [status, search, from, to, limit + 1, offset]
+            ),
+            client.query(
+              `SELECT COALESCE(sum(amount) FILTER (WHERE status IN ('paid','refunded')),0)::text AS captured_amount,
+                      count(*) FILTER (WHERE status='paid')::int AS paid_count,
+                      count(*) FILTER (WHERE status='created')::int AS pending_count,
+                      count(*) FILTER (WHERE status='refunded')::int AS refunded_count
+                 FROM stockroom.plan_payments`
+            ),
+          ]);
+          return { payments, summary };
+        }
         if (listType === "upgrade-requests") {
           const { rows } = await client.query(
             `SELECT r.id,r.tenant_id,t.name AS workspace,(SELECT plan_key FROM stockroom.current_billing(t)) AS current_plan,r.current_plan_key,r.requested_plan_key,r.status,

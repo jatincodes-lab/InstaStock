@@ -58,6 +58,8 @@ export type WorkspaceNotificationFeed = { notifications: WorkspaceNotification[]
 export type UpgradeRequest = { id: string; tenantId: string; workspace: string; currentPlan: string; requestedPlan: string; status: "new" | "contacted" | "offer_sent" | "upgraded" | "closed"; message: string; adminNotes: string; requester: string; createdAt: string; updatedAt: string; usage: PlanUsage };
 export type PlatformAdminWorkspace = { id: string; name: string; status: string; plan: string; ownerEmail: string | null; createdAt: string; usage: PlanUsage };
 export type PlatformAdminUser = { id: string; email: string; status: string; createdAt: string; lastLogin: string | null; failedLogins30d: number; activeSessions: number; googleConnected: boolean; memberships: Array<{ tenantId: string; workspace: string; role: string }> };
+export type PlatformAdminPayment = { id: string; tenant_id: string; workspace: string; owner_email: string | null; plan_key: "starter" | "business"; amount: number; currency: "INR"; status: "created" | "paid" | "refunded"; created_at: string; paid_at: string | null; period_start: string | null; period_end: string | null; razorpay_order_id: string; razorpay_payment_id: string | null };
+export type PlatformAdminPaymentSummary = { captured_amount: string; paid_count: number; pending_count: number; refunded_count: number };
 
 export type TeamMember = {
   id: string; userId?: string; canEdit?: boolean; name: string; email: string; mobile: string | null;
@@ -216,6 +218,7 @@ export function createAuthClient(options?: {
   platformAdminUsers(filters?: { q?: string; limit?: number; offset?: number }): Promise<PlatformAdminUser[]>;
   platformAdminUpgradeRequests(filters?: { q?: string; status?: string; limit?: number; offset?: number }): Promise<UpgradeRequest[]>;
   platformAdminActivity(filters?: { limit?: number; offset?: number }): Promise<Array<{ id: string; admin_user_id: string; admin_email: string; tenant_id: string | null; workspace: string | null; action: string; entity_type: string; entity_id: string | null; details: Record<string, unknown>; occurred_at: string }>>;
+  platformAdminPayments(filters?: { q?: string; status?: string; from?: string; to?: string; limit?: number; offset?: number }): Promise<{ payments: PlatformAdminPayment[]; summary: PlatformAdminPaymentSummary }>;
   platformAdminSetPlan(tenantId: string, planKey: PlanTier["key"]): Promise<{ plan: string }>;
   platformAdminUpdateUpgradeRequest(requestId: string, status: UpgradeRequest["status"], adminNotes?: string): Promise<{ id: string; status: string; adminNotes: string }>;
   transfers(tenantId: string): Promise<{ transfers: StockTransfer[]; hasMore: boolean }>;
