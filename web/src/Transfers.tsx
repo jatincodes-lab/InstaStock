@@ -82,6 +82,7 @@ export default function Transfers({ tenantId, warehouses }: { tenantId: string; 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [mobileCreateOpen, setMobileCreateOpen] = useState(false);
   const [source, setSource] = useState("");
   const [destination, setDestination] = useState("");
   const [snapshot, setSnapshot] = useState<StockOnHandSnapshot | null>(null);
@@ -243,12 +244,15 @@ export default function Transfers({ tenantId, warehouses }: { tenantId: string; 
   return <div className="transfers-page">
     <header className="dash-page-heading transfer-page-heading">
       <div><h1>Stock transfers</h1><p>Move stock between your warehouses. Drafts don’t change stock until shipped.</p></div>
-      <Button variant="ghost" className="transfer-refresh" onClick={() => void reload()} aria-label="Refresh transfers"><RefreshCw size={14} />Refresh</Button>
+      <div className="transfer-page-actions">
+        <Button variant="ghost" className="transfer-refresh" onClick={() => void reload()} aria-label="Refresh transfers"><RefreshCw size={14} /><span>Refresh</span></Button>
+        <Button variant="unstyled" type="button" className="transfer-mobile-create-toggle" onClick={() => setMobileCreateOpen((open) => !open)} aria-label={mobileCreateOpen ? "Close new transfer form" : "New transfer"} aria-expanded={mobileCreateOpen} aria-controls="transfer-create" disabled={saving && mobileCreateOpen} title={mobileCreateOpen ? "Close new transfer form" : "New transfer"}>{mobileCreateOpen ? <X size={18} /> : <Plus size={18} />}</Button>
+      </div>
     </header>
 
     {error && <div className="transfer-error" role="alert">{error}<Button variant="unstyled" type="button" onClick={() => setError("")}>Dismiss</Button></div>}
 
-    <section className="dash-card transfer-create">
+    <section id="transfer-create" className={`dash-card transfer-create${mobileCreateOpen ? " is-mobile-open" : ""}`}>
       <div className="transfer-create-heading"><h2><Plus size={16} />New transfer</h2><span>Draft until shipped</span></div>
       <form onSubmit={create}>
         <div className="transfer-location-fields">
