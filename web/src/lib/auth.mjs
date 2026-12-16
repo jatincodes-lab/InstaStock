@@ -955,9 +955,7 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
     },
 
     async logout() {
-      const token = readCsrf();
-      if (!token || !TOKEN.test(token)) throw new AuthError(0, "csrf_unavailable");
-      await request("/logout", { method: "POST", csrfToken: token });
+      await request("/logout", { method: "POST", csrfToken: await csrfToken() });
     },
 
     async requestPasswordReset(email) {

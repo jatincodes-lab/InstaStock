@@ -207,6 +207,7 @@ export default function App() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
   const [loginErrors, setLoginErrors] = useState<{ email?: string; password?: string }>({});
+  const [signOutError, setSignOutError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [pending, setPending] = useState(false);
@@ -399,6 +400,7 @@ export default function App() {
   async function signOut() {
     setPending(true);
     setMessage("");
+    setSignOutError("");
     try {
       await auth.logout();
       setSession(null);
@@ -407,7 +409,10 @@ export default function App() {
       setPassword("");
       setScreen("signin");
       window.history.replaceState(null, "", "/?screen=signin");
-    } catch (error) { setMessage(errorMessage(error, "logout")); }
+    } catch (error) {
+      if (workspace) setSignOutError(errorMessage(error, "logout"));
+      else setMessage(errorMessage(error, "logout"));
+    }
     finally { setPending(false); }
   }
 
@@ -427,7 +432,7 @@ export default function App() {
   if (session?.user.mustChangePassword) return <FirstLoginPasswordScreen email={session.user.email} />;
   if (screen === "notfound") return <RecoveryScreen kind="notfound" onHome={returnHome} />;
   if (screen === "restricted") return <RecoveryScreen kind="restricted" onHome={returnHome} />;
-  if (workspace && session) return <ConfirmDialogProvider><Dashboard key={workspace.tenantId} workspace={workspace} onSignOut={signOut} onBusinessNameChange={(businessName) => {
+  if (workspace && session) return <ConfirmDialogProvider><Dashboard key={workspace.tenantId} workspace={workspace} onSignOut={signOut} signingOut={pending} signOutError={signOutError} onBusinessNameChange={(businessName) => {
     const tenantId = workspace.tenantId;
     setWorkspace((current) => current?.tenantId === tenantId ? { ...current, businessName } : current);
     setSession((current) => current && { ...current, memberships: current.memberships.map((membership) =>
