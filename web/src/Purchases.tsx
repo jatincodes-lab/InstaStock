@@ -1,6 +1,6 @@
 import { ContentSkeleton } from "./components/ui/skeleton";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Eye, Package, Pencil, Plus, Truck } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Eye, Filter, Package, Pencil, Plus, Truck, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { useConfirmDialog } from "./components/ConfirmDialog";
 import { Input } from "./components/ui/input";
@@ -66,6 +66,7 @@ export default function Purchases({ csvActions, orders, total, filters, loading,
   const [receiveInput, setReceiveInput] = useState<PurchaseReceiptInput>({ idempotencyKey: "", businessDate: dateToday(), supplierReference: "", lines: [] });
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -181,8 +182,8 @@ export default function Purchases({ csvActions, orders, total, filters, loading,
   const statusOptions: PurchaseStatus[] = ["draft", "confirmed", "partially_received", "closed", "cancelled"];
 
   return <>
-    <div className="dash-page-heading purchase-heading"><div><p className="dash-eyebrow">SUPPLIER WORKFLOW</p><h1>Purchases</h1><p>Create supplier orders and record stock as deliveries arrive.</p></div><div className="product-heading-actions">{csvActions}<Button onClick={openNew} disabled={!products.length || !warehouses.length}><Plus size={15} />New purchase order</Button></div></div>
-    <div className="purchase-filters"><label><span>Status</span><select value={filters.status} onChange={(event) => onFilter({ ...filters, status: event.target.value as PurchaseFilters["status"], offset: 0 })}><option value="all">All orders</option><option value="open">To receive</option>{statusOptions.map((status) => <option key={status} value={status}>{displayStatus(status)}</option>)}</select></label><span className="purchase-count">{total} {total === 1 ? "order" : "orders"}</span></div>
+    <div className="dash-page-heading purchase-heading"><div><p className="dash-eyebrow">SUPPLIER WORKFLOW</p><h1>Purchases</h1><p>Create supplier orders and record stock as deliveries arrive.</p></div><div className="product-heading-actions purchase-heading-actions">{csvActions}<Button type="button" variant="outline" className={`purchase-filter-toggle${mobileFiltersOpen ? " is-open" : ""}`} onClick={() => setMobileFiltersOpen((open) => !open)} aria-label={mobileFiltersOpen ? "Close purchase filters" : "Filter purchase orders"} title={mobileFiltersOpen ? "Close purchase filters" : "Filter purchase orders"} aria-expanded={mobileFiltersOpen} aria-controls="purchase-filters">{mobileFiltersOpen ? <X size={17} /> : <Filter size={17} />}{filters.status !== "all" && <span className="purchase-filter-indicator" aria-hidden="true" />}</Button><Button className="purchase-mobile-action purchase-new-action" onClick={openNew} disabled={!products.length || !warehouses.length} aria-label="New purchase order" title="New purchase order"><Plus size={17} /><span>New purchase order</span></Button></div></div>
+    <div id="purchase-filters" className={`purchase-filters${mobileFiltersOpen ? " is-open" : ""}`}><label><span>Status</span><select value={filters.status} onChange={(event) => onFilter({ ...filters, status: event.target.value as PurchaseFilters["status"], offset: 0 })}><option value="all">All orders</option><option value="open">To receive</option>{statusOptions.map((status) => <option key={status} value={status}>{displayStatus(status)}</option>)}</select></label><span className="purchase-count">{total} {total === 1 ? "order" : "orders"}</span></div>
     {loadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load purchases</h2><p>{loadError}</p><Button variant="ghost" onClick={onReload}>Try again</Button></section> : loading ? <ContentSkeleton label="Loading purchase orders" layout="table" rows={5} /> : orders.length === 0 ? <section className="dash-card purchase-empty"><Truck size={29} /><h2>No purchase orders yet</h2><p>Start a supplier order to track expected and received stock.</p><Button onClick={openNew} disabled={!products.length || !warehouses.length}><Plus size={15} />Create purchase order</Button></section> : <>
       <section className="purchase-list" aria-label="Purchase orders">{orders.map((order) => <article className="dash-card purchase-card" key={order.id}>
         <div className="purchase-card-icon"><Package size={17} /></div><div className="purchase-card-main"><strong>{order.orderNumber}</strong><span>{order.supplier.name}</span></div>
