@@ -1,6 +1,6 @@
 import { ContentSkeleton } from "./components/ui/skeleton";
 import { usePlanLimits } from "./PlanLimits";
-import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Check, KeyRound, Mail, MailPlus, PencilLine, Plus, RefreshCw, Search, ShieldCheck, Trash2, Users, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -98,6 +98,8 @@ export default function TeamManagement({ tenantId, locations }: { tenantId: stri
   const [activeTab, setActiveTab] = useState<TeamTab>("members");
   const [createOpen, setCreateOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const searchToggleRef = useRef<HTMLButtonElement>(null);
   const [fallbackInvite, setFallbackInvite] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", mobile: "", password: "", role: "viewer", branches: [] as string[], warehouses: [] as string[] });
   const [selectedRole, setSelectedRole] = useState("");
@@ -266,18 +268,45 @@ export default function TeamManagement({ tenantId, locations }: { tenantId: stri
 
   const activeCount = data.members.filter((member) => member.status === "active").length;
   const canSeeAdminTabs = data.canManage;
+  const currentTab = canSeeAdminTabs ? activeTab : "members";
+  const searchLabel = mobileSearchOpen ? "Close member search" : "Search team members";
   const tabs: Array<{ key: TeamTab; label: string; count?: number }> = [
     { key: "members", label: "Members", count: data.members.length },
     ...(canSeeAdminTabs ? [{ key: "roles" as const, label: "Roles and access" }, { key: "invitations" as const, label: "Invitations", count: invitations.filter((item) => item.status === "pending").length }] : []),
   ];
 
   return <div className="team-management-page">
-    <header className="team-page-heading"><div><p className="dash-eyebrow">WORKSPACE ACCESS</p><h1>Team</h1><p>Add staff and control what each person can use.</p></div><div className="team-page-actions"><span className="team-count"><Users size={15} /><strong>{activeCount}</strong> active</span>{data.canManage && <Button id="team-add-member" onClick={() => { if (!blocked("teamMembers")) { setError(""); setCreateOpen(true); } }}><Plus size={16} />Add team member</Button>}</div></header>
-    <nav className="team-tabs" aria-label="Team sections" role="tablist">{tabs.map((tab) => <Button variant="unstyled" key={tab.key} className="team-tab" type="button" role="tab" aria-selected={activeTab === tab.key} onClick={() => { setActiveTab(tab.key); setError(""); }}>{tab.label}{tab.count !== undefined && <span>{tab.count}</span>}</Button>)}</nav>
+    <header className="team-page-heading">
+      <div><p className="dash-eyebrow">WORKSPACE ACCESS</p><h1>Team</h1><p>Add staff and control what each person can use.</p></div>
+      <div className="team-page-actions">
+        <span className="team-count team-heading-count"><Users size={15} aria-hidden="true" /><strong>{activeCount}</strong> active</span>
+        {currentTab === "members" && <Button ref={searchToggleRef} type="button" variant="outline" className="team-mobile-action team-search-toggle"
+          aria-label={search.trim() ? `${searchLabel} (search active)` : searchLabel} title={searchLabel}
+          aria-controls="team-member-search" aria-expanded={mobileSearchOpen} onClick={() => setMobileSearchOpen((open) => !open)}>
+          {mobileSearchOpen ? <X size={17} aria-hidden="true" /> : <Search size={17} aria-hidden="true" />}
+          {search.trim() && <span className="team-search-indicator" aria-hidden="true" />}
+        </Button>}
+        <Button type="button" variant="outline" className="team-mobile-action" aria-label="Refresh team" title="Refresh team" onClick={() => void reload()} disabled={loading || Boolean(busy)}>
+          <RefreshCw size={17} aria-hidden="true" />
+        </Button>
+        {data.canManage && <Button id="team-add-member" type="button" aria-label="Add team member" title="Add team member" onClick={() => { if (!blocked("teamMembers")) { setError(""); setCreateOpen(true); } }}><Plus size={16} aria-hidden="true" /><span>Add team member</span></Button>}
+      </div>
+    </header>
+    <nav className="team-tabs" aria-label="Team sections" role="tablist">{tabs.map((tab) => <Button variant="unstyled" key={tab.key} className="team-tab" type="button" role="tab" aria-selected={currentTab === tab.key} onClick={() => { setActiveTab(tab.key); setError(""); }}>{tab.label}{tab.count !== undefined && <span>{tab.count}</span>}</Button>)}</nav>
     {error && <p className="team-feedback is-error" role="alert">{error}</p>}{message && <p className="team-feedback" role="status">{message}</p>}
 
-    {activeTab === "members" && <section className="team-tab-content" role="tabpanel" aria-label="Members">
-      <div className="team-list-toolbar"><label className="team-search"><Search size={15} /><Input type="search" aria-label="Search team members" placeholder="Search by name, email or mobile" value={search} onChange={(event) => setSearch(event.target.value)} /></label><Button variant="ghost" size="icon" aria-label="Refresh team" onClick={() => void reload()} disabled={Boolean(busy)}><RefreshCw size={15} /></Button></div>
+    {currentTab === "members" && <section className="team-tab-content" role="tabpanel" aria-label="Members">
+      <div className={`team-list-toolbar${mobileSearchOpen ? " is-search-open" : ""}`}>
+        <span className="team-count team-list-count"><Users size={15} aria-hidden="true" /><strong>{activeCount}</strong> active</span>
+        <label id="team-member-search" className="team-search"><Search size={15} aria-hidden="true" /><Input type="search" aria-label="Search team members" placeholder="Search by name, email or mobile" value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => {
+          if (event.key === "Escape" && mobileSearchOpen && searchToggleRef.current?.getClientRects().length) {
+            event.preventDefault();
+            setMobileSearchOpen(false);
+            searchToggleRef.current.focus();
+          }
+        }} /></label>
+        <Button variant="ghost" size="icon" aria-label="Refresh team" onClick={() => void reload()} disabled={Boolean(busy)}><RefreshCw size={15} /></Button>
+      </div>
       <div className="team-table-wrap"><table className="team-table"><thead><tr><th>Member</th><th>Mobile</th><th>Role</th><th>Access</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>{visibleMembers.map((member) => <Fragment key={member.id}>
           <tr className={`team-table-row ${member.status === "active" ? "" : `is-${member.status}`}`}>
@@ -302,7 +331,7 @@ export default function TeamManagement({ tenantId, locations }: { tenantId: stri
       <p className="team-table-caption">Showing {visibleMembers.length} of {data.members.length} members</p>
     </section>}
 
-    {activeTab === "roles" && canSeeAdminTabs && <section className="team-role-layout" role="tabpanel" aria-label="Roles and access">
+    {currentTab === "roles" && <section className="team-role-layout" role="tabpanel" aria-label="Roles and access">
       <aside className="team-role-sidebar"><p className="team-side-caption">ROLES</p>{roleRows.map((role) => <Button variant="unstyled" key={role.key} type="button" className={`team-role-choice ${currentRole?.key === role.key ? "is-selected" : ""}`} aria-current={currentRole?.key === role.key ? "true" : undefined} onClick={() => setSelectedRole(role.key)}><strong>{role.name}</strong><small>{role.protected ? "Full access · locked" : `${role.permissions.length} permissions`}</small></Button>)}</aside>
       <div className="team-role-main">
         <div className="team-role-heading"><div><h2>{currentRole?.name}</h2><p>{currentRole?.protected ? "Owner access is protected across the workspace." : "Decide what this role can see and do. Changes apply to every member with this role."}</p></div><span className="team-permission-count">{currentRole?.permissions.length || 0} permissions enabled</span></div>
@@ -317,7 +346,7 @@ export default function TeamManagement({ tenantId, locations }: { tenantId: stri
       </div>
     </section>}
 
-    {activeTab === "invitations" && canSeeAdminTabs && <section className="team-tab-content" role="tabpanel" aria-label="Invitations">
+    {currentTab === "invitations" && <section className="team-tab-content" role="tabpanel" aria-label="Invitations">
       <div className="team-invitation-heading"><div><h2>Existing account invitations</h2><p>Invite an existing StockSpace user to this workspace without changing their password.</p></div><MailPlus size={19} /></div>
       {invitations.length ? <div className="team-invitation-list">{invitations.map((invitation) => <article className="team-invitation-row" key={invitation.id}><span className="team-invitation-icon"><Mail size={16} /></span><div><strong>{invitation.email}</strong><small>{invitation.role.replaceAll("_", " ")} · {invitation.status}{invitation.status === "pending" || invitation.status === "expired" ? ` · expires ${new Date(invitation.expiresAt).toLocaleDateString()}` : ""}</small></div>{(invitation.status === "pending" || invitation.status === "expired") && <div className="team-invitation-actions"><Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => void inviteAction(invitation, "resend")}>{busy === `resend:${invitation.id}` ? "Sending…" : "Resend"}</Button><Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => void inviteAction(invitation, "revoke")}>{busy === `revoke:${invitation.id}` ? "Revoking…" : "Revoke"}</Button></div>}</article>)}</div> : <div className="team-empty"><MailPlus size={24} /><strong>No invitations yet</strong><span>Invitations to existing accounts will appear here.</span></div>}
     </section>}
