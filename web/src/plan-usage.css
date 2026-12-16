@@ -383,12 +383,18 @@
 .plan-choice-dialog {
   --checkout-top: clamp(16px, 6dvh, 54px);
   width: min(1080px, calc(100% - 40px));
-  padding: 44px 48px 34px;
-  border-radius: 30px;
+  padding: 28px 36px 22px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
+.plan-choice-dialog > h2, .plan-choice-dialog > h2 + p { display: none; }
 .plan-choice-dialog > h2, .plan-choice-dialog > p { margin-right: 60px; }
 .plan-choice-dialog > p { margin-top: 9px; }
-.plan-choice-dialog .plan-usage-options { margin-top: 25px; gap: 18px; }
+.plan-choice-dialog .plan-usage-options { margin-top: 0; gap: 18px; }
 .plan-choice-dialog .plan-usage-option { background: #fff; }
 .plan-choice-dialog .plan-usage-option--preferred { border-color: var(--plan-blue); }
 .plan-choice-dialog .plan-usage-fit { font-size: 14px; }
@@ -471,8 +477,9 @@
   .plan-billing-sheet-handle { display: block; width: 40px; height: 4px; margin: 0 auto 15px; border-radius: 2px; background: #adb7af; }
   .plan-choice-dialog, .plan-history-dialog { inset: auto 0 0; width: 100%; max-width: none; margin: 0; }
   .plan-choice-dialog { max-height: min(93dvh, 100dvh); }
+  .plan-billing-dialog.plan-choice-dialog { padding: 28px 18px calc(18px + env(safe-area-inset-bottom)); }
   .plan-choice-dialog > h2, .plan-choice-dialog > p { margin-right: 0; }
-  .plan-choice-dialog .plan-usage-options { margin-top: 19px; gap: 12px; }
+  .plan-choice-dialog .plan-usage-options { margin-top: 0; gap: 12px; }
   .plan-choice-dialog .plan-usage-option { padding: 16px; }
   .plan-choice-dialog .plan-usage-option--preferred { padding: 15px; }
   .plan-history-dialog { max-height: 90dvh; }
