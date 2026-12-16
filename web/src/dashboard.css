@@ -278,3 +278,25 @@ table{font-family:'Inter Variable',Inter,Arial,sans-serif;font-size:13px;font-va
     display: none;
   }
 }
+
+.opening-stock-heading-actions{display:none}
+@media(max-width:520px){
+  .dash-page-heading.opening-stock-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;column-gap:8px;row-gap:5px;margin-bottom:14px}
+  .opening-stock-heading>div:first-child{display:contents}
+  .opening-stock-heading h1{grid-column:1;grid-row:1;min-width:0;margin:0;font-size:18px;line-height:1.2;letter-spacing:-.5px;white-space:nowrap}
+  .opening-stock-heading>div:first-child>p:last-child{grid-column:1/-1;grid-row:2;min-width:0;margin:0;font-size:13px;line-height:1.4}
+  .opening-stock-heading-actions{grid-column:2;grid-row:1;display:flex;align-items:center;gap:6px}
+  .opening-stock-heading-actions .opening-stock-mobile-toggle{position:relative;display:grid;place-items:center;box-sizing:border-box;width:42px;min-width:42px;height:42px;min-height:42px;aspect-ratio:1;margin:0;padding:0;border-radius:8px}
+  .opening-stock-heading-actions .opening-stock-mobile-toggle svg{width:16px;height:16px;flex:none}
+  .opening-stock-heading-actions .opening-stock-mobile-toggle.is-open{border-color:#b7c7ff;background:#edf2ff;color:#315dfb}
+  .opening-stock-search-indicator{position:absolute;top:6px;right:6px;width:7px;height:7px;border:1px solid #fff;border-radius:50%;background:#315dfb}
+  .opening-stock-page-location{display:none;margin:0 0 12px;padding:12px;gap:9px}
+  .opening-stock-page-location.is-open{display:flex}
+  .opening-stock-page-location>div{flex:1;min-width:0}
+  .opening-stock-page-location strong{overflow:visible;line-height:1.35;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}
+  .opening-stock-count{max-width:96px;white-space:normal;text-align:right;line-height:1.35}
+  .opening-stock-search{display:none;width:100%;height:44px;margin:0 0 12px}
+  .opening-stock-search.is-open{display:flex}
+  .opening-stock-search .input{font-size:14px}
+  .opening-stock-savebar .button{min-height:42px}
+}

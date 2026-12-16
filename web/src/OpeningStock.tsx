@@ -1,5 +1,5 @@
-import { Fragment, useMemo, useState, type FormEvent } from "react";
-import { ChevronDown, ClipboardList, Plus, Search, Trash2 } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { ChevronDown, ClipboardList, Info, Plus, Search, Trash2, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { type Product, type ProductStock } from "./ProductCatalog";
@@ -18,6 +18,9 @@ function makeRow(productId: string, stock?: ProductStock): OpeningRow {
 
 export default function OpeningStock({ products, snapshot, warehouseId, branchName, warehouseName, onSave, onAddProducts, onReload, onDirtyChange }: { products: Product[]; snapshot: OpeningStockSnapshot; warehouseId: string; branchName: string; warehouseName: string; onSave: (input: OpeningStockRequest) => Promise<OpeningStockSnapshot & { documentId: string; documentNumber: string }>; onAddProducts: () => void; onReload: () => void; onDirtyChange: (dirty: boolean) => void }) {
   const [query, setQuery] = useState("");
+  const [locationInfoOpen, setLocationInfoOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [rows, setRows] = useState<OpeningRow[]>(() => products.flatMap((product) => {
     const current = snapshot.stocks.filter((stock) => stock.productId === product.id && stock.warehouseId === warehouseId);
     return current.length ? current.map((stock) => makeRow(product.id, stock)) : [makeRow(product.id)];
@@ -37,6 +40,9 @@ export default function OpeningStock({ products, snapshot, warehouseId, branchNa
     const term = query.trim().toLowerCase();
     return term ? products.filter((product) => `${product.name} ${product.sku}`.toLowerCase().includes(term)) : products;
   }, [products, query]);
+  useEffect(() => {
+    if (mobileSearchOpen) searchInputRef.current?.focus();
+  }, [mobileSearchOpen]);
 
   function update(rowId: string, field: keyof OpeningRow, value: string) {
     setRows((current) => current.map((row) => row.id === rowId ? { ...row, [field]: value } : row));
@@ -122,9 +128,9 @@ export default function OpeningStock({ products, snapshot, warehouseId, branchNa
   }
 
   return <>
-    <div className="dash-page-heading product-heading"><div><p className="dash-eyebrow">INVENTORY</p><h1>Opening stock</h1><p>Record what you already have at this location.</p></div></div>
-    <div className="opening-stock-page-location"><span className="opening-stock-location-icon"><ClipboardList size={17} /></span><div><small>STOCK LOCATION</small><strong>{branchName} · {warehouseName}</strong></div><span className="opening-stock-count">{recordedProducts} of {products.length} already stocked</span></div>
-    {products.length > 0 && <label className="product-search"><Search size={16} /><Input aria-label="Search products" placeholder="Search products or SKU" value={query} onChange={(event) => setQuery(event.target.value)} /></label>}
+    <div className="dash-page-heading product-heading opening-stock-heading"><div><p className="dash-eyebrow">INVENTORY</p><h1>Opening stock</h1><p>Record what you already have at this location.</p></div><div className="opening-stock-heading-actions"><Button type="button" variant="outline" className={`opening-stock-mobile-toggle${locationInfoOpen ? " is-open" : ""}`} aria-label={locationInfoOpen ? "Hide stock location" : "Show stock location"} title={locationInfoOpen ? "Hide stock location" : "Show stock location"} aria-expanded={locationInfoOpen} aria-controls="opening-stock-location-card" onClick={() => setLocationInfoOpen((open) => !open)}>{locationInfoOpen ? <X size={16} /> : <Info size={16} />}</Button>{products.length > 0 && <Button type="button" variant="outline" className={`opening-stock-mobile-toggle${mobileSearchOpen ? " is-open" : ""}`} aria-label={mobileSearchOpen ? "Close product search" : "Search products"} title={mobileSearchOpen ? "Close product search" : "Search products"} aria-expanded={mobileSearchOpen} aria-controls="opening-stock-search" onClick={() => setMobileSearchOpen((open) => !open)}>{mobileSearchOpen ? <X size={16} /> : <Search size={16} />}{query.trim() && <span className="opening-stock-search-indicator" aria-hidden="true" />}</Button>}</div></div>
+    <div id="opening-stock-location-card" className={`opening-stock-page-location${locationInfoOpen ? " is-open" : ""}`}><span className="opening-stock-location-icon"><ClipboardList size={17} /></span><div><small>STOCK LOCATION</small><strong>{branchName} · {warehouseName}</strong></div><span className="opening-stock-count">{recordedProducts} of {products.length} already stocked</span></div>
+    {products.length > 0 && <label id="opening-stock-search" className={`product-search opening-stock-search${mobileSearchOpen ? " is-open" : ""}`}><Search size={16} /><Input ref={searchInputRef} aria-label="Search products" placeholder="Search products or SKU" value={query} onChange={(event) => setQuery(event.target.value)} /></label>}
     {products.length === 0 ? <section className="dash-card opening-stock-empty"><span className="empty-illustration"><ClipboardList size={25} /></span><h2>Add products first</h2><p>Once your products are in the catalog, you can enter their starting quantities here.</p><Button type="button" variant="ghost" onClick={onAddProducts}>Go to products</Button></section> : filtered.length === 0 ? <section className="dash-card product-no-results"><h2>No matching products</h2><p>Try another name or SKU.</p></section> : <form onSubmit={save}>
       <div className="opening-product-list">{filtered.map((product) => {
         const productRows = rows.filter((row) => row.productId === product.id);
