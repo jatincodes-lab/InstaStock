@@ -1,6 +1,6 @@
 import { ContentSkeleton } from "./components/ui/skeleton";
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Archive, ChevronDown, ChevronRight, Ellipsis, FolderTree, Pencil, Plus, RotateCcw, Search, X } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, Ellipsis, Filter, FolderTree, Pencil, Plus, RotateCcw, Search, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
@@ -33,6 +33,7 @@ export default function Categories({ categories, canManage, loading, loadError, 
 }) {
   const { confirm } = useConfirmDialog();
   const [query, setQuery] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [typeFilter, setTypeFilter] = useState<"all" | "category" | "subcategory">("all");
   const [statusFilter, setStatusFilter] = useState<"active" | "archived" | "all">("active");
   const [page, setPage] = useState(0);
@@ -45,12 +46,35 @@ export default function Categories({ categories, canManage, loading, loadError, 
   const [pageError, setPageError] = useState("");
   const [saving, setSaving] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const filterPanelRef = useRef<HTMLDivElement>(null);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
+  const filterSearchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (dialogOpen && dialog && !dialog.open) dialog.showModal();
     if (!dialogOpen && dialog?.open) dialog.close();
   }, [dialogOpen]);
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    filterSearchRef.current?.focus();
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !filterPanelRef.current?.contains(event.target)) setFiltersOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setFiltersOpen(false);
+        filterButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [filtersOpen]);
 
   const roots = useMemo(() => categories.filter((category) => category.parentId === null), [categories]);
   const childrenByParent = useMemo(() => {
@@ -70,6 +94,7 @@ export default function Categories({ categories, canManage, loading, loadError, 
       return rootMatches || childMatches.length > 0;
     });
   }, [roots, childrenByParent, query, statusFilter, typeFilter]);
+  const activeFilterCount = Number(Boolean(query.trim())) + Number(typeFilter !== "all") + Number(statusFilter !== "active");
   const pageCount = Math.max(1, Math.ceil(filteredRoots.length / PAGE_SIZE));
   const pageRoots = filteredRoots.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   useEffect(() => setPage((current) => Math.min(current, pageCount - 1)), [pageCount]);
@@ -119,8 +144,10 @@ export default function Categories({ categories, canManage, loading, loadError, 
   };
 
   return <>
-    <div className="dash-page-heading categories-heading"><div><p className="dash-eyebrow">INVENTORY</p><h1>Categories</h1><p>Organise products into categories and subcategories so they are easy to find and report on.</p></div>{canManage && <Button onClick={() => beginCreate()} disabled={loading}><Plus size={15} />Add category</Button>}</div>
-    <div className="categories-toolbar"><label className="categories-search"><Search size={15} /><Input aria-label="Search categories" placeholder="Search categories" value={query} onChange={(event) => { setQuery(event.target.value); setPage(0); }} /></label><label className="categories-filter"><span className="sr-only">Category type</span><select aria-label="Category type" value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value as typeof typeFilter); setPage(0); }}><option value="all">All categories</option><option value="category">Categories</option><option value="subcategory">Subcategories</option></select></label><label className="categories-filter"><span className="sr-only">Category status</span><select aria-label="Category status" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as typeof statusFilter); setPage(0); }}><option value="active">Active</option><option value="archived">Archived</option><option value="all">All statuses</option></select></label></div>
+    <div className="categories-page-toolbar" ref={filterPanelRef}>
+      <div className="dash-page-heading categories-heading"><div><p className="dash-eyebrow">INVENTORY</p><h1>Categories</h1><p>Organise products into categories and subcategories so they are easy to find and report on.</p></div><div className="categories-heading-actions"><Button ref={filterButtonRef} type="button" variant="outline" className="categories-filter-toggle" aria-label={activeFilterCount ? `Filters, ${activeFilterCount} active` : "Filters"} aria-expanded={filtersOpen} aria-controls="categories-filter-panel" aria-haspopup="dialog" title="Filters" onClick={() => setFiltersOpen((open) => !open)}><Filter size={15} /><span className="categories-action-label">Filters</span>{activeFilterCount > 0 && <span className="categories-filter-count" aria-hidden="true">{activeFilterCount}</span>}</Button>{canManage && <Button type="button" className="categories-mobile-action" aria-label="Add category" title="Add category" onClick={() => beginCreate()} disabled={loading}><Plus size={15} /><span className="categories-action-label">Add category</span></Button>}</div></div>
+      <div id="categories-filter-panel" className={`categories-toolbar${filtersOpen ? " is-open" : ""}`} role={filtersOpen ? "dialog" : undefined} aria-labelledby="categories-filter-title"><div className="categories-filter-heading"><strong id="categories-filter-title">Filter categories</strong>{activeFilterCount > 0 && <Button type="button" variant="link" onClick={() => { setQuery(""); setTypeFilter("all"); setStatusFilter("active"); setPage(0); }}>Clear</Button>}</div><label className="categories-search"><Search size={15} /><Input ref={filterSearchRef} aria-label="Search categories" placeholder="Search categories" value={query} onChange={(event) => { setQuery(event.target.value); setPage(0); }} /></label><label className="categories-filter"><span className="sr-only">Category type</span><select aria-label="Category type" value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value as typeof typeFilter); setPage(0); }}><option value="all">All categories</option><option value="category">Categories</option><option value="subcategory">Subcategories</option></select></label><label className="categories-filter"><span className="sr-only">Category status</span><select aria-label="Category status" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value as typeof statusFilter); setPage(0); }}><option value="active">Active</option><option value="archived">Archived</option><option value="all">All statuses</option></select></label></div>
+    </div>
     {pageError && <p className="product-error" role="alert">{pageError}</p>}
     {loadError ? <section className="dash-card categories-state" role="alert"><h2>Could not load categories</h2><p>{loadError}</p><Button variant="ghost" onClick={onReload}>Try again</Button></section> : loading ? <ContentSkeleton label="Loading categories" layout="table" rows={4} /> : filteredRoots.length === 0 ? <section className="dash-card categories-state"><FolderTree size={27} /><h2>{categories.length ? "No matching categories" : "No categories yet"}</h2><p>{categories.length ? "Try changing the search or filters." : "Create categories to make products easier to organise."}</p>{canManage && categories.length === 0 && <Button onClick={() => beginCreate()}><Plus size={15} />Add category</Button>}</section> : <>
       <div className="categories-table-wrap"><table className="categories-table"><thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Products</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody>{pageRoots.map((root) => {
