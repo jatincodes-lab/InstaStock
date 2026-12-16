@@ -40,7 +40,7 @@ const taxLabels: Record<Exclude<TaxTreatment, "">, string> = {
   "non-gst": "Non-GST",
 };
 
-export default function ProductCatalog({ readOnly = false, csvTenantId, products, units, categories, categoriesLoading, categoriesLoadError, onReloadCategories, onAdd, onImport, onUpdate, onDelete, loading, loadError, onReload, warehouseId, branchName, warehouseName, locationLabels }: { readOnly?: boolean; csvTenantId?: string; products: Product[]; units: ProductUnit[]; categories: ProductCategory[]; categoriesLoading: boolean; categoriesLoadError: string; onReloadCategories: () => void; onAdd: (input: { sku: string; name: string; unit: string; trackBatches: boolean; categoryId: string | null; taxTreatment?: Exclude<TaxTreatment, "">; hsnCode?: string; gstRate?: number; cess?: number }) => Promise<Product>; onImport: (input: { idempotencyKey: string; rows: ProductImportPayloadRow[]; unitDefinitions: ProductImportUnitDefinition[] }) => Promise<{ importedCount: number; replayed: boolean }>; onUpdate: (productId: string, input: ProductUpdateInput) => Promise<void>; onDelete: (productId: string) => Promise<void>; loading: boolean; loadError: string; onReload: () => void; warehouseId: string; branchName: string; warehouseName: string; locationLabels: Record<string, string> }) {
+export default function ProductCatalog({ readOnly = false, initialAction = null, onInitialActionHandled, csvTenantId, products, units, categories, categoriesLoading, categoriesLoadError, onReloadCategories, onAdd, onImport, onUpdate, onDelete, loading, loadError, onReload, warehouseId, branchName, warehouseName, locationLabels }: { readOnly?: boolean; initialAction?: "add" | "import" | null; onInitialActionHandled?: () => void; csvTenantId?: string; products: Product[]; units: ProductUnit[]; categories: ProductCategory[]; categoriesLoading: boolean; categoriesLoadError: string; onReloadCategories: () => void; onAdd: (input: { sku: string; name: string; unit: string; trackBatches: boolean; categoryId: string | null; taxTreatment?: Exclude<TaxTreatment, "">; hsnCode?: string; gstRate?: number; cess?: number }) => Promise<Product>; onImport: (input: { idempotencyKey: string; rows: ProductImportPayloadRow[]; unitDefinitions: ProductImportUnitDefinition[] }) => Promise<{ importedCount: number; replayed: boolean }>; onUpdate: (productId: string, input: ProductUpdateInput) => Promise<void>; onDelete: (productId: string) => Promise<void>; loading: boolean; loadError: string; onReload: () => void; warehouseId: string; branchName: string; warehouseName: string; locationLabels: Record<string, string> }) {
   const [creating, setCreating] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -57,6 +57,7 @@ export default function ProductCatalog({ readOnly = false, csvTenantId, products
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [saving, setSaving] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const launchHandled = useRef(false);
   const [taxEditing, setTaxEditing] = useState<Product>(); const [skuEdit, setSkuEdit] = useState(""); const [nameEdit, setNameEdit] = useState(""); const [unitEdit, setUnitEdit] = useState("Piece"); const [trackBatchesEdit, setTrackBatchesEdit] = useState(false); const [reorderPointEdit, setReorderPointEdit] = useState(""); const [categoryIdEdit, setCategoryIdEdit] = useState(""); const [taxTreatmentEdit, setTaxTreatmentEdit] = useState<TaxTreatment>(""); const [hsnCodeEdit, setHsnCodeEdit] = useState(""); const [gstRateEdit, setGstRateEdit] = useState(""); const [cessEdit, setCessEdit] = useState(""); const [taxError, setTaxError] = useState(""); const [taxSaving, setTaxSaving] = useState(false); const taxDialogRef = useRef<HTMLDialogElement>(null);
   const [deletingProduct, setDeletingProduct] = useState<Product>(); const [deleteError, setDeleteError] = useState(""); const [deleting, setDeleting] = useState(false); const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const unitOptions = units.length ? units : [
@@ -101,6 +102,15 @@ export default function ProductCatalog({ readOnly = false, csvTenantId, products
     setCategoryId("");
     setCreating(true);
   }
+
+  useEffect(() => {
+    if (!initialAction) { launchHandled.current = false; return; }
+    if (launchHandled.current) return;
+    launchHandled.current = true;
+    if (initialAction === "add") beginCreate();
+    else setImportOpen(true);
+    onInitialActionHandled?.();
+  }, [initialAction, onInitialActionHandled]);
 
   function beginTaxEdit(product: Product) {
     setTaxEditing(product); setSkuEdit(product.sku); setNameEdit(product.name); setUnitEdit(product.unit); setTrackBatchesEdit(product.trackBatches); setReorderPointEdit(product.reorderPointsByLocation?.find((setting) => setting.warehouseId === warehouseId)?.reorderPoint.toString() ?? ""); setCategoryIdEdit(product.categoryId || ""); setTaxTreatmentEdit(product.taxTreatment || ""); setHsnCodeEdit(product.hsnCode || ""); setGstRateEdit(product.gstRate === undefined ? "" : String(product.gstRate)); setCessEdit(product.cess === undefined ? "" : String(product.cess)); setTaxError("");
