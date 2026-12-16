@@ -2,7 +2,7 @@ import { ContentSkeleton } from "./components/ui/skeleton";
 import { usePlanLimits } from "./PlanLimits";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import CsvExportButton from "./CsvExportButton";
-import { FileSpreadsheet, Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { FileSpreadsheet, Filter, Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
@@ -44,6 +44,7 @@ export default function ProductCatalog({ readOnly = false, initialAction = null,
   const [creating, setCreating] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [name, setName] = useState("");
   const [unit, setUnit] = useState("Piece");
   const [trackBatches, setTrackBatches] = useState(false);
@@ -57,6 +58,9 @@ export default function ProductCatalog({ readOnly = false, initialAction = null,
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [saving, setSaving] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const filterPanelRef = useRef<HTMLDivElement>(null);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
+  const filterSearchRef = useRef<HTMLInputElement>(null);
   const launchHandled = useRef(false);
   const [taxEditing, setTaxEditing] = useState<Product>(); const [skuEdit, setSkuEdit] = useState(""); const [nameEdit, setNameEdit] = useState(""); const [unitEdit, setUnitEdit] = useState("Piece"); const [trackBatchesEdit, setTrackBatchesEdit] = useState(false); const [reorderPointEdit, setReorderPointEdit] = useState(""); const [categoryIdEdit, setCategoryIdEdit] = useState(""); const [taxTreatmentEdit, setTaxTreatmentEdit] = useState<TaxTreatment>(""); const [hsnCodeEdit, setHsnCodeEdit] = useState(""); const [gstRateEdit, setGstRateEdit] = useState(""); const [cessEdit, setCessEdit] = useState(""); const [taxError, setTaxError] = useState(""); const [taxSaving, setTaxSaving] = useState(false); const taxDialogRef = useRef<HTMLDialogElement>(null);
   const [deletingProduct, setDeletingProduct] = useState<Product>(); const [deleteError, setDeleteError] = useState(""); const [deleting, setDeleting] = useState(false); const deleteDialogRef = useRef<HTMLDialogElement>(null);
@@ -76,7 +80,28 @@ export default function ProductCatalog({ readOnly = false, initialAction = null,
     const roots = categories.filter((category) => category.parentId === null && category.status === "active").sort((a, b) => a.name.localeCompare(b.name));
     return roots.flatMap((root) => [root, ...categories.filter((category) => category.parentId === root.id && category.status === "active").sort((a, b) => a.name.localeCompare(b.name))]);
   }, [categories]);
+  const activeFilterCount = Number(Boolean(query.trim())) + Number(categoryFilter !== "all");
   const categoryLabel = (product: Product) => product.categoryName ? product.parentCategoryName ? `${product.parentCategoryName} › ${product.categoryName}` : product.categoryName : "Uncategorized";
+
+  useEffect(() => {
+    if (!filtersOpen || !products.length) return;
+    filterSearchRef.current?.focus();
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !filterPanelRef.current?.contains(event.target)) setFiltersOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setFiltersOpen(false);
+        filterButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [filtersOpen, products.length]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -168,9 +193,11 @@ export default function ProductCatalog({ readOnly = false, initialAction = null,
   }
 
   return <>
-    <div className="dash-page-heading product-heading"><div><p className="dash-eyebrow">INVENTORY</p><h1>Products</h1><p>{loading ? "Manage your product catalog and stock details." : `Your product catalog for ${products.length ? `${products.length} ${products.length === 1 ? "item" : "items"}` : "this workspace"}.`}</p></div>{!readOnly && <div className="product-heading-actions">{csvTenantId && <CsvExportButton tenantId={csvTenantId} resource="products" filters={{ q: query, category: categoryFilter }} />}<Button type="button" variant="ghost" onClick={() => setImportOpen(true)} disabled={loading || Boolean(loadError)}><FileSpreadsheet size={15} />Import CSV</Button><Button onClick={beginCreate} disabled={loading || Boolean(loadError)}><Plus size={15} />Add product</Button></div>}</div>
+    <div className="product-catalog-toolbar" ref={filterPanelRef}>
+      <div className="dash-page-heading product-heading"><div><p className="dash-eyebrow">INVENTORY</p><h1>Products</h1><p>{loading ? "Manage your product catalog and stock details." : `Your product catalog for ${products.length ? `${products.length} ${products.length === 1 ? "item" : "items"}` : "this workspace"}.`}</p></div><div className="product-heading-actions">{!readOnly && csvTenantId && <CsvExportButton tenantId={csvTenantId} resource="products" filters={{ q: query, category: categoryFilter }} ariaLabel="Export products as CSV" />} {!readOnly && <Button type="button" variant="ghost" className="product-mobile-action" aria-label="Import products from CSV" title="Import CSV" onClick={() => setImportOpen(true)} disabled={loading || Boolean(loadError)}><FileSpreadsheet size={15} /><span className="product-action-label">Import CSV</span></Button>}{products.length > 0 && !loadError && <Button ref={filterButtonRef} type="button" variant="outline" className={`product-filter-toggle${filtersOpen ? " is-open" : ""}`} aria-label={activeFilterCount ? `Filters, ${activeFilterCount} active` : "Filters"} aria-expanded={filtersOpen} aria-controls="product-catalog-filters" aria-haspopup="dialog" title="Filters" onClick={() => setFiltersOpen((open) => !open)}><Filter size={16} /><span className="product-action-label">Filters</span>{activeFilterCount > 0 && <span className="product-filter-count" aria-hidden="true">{activeFilterCount}</span>}</Button>}{!readOnly && <Button type="button" className="product-mobile-action" aria-label="Add product" title="Add product" onClick={beginCreate} disabled={loading || Boolean(loadError)}><Plus size={16} /><span className="product-action-label">Add product</span></Button>}</div></div>
+      {products.length > 0 && !loadError && <div id="product-catalog-filters" className={`product-catalog-tools${filtersOpen ? " is-open" : ""}`} role={filtersOpen ? "dialog" : undefined} aria-labelledby="product-catalog-filters-title"><div className="product-filter-panel-heading"><strong id="product-catalog-filters-title">Search and filter</strong>{activeFilterCount > 0 && <Button type="button" variant="link" onClick={() => { setQuery(""); setCategoryFilter("all"); }}>Clear</Button>}</div><label className="product-search"><Search size={16} /><Input ref={filterSearchRef} aria-label="Search products" placeholder="Search products, SKU, or category" value={query} onChange={(event) => setQuery(event.target.value)} /></label><label className="product-category-filter"><span className="sr-only">Filter by category</span><select aria-label="Filter by category" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}><option value="all">All categories</option><option value="uncategorized">Uncategorized</option>{categoryOptions.map((category) => <option key={category.id} value={category.id}>{category.parentId ? `â†³ ${category.name}` : category.name}</option>)}</select></label></div>}
+    </div>
     {loadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load products</h2><p>{loadError}</p><Button variant="ghost" onClick={onReload}>Try again</Button></section> : loading && !products.length ? <ContentSkeleton label="Loading products" layout="table" rows={5} /> : <>
-      {products.length > 0 && <div className="product-catalog-tools"><label className="product-search"><Search size={16} /><Input aria-label="Search products" placeholder="Search products, SKU, or category" value={query} onChange={(event) => setQuery(event.target.value)} /></label><label className="product-category-filter"><span className="sr-only">Filter by category</span><select aria-label="Filter by category" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}><option value="all">All categories</option><option value="uncategorized">Uncategorized</option>{categoryOptions.map((category) => <option key={category.id} value={category.id}>{category.parentId ? `↳ ${category.name}` : category.name}</option>)}</select></label></div>}
       {products.length === 0 ? <section className="dash-card product-empty"><span className="empty-illustration"><Package size={26} strokeWidth={1.4} /></span><h2>Your catalog starts here</h2><p>Add products one at a time. You can import a file after the basics are in place.</p><Button onClick={beginCreate}><Plus size={15} />Add first product</Button></section> : filtered.length === 0 ? <section className="dash-card product-no-results"><h2>No matching products</h2><p>Try another name, SKU, or category.</p></section> : <div className="dash-card product-table-wrap"><table className="product-table"><thead><tr><th scope="col">SKU</th><th scope="col">Product</th><th scope="col">Category</th><th scope="col">Base unit</th><th scope="col">Tax</th><th scope="col">On hand</th>{!readOnly && <th scope="col">Actions</th>}</tr></thead><tbody>{filtered.map((product) => { const currentStock = product.stockByLocation.filter((stock) => stock.warehouseId === warehouseId); const total = currentStock.reduce((sum, stock) => sum + stock.quantity, 0); const hasStock = currentStock.length > 0; return <tr key={product.id}><td><span className="sku">{product.sku}</span></td><td className="product-name-cell">{product.name}{product.trackBatches && <small className="batch-tracked-label">Batch tracked</small>}</td><td className="product-category-cell">{categoryLabel(product)}</td><td>{product.unit}</td><td>{product.taxTreatment === "taxable" ? <>{product.gstRate}% GST{product.hsnCode && <small className="product-hsn">HSN {product.hsnCode}</small>}</> : product.taxTreatment ? taxLabels[product.taxTreatment] : "Not set"}</td><td className="product-stock-cell">{hasStock ? <>{total.toLocaleString(undefined, { maximumFractionDigits: 3 })} {product.unit}<small className="product-stock-location">{locationLabels[warehouseId] ?? warehouseName}</small></> : "—"}</td>{!readOnly && <td className="product-row-actions"><Button type="button" variant="unstyled" className="product-icon-action" aria-label={`Edit ${product.name}`} title="Edit product" onClick={() => beginTaxEdit(product)}><Pencil size={15} /></Button><Button type="button" variant="unstyled" className="product-icon-action is-destructive" aria-label={`Delete ${product.name}`} title="Delete product" onClick={() => { setDeleteError(""); setDeletingProduct(product); }}><Trash2 size={15} /></Button></td>}</tr>; })}</tbody></table><p className="product-note">On-hand quantities are shown for {locationLabels[warehouseId] ?? `${branchName} · ${warehouseName}`}.</p></div>}
     </>}
 

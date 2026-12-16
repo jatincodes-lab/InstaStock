@@ -13,10 +13,11 @@ export function downloadCsv(content: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-export default function CsvExportButton({ tenantId, resource, filters }: {
+export default function CsvExportButton({ tenantId, resource, filters, ariaLabel }: {
   tenantId: string;
   resource: "products" | "contacts" | "purchases" | "sales";
   filters: Record<string, string>;
+  ariaLabel?: string;
 }) {
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -46,8 +47,8 @@ export default function CsvExportButton({ tenantId, resource, filters }: {
   }
 
   return <div>
-    <Button type="button" variant="outline" onClick={() => void runExport()} disabled={busy}>
-      <Download size={15} />{busy ? "Preparing CSV…" : "Export CSV"}
+    <Button type="button" variant="outline" className={ariaLabel ? "product-mobile-action" : undefined} aria-label={ariaLabel} title={ariaLabel} onClick={() => void runExport()} disabled={busy}>
+      <Download size={15} /><span className={ariaLabel ? "product-action-label" : undefined}>{busy ? "Preparing CSV…" : "Export CSV"}</span>
     </Button>
     {message && <p role="alert">{message}</p>}
   </div>;
