@@ -231,13 +231,21 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   const [paymentState, setPaymentState] = useState<"checking" | "failed" | null>(null);
   const [review, setReview] = useState<PaidPlan | null>(null);
   const [compare, setCompare] = useState(Boolean(preferredPlan));
+  const [billingOpen, setBillingOpen] = useState(false);
   const [result, setResult] = useState<PaymentResult | null>(null);
   const [chooseMethod, setChooseMethod] = useState(false);
   const [nextCheckAt, setNextCheckAt] = useState<number | null>(null);
   const lastAttempt = useRef<CheckoutAttempt | null>(null);
   const checkingPayment = useRef(false);
   const resultDialog = useRef<HTMLDialogElement>(null);
+  const planDialog = useRef<HTMLDialogElement>(null);
+  const billingDialog = useRef<HTMLDialogElement>(null);
   const mounted = useRef(false);
+  const plans = data?.plans
+    .filter((plan): plan is PlanTier & { key: UpgradeKey } =>
+      plan.key !== "free" && !data.renewalQueued && (planOrder.indexOf(plan.key) > planOrder.indexOf(data.plan.key)
+        || Boolean(data.renewalEnd)))
+    .sort((a, b) => planOrder.indexOf(a.key) - planOrder.indexOf(b.key)) ?? [];
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -250,6 +258,22 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
       dialog.querySelector<HTMLElement>("#plan-payment-title")?.focus({ preventScroll: true });
     }
   }, [result]);
+
+  useEffect(() => {
+    const dialog = planDialog.current;
+    if (compare && plans.length > 0 && dialog && !dialog.open) {
+      dialog.showModal();
+      dialog.querySelector<HTMLElement>("#upgrade-title")?.focus({ preventScroll: true });
+    }
+  }, [compare, plans.length]);
+
+  useEffect(() => {
+    const dialog = billingDialog.current;
+    if (billingOpen && dialog && !dialog.open) {
+      dialog.showModal();
+      dialog.querySelector<HTMLElement>("#billing-title")?.focus({ preventScroll: true });
+    }
+  }, [billingOpen]);
 
   const reviewDialog = useRef<HTMLDialogElement>(null);
   const sending = useRef(false);
@@ -368,11 +392,6 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
     setResult((current) => current?.orderId === attempt.orderId ? { ...attempt, status: outcome } : current);
   }
 
-  const plans = data?.plans
-    .filter((plan): plan is PlanTier & { key: UpgradeKey } =>
-      plan.key !== "free" && !data.renewalQueued && (planOrder.indexOf(plan.key) > planOrder.indexOf(data.plan.key)
-        || Boolean(data.renewalEnd)))
-    .sort((a, b) => planOrder.indexOf(a.key) - planOrder.indexOf(b.key)) ?? [];
   async function upgrade(plan: PaidPlan) {
     if (!canCheckout || !data || sending.current || checkingPayment.current) return;
     sending.current = true;
@@ -494,6 +513,8 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   const dateLabel = (value: string, withTime = true) => billingDate(value, data?.billingTimezone, withTime);
   const closeReview = () => reviewDialog.current?.close();
   const closeResult = () => resultDialog.current?.close();
+  const closePlanDialog = () => planDialog.current?.close();
+  const closeBillingDialog = () => billingDialog.current?.close();
   const reviewRetry = (plan: PaidPlan, chooseDifferentMethod = false) => {
     setChooseMethod(chooseDifferentMethod);
     closeResult();
@@ -501,7 +522,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
   };
   const openHistory = () => {
     closeResult();
-    window.requestAnimationFrame(() => document.getElementById("payment-history-title")?.focus());
+    window.requestAnimationFrame(() => setBillingOpen(true));
   };
   const canCheckout = Boolean(data?.canRequest && data.checkoutAvailable && !loading && !savingPlan && !inProgress);
   const resultRetry = canCheckout && (result?.status === "cancelled" || result?.status === "failed")
@@ -538,10 +559,11 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
           {data.renewalQueued && <p className="plan-billing-date"><strong>Next month already paid.</strong>{data.nextPlan && data.nextPlan !== data.plan.key && data.paidThrough
             ? ` Your workspace switches to ${data.plans.find((plan) => plan.key === data.nextPlan)?.name} on ${dateLabel(data.paidThrough)}.` : ""}</p>}
           {expired && data.graceEndsAt && <p className="plan-billing-date">Your workspace moved to {data.plan.name} on {dateLabel(data.graceEndsAt, false)}. Your data is still available.</p>}
-          {!grace && !expired && !inProgress && paymentState !== "failed" && (action || plans.length > 0) && <div className="plan-billing-actions">
+          <div className="plan-billing-actions">
+            {data.canRequest && <Button type="button" variant="outline" onClick={() => setBillingOpen(true)}>Billing</Button>}
             {action && data.canRequest && data.checkoutAvailable && <Button disabled={!canCheckout} onClick={() => setReview(action)}>Renew {action.name}</Button>}
-            {plans.some((plan) => plan.key !== data.plan.key) && <Button type="button" variant="link" aria-expanded={compare} onClick={() => setCompare((open) => !open)}>{action ? "Change plan" : "Choose a plan"}</Button>}
-          </div>}
+            {plans.some((plan) => plan.key !== data.plan.key) && <Button type="button" aria-expanded={compare} onClick={() => setCompare(true)}>{!data.canRequest ? "View plans" : action ? "Change plan" : "Upgrade"}</Button>}
+          </div>
         </div>
       </section>
       {inProgress ? <aside className="plan-billing-callout" role="status">
@@ -558,7 +580,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         {action && data.canRequest && data.checkoutAvailable && <Button disabled={!canCheckout} onClick={() => setReview(action)}>{expired ? "Restore" : "Renew"} {action.name}</Button>}
       </aside> : null}
       {(grace || expired) && !inProgress && plans.some((plan) => plan.key !== data.plan.key && plan.key !== restoring?.key) &&
-        <Button className="plan-billing-change" variant="link" aria-expanded={compare} onClick={() => setCompare((open) => !open)}>Choose a different plan</Button>}
+        <Button className="plan-billing-change" variant="link" aria-expanded={compare} onClick={() => setCompare(true)}>Choose a different plan</Button>}
       {request && <section className="plan-usage-advice has-request">
         <div aria-live="polite">
             <h3>{requestedPlan ? `${requestedPlan} upgrade request` : "Upgrade request"} · {requestLabel}</h3>
@@ -566,49 +588,17 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
         </div>
       </section>}
 
-      {plans.length > 0 && (compare || (data.plan.key === "free" && !expired)) && <section className="plan-usage-section" aria-labelledby="upgrade-title">
-        <div className="plan-usage-section-heading">
-          <h2 id="upgrade-title" tabIndex={-1}>{data.paidThrough ? "Renew or change plan" : "Available upgrades"}</h2>
-          {data.canRequest && (data.checkoutAvailable
-            ? <p>Each payment covers one month. Renewals and plan changes use the next billing period. New paid plans start when payment is confirmed.</p>
-            : <p role="status">Online checkout is currently unavailable. <Button type="button" variant="link" onClick={reload} disabled={loading}>Check again</Button></p>)}
-        </div>
-        <div className="plan-usage-options">
-          {plans.map((plan) => {
-            const unlocked = priority.filter(({ used, max, limit }) => addsCapacity(used, max, plan[limit]));
-            return <article key={plan.key} className={`plan-usage-option${preferredPlan === plan.key ? " plan-usage-option--preferred" : ""}`}>
-              <h3>{plan.name}{preferredPlan === plan.key && <span>Selected plan</span>}</h3>
-              <p className="plan-usage-price"><strong>₹{number.format(plan.monthlyPrice)}</strong> per month</p>
-              {plan.key === suggested?.key && <p className="plan-usage-fit">Adds capacity for {list.format(unlocked.map(({ label }) => label.toLowerCase()))}</p>}
-              <dl>{usage.map(({ key, limit, label, max }) => {
-                const next = plan[limit];
-                const opensLimit = unlocked.some((resource) => resource.key === key);
-                return <div key={key} className={opensLimit ? "is-highlighted" : undefined}>
-                  <dt>{label === "Invoices this month" ? "Invoices per month" : label}</dt>
-                  <dd>{next === max ? `${limitText(next)} · same as current plan` : <strong>{limitText(next)}{next === null && limit === "monthlyInvoices" ? "*" : ""}</strong>}</dd>
-                </div>;
-              })}</dl>
-              {data.canRequest && data.checkoutAvailable && <Button className="plan-usage-upgrade" type="button"
-                aria-busy={savingPlan === plan.key} disabled={!canCheckout} onClick={() => setReview(plan)}>
-                {savingPlan === plan.key ? "Waiting for payment…" : plan.key === data.plan.key ? `Renew ${plan.name}` : `Choose ${plan.name}`}
-                <ArrowUpRight size={15} aria-hidden="true" />
-              </Button>}
-            </article>;
-          })}
-        </div>
-        {!data.canRequest && <p className="plan-usage-footnote">Only workspace owners can purchase upgrades.</p>}
-        {plans.some((plan) => plan.monthlyInvoices === null) && <p className="plan-usage-footnote">*Unlimited invoices are subject to fair use.</p>}
-      </section>}
       {preferredPlan && !plans.some((plan) => plan.key === preferredPlan) && <p role="status">Your workspace already has {preferredPlan === "business" ? "Business" : "Starter"} or a higher plan.</p>}
       <section className="plan-usage-section" aria-labelledby="usage-title">
         <div className="plan-usage-section-heading"><h2 id="usage-title">What you’ve used</h2><p>Totals cover the whole workspace.</p></div>
         <ul className="plan-usage-list">
           {usage.map(({ key, limit, label, detail, icon: Icon, used, max }) => {
+            const overLimit = max !== null && used > max;
             const atLimit = max !== null && used >= max;
-            const nearLimit = max !== null && !atLimit && used / max >= 0.8;
+            const nearLimit = max !== null && max > 0 && !atLimit && used / max >= 0.8;
             const freeLimit = free?.[limit];
             const overFree = data.plan.key !== "free" && freeLimit != null && used > freeLimit;
-            const status = overFree ? `Free allows ${number.format(freeLimit)}` : max === null ? "No limit" : used > max ? "Over the plan limit"
+            const status = overFree ? `Free allows ${number.format(freeLimit)}` : max === null ? "No limit" : overLimit ? "Over the plan limit"
               : atLimit ? "Limit reached" : `${number.format(max - used)} left`;
             const tone = atLimit ? " is-at-limit" : nearLimit ? " is-near-limit" : "";
             return <li key={key} className={`plan-usage-row${tone}`}>
@@ -617,7 +607,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
                 <div><strong>{label}</strong><small>{key === "invoicesThisMonth" && resetLabel ? `Resets ${resetLabel}` : detail}</small></div>
               </div>
               {max !== null && <div className="plan-usage-track" aria-hidden="true">
-                <span style={{ width: `${atLimit ? 100 : used / max * 100}%` }} />
+                <span style={{ width: `${max === 0 ? (atLimit ? 100 : 0) : Math.min(100, Math.max(0, used / max * 100))}%` }} />
               </div>}
               <div className="plan-usage-amount">
                 <div className="plan-usage-count"><strong>{number.format(used)}</strong> {max === null ? "" : used > max ? `active · ${data.plan.name} allows ${number.format(max)}` : `of ${number.format(max)}`}</div>
@@ -627,9 +617,53 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
           })}
         </ul>
       </section>
-      {data.canRequest && <section className="plan-usage-section" aria-labelledby="payment-history-title">
-        <div className="plan-usage-section-heading"><h2 id="payment-history-title" tabIndex={-1}>Billing history</h2></div>
-        {attempts.length ? <table className="plan-billing-history">
+    </>}
+    {data && <dialog ref={planDialog} className="plan-billing-dialog plan-choice-dialog" aria-labelledby="upgrade-title" onClose={() => setCompare(false)}>
+      <div className="plan-billing-sheet-handle" aria-hidden="true" />
+      <Button className="plan-dialog-close" type="button" variant="ghost" aria-label="Close plan choices" onClick={closePlanDialog}><X size={20} /></Button>
+      <h2 id="upgrade-title" tabIndex={-1}>{data.paidThrough ? "Renew or change plan" : "Choose your plan"}</h2>
+      <p>Each payment covers one month. New paid plans start when payment is confirmed.</p>
+      {loadError && <p className="plan-usage-error" role="alert">{loadError}</p>}
+      {submitError && <p className="plan-usage-error" role="alert">{submitError}</p>}
+      {data.canRequest && !data.checkoutAvailable && <p className="plan-choice-unavailable" role="status">Online checkout is currently unavailable. <Button type="button" variant="link" onClick={reload} disabled={loading}>Check again</Button></p>}
+      <div className="plan-usage-options">
+        {plans.map((plan) => {
+          const unlocked = priority.filter(({ used, max, limit }) => addsCapacity(used, max, plan[limit]));
+          return <article key={plan.key} className={`plan-usage-option${plan.key === suggested?.key || preferredPlan === plan.key ? " plan-usage-option--preferred" : ""}`}>
+            <h3>{plan.name}{plan.key === suggested?.key && <span>Best fit for you</span>}{preferredPlan === plan.key && plan.key !== suggested?.key && <span>Selected plan</span>}</h3>
+            <p className="plan-usage-price"><strong>₹{number.format(plan.monthlyPrice)}</strong> per month</p>
+            {plan.key === suggested?.key && <p className="plan-usage-fit">Adds capacity for {list.format(unlocked.map(({ label }) => label.toLowerCase()))}.</p>}
+            <dl>{usage.map(({ key, limit, label, max }) => {
+              const next = plan[limit];
+              const opensLimit = unlocked.some((resource) => resource.key === key);
+              return <div key={key} className={opensLimit ? "is-highlighted" : undefined}>
+                <dt>{label === "Invoices this month" ? "Invoices per month" : label}</dt>
+                <dd>{next === max ? `${limitText(next)} · same as current plan` : <strong>{limitText(next)}{next === null && limit === "monthlyInvoices" ? "*" : ""}</strong>}</dd>
+              </div>;
+            })}</dl>
+            {data.canRequest && data.checkoutAvailable && <Button className="plan-usage-upgrade" type="button"
+              aria-busy={savingPlan === plan.key} disabled={!canCheckout} onClick={() => { closePlanDialog(); setReview(plan); }}>
+              {savingPlan === plan.key ? "Waiting for payment…" : plan.key === data.plan.key ? `Renew ${plan.name}` : `Choose ${plan.name}`}
+              <ArrowUpRight size={15} aria-hidden="true" />
+            </Button>}
+          </article>;
+        })}
+      </div>
+      {!data.canRequest && <p className="plan-usage-footnote">Only workspace owners can purchase upgrades.</p>}
+      {plans.some((plan) => plan.monthlyInvoices === null) && <p className="plan-usage-footnote">*Unlimited invoices are subject to fair use.</p>}
+    </dialog>}
+    {data && data.canRequest && <dialog ref={billingDialog} className="plan-billing-dialog plan-history-dialog" aria-labelledby="billing-title" onClose={() => setBillingOpen(false)}>
+      <div className="plan-billing-sheet-handle" aria-hidden="true" />
+      <Button className="plan-dialog-close" type="button" variant="ghost" aria-label="Close billing" onClick={closeBillingDialog}><X size={20} /></Button>
+      <h2 id="billing-title" tabIndex={-1}>Billing</h2>
+      <p>Your plan, payment provider and payment history.</p>
+      <dl className="plan-billing-overview">
+        <div><dt>Current plan</dt><dd><strong>{data.plan.name}</strong><span>{data.plan.key === "free" ? "₹0 forever" : data.billingState === "base" ? "Existing plan" : `₹${number.format(data.plan.monthlyPrice)} per month`}</span></dd></div>
+        <div><dt>Payments</dt><dd><strong>Razorpay</strong><span>Prices shown before GST</span></dd></div>
+      </dl>
+      <section className="plan-billing-history-section" aria-labelledby="billing-history-title">
+        <h3 id="billing-history-title">Payment history</h3>
+        {attempts.length ? <div className="plan-billing-table-scroll"><table className="plan-billing-history">
           <thead><tr><th scope="col">Date</th><th scope="col">Plan</th><th scope="col">Period covered</th><th scope="col">Amount</th><th scope="col">Status</th></tr></thead>
           <tbody>{attempts.map((payment) => {
             const open = payment.status === "created" && !payment.replaced;
@@ -638,12 +672,16 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
             return <tr key={payment.id}>
               <td>{dateLabel(payment.paid_at ?? payment.created_at, false)}</td><td>{payment.plan_key === "business" ? "Business" : "Starter"}</td>
               <td>{payment.period_start && payment.period_end ? `${dateLabel(payment.period_start, false)} → ${dateLabel(payment.period_end, false)}` : "—"}</td>
-              <td>₹{number.format(payment.amount / 100)}</td><td>{status}</td>
+              <td>₹{number.format(payment.amount / 100)}</td><td><span className={`plan-billing-status is-${status.toLowerCase().replaceAll(" ", "-")}`}>{status}</span></td>
             </tr>;
           })}</tbody>
-        </table> : <p className="plan-usage-footnote">No billing records yet.</p>}
-      </section>}
-    </>}
+        </table></div> : <p className="plan-usage-footnote">No billing records yet. Future payments will appear here.</p>}
+      </section>
+      <div className="plan-billing-dialog-footer">
+        <p>Questions about a payment? Contact your workspace administrator.</p>
+        {data.canRequest && plans.some((plan) => plan.key !== data.plan.key) && <Button type="button" onClick={() => { closeBillingDialog(); setCompare(true); }}>Upgrade</Button>}
+      </div>
+    </dialog>}
     {result && <dialog ref={resultDialog} className="plan-billing-dialog plan-payment-result"
       data-status={result.status} aria-labelledby="plan-payment-title" onClose={() => setResult(null)}>
       <div className="plan-billing-sheet-handle" aria-hidden="true" />

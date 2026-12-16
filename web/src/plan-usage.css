@@ -311,6 +311,188 @@
 .plan-billing-dialog .plan-billing-muted-link { color: var(--checkout-muted); }
 .plan-billing-sheet-handle { display: none; }
 
+/* Billing screens use the app's already-loaded display and text families. */
+.plan-usage-page {
+  --plan-blue: #315dfb;
+  font-family: "Schibsted Grotesk", "Inter Variable", Inter, sans-serif;
+  font-size: 15px;
+}
+.plan-usage-page :is(.dash-page-heading h1, .plan-usage-section-heading h2, .plan-usage-current h2),
+.plan-billing-dialog h2,
+.plan-billing-history-section h3 {
+  font-family: "Bricolage Grotesque", "Plus Jakarta Sans Variable", sans-serif;
+  font-weight: 700;
+}
+.plan-usage-page .dash-page-heading h1 { font-size: clamp(25px, 2.4vw, 34px); letter-spacing: -.04em; }
+.plan-usage-page .dash-page-heading p { display: block; margin-top: 7px; font-size: 14px; }
+.plan-usage-page .dash-page-heading > button { min-height: 42px; }
+.plan-usage-current h2 { font-size: clamp(38px, 4.3vw, 52px); letter-spacing: -.055em; }
+.plan-usage-current > span { font-size: 14px; }
+.plan-usage-current > div { gap: 8px 12px; }
+.plan-usage-current p { font-size: 15px; }
+.plan-usage-summary { padding-block: 10px 24px; border-bottom: 1px solid #dce2dc; }
+.plan-billing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.plan-billing-actions .button { min-height: 46px; padding-inline: 20px; font-size: 14px; }
+.plan-billing-actions .button-primary { min-width: 152px; background: var(--plan-blue); }
+.plan-usage-section-heading h2 { font-size: 22px; letter-spacing: -.035em; }
+.plan-usage-section-heading p { font-size: 14px; }
+.plan-usage-row { padding-block: 18px; }
+.plan-usage-resource strong { font-size: 15px; }
+.plan-usage-resource small, .plan-usage-status { font-size: 13px; }
+.plan-usage-track { height: 7px; }
+.plan-usage-count { font-size: 14px; }
+.plan-usage-count strong { font-size: 22px; }
+.plan-usage-option { padding: 22px; border-radius: 18px; }
+.plan-usage-option h3 { font-family: "Bricolage Grotesque", "Plus Jakarta Sans Variable", sans-serif; font-size: 23px; }
+.plan-usage-option h3 span { color: #286943; font-size: 13px; }
+.plan-usage-price { font-size: 14px; }
+.plan-usage-price strong { font-size: 36px; letter-spacing: -.045em; }
+.plan-usage-option dl { gap: 3px; }
+.plan-usage-option dl > div { align-items: baseline; min-height: 42px; padding: 10px 12px; font-size: 14px; }
+.plan-usage-option dl > div.is-highlighted { background: #eaf2ec; }
+.plan-usage-upgrade { min-height: 50px; margin-top: 18px; border-radius: 10px; font-size: 15px; }
+.plan-usage-option--preferred { border: 2px solid var(--plan-blue); padding: 21px; }
+.plan-usage-page :is(button, a):focus-visible,
+.plan-billing-dialog :is(button, a):focus-visible { outline: 3px solid #315dfb; outline-offset: 3px; }
+
+.plan-billing-dialog {
+  --checkout-blue: #315dfb;
+  border: 1px solid rgb(255 255 255 / 78%);
+  background: rgb(247 249 247 / 91%);
+  backdrop-filter: blur(24px) saturate(125%);
+  -webkit-backdrop-filter: blur(24px) saturate(125%);
+  font-family: "Schibsted Grotesk", "Inter Variable", Inter, sans-serif;
+  font-size: 15px;
+}
+.plan-billing-dialog h2 { font-size: 32px; letter-spacing: -.045em; }
+.plan-billing-dialog > p { font-size: 15px; }
+.plan-billing-dialog::backdrop { background: rgb(27 39 32 / 24%); backdrop-filter: blur(12px); }
+.plan-dialog-close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  color: #39453e;
+}
+.plan-dialog-close:hover { background: rgb(255 255 255 / 75%); }
+.plan-choice-dialog {
+  --checkout-top: clamp(16px, 6dvh, 54px);
+  width: min(1080px, calc(100% - 40px));
+  padding: 44px 48px 34px;
+  border-radius: 30px;
+}
+.plan-choice-dialog > h2, .plan-choice-dialog > p { margin-right: 60px; }
+.plan-choice-dialog > p { margin-top: 9px; }
+.plan-choice-dialog .plan-usage-options { margin-top: 25px; gap: 18px; }
+.plan-choice-dialog .plan-usage-option { background: #fff; }
+.plan-choice-dialog .plan-usage-option--preferred { border-color: var(--plan-blue); }
+.plan-choice-dialog .plan-usage-fit { font-size: 14px; }
+.plan-choice-unavailable { margin: 12px 0 0; color: #8d362e; }
+.plan-history-dialog {
+  --checkout-top: clamp(18px, 7dvh, 70px);
+  width: min(960px, calc(100% - 40px));
+  padding: 40px 48px 34px;
+  border-radius: 30px;
+}
+.plan-history-dialog > h2, .plan-history-dialog > p { margin-right: 62px; }
+.plan-history-dialog > p { margin-top: 5px; }
+.plan-billing-overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 25px 0 28px;
+  padding: 0;
+  border: 0;
+}
+.plan-billing-overview > div {
+  min-width: 0;
+  padding: 18px 20px;
+  border: 1px solid #e2e7e2;
+  border-radius: 16px;
+  background: #fff;
+}
+.plan-billing-overview dt { color: #66716a; font-size: 14px; }
+.plan-billing-overview dd { display: grid; gap: 3px; margin: 6px 0 0; overflow-wrap: anywhere; }
+.plan-billing-overview dd strong { font-size: 19px; font-weight: 650; }
+.plan-billing-overview dd span { color: #66716a; font-size: 14px; }
+.plan-billing-history-section h3 { margin: 0 0 10px; font-size: 22px; letter-spacing: -.025em; }
+.plan-billing-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid #e2e7e2; border-radius: 16px; background: #fff; }
+.plan-billing-history { min-width: 680px; padding-inline: 18px; }
+.plan-billing-history th, .plan-billing-history td { padding: 15px 10px; }
+.plan-billing-history th { font-size: 14px; }
+.plan-billing-history td { font-size: 14px; }
+.plan-billing-status { display: inline-block; padding: 5px 9px; border-radius: 99px; background: #eff1ef; color: #47534b; font-size: 12px; white-space: nowrap; }
+.plan-billing-status.is-paid { background: #e8f3eb; color: #286943; }
+.plan-billing-status.is-refunded, .plan-billing-status.is-failed { background: #fbefed; color: #963d35; }
+.plan-billing-status.is-refund-review-needed { background: #fff2db; color: #80580c; }
+.plan-billing-dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-top: 22px; }
+.plan-billing-dialog-footer p { margin: 0; font-size: 14px; }
+.plan-billing-dialog-footer .button { min-width: 160px; min-height: 48px; background: var(--plan-blue); }
+@media (prefers-reduced-transparency: reduce) {
+  .plan-billing-dialog { background: #f5f7f5; backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@media (max-width: 700px) {
+  .plan-usage-page { gap: 20px; }
+  .plan-usage-page .dash-page-heading { align-items: flex-start; gap: 12px; }
+  .plan-usage-page .dash-page-heading h1 { font-size: 25px; }
+  .plan-usage-page .dash-page-heading p { display: block; max-width: 35ch; font-size: 13px; }
+  .plan-usage-page .dash-page-heading > button { min-height: 40px; padding-inline: 11px; }
+  .plan-usage-summary { padding: 3px 0 20px; }
+  .plan-usage-current h2 { font-size: 40px; }
+  .plan-billing-actions { flex-direction: row; align-items: stretch !important; gap: 9px; }
+  .plan-billing-actions .button { flex: 1; min-width: 0; padding-inline: 10px; }
+  .plan-billing-actions .button-primary { min-width: 0; }
+  .plan-usage-row { gap: 11px; padding-block: 15px; }
+  .plan-usage-resource { gap: 9px; }
+  .plan-usage-count strong { font-size: 21px; }
+  .plan-usage-options { grid-template-columns: minmax(0, 1fr); }
+  .plan-usage-option { padding: 18px; }
+  .plan-usage-option--preferred { padding: 17px; }
+  .plan-billing-callout { align-items: stretch; flex-direction: column; gap: 10px; }
+  .plan-billing-history { display: block; min-width: 0; padding-inline: 14px; }
+  .plan-billing-history thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .plan-billing-history tbody { display: block; border-top: 1px solid var(--plan-border); }
+  .plan-billing-history tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-block: 12px; gap: 6px 12px; border-bottom: 1px solid var(--plan-border); }
+  .plan-billing-history td { min-width: 0; border: 0; padding: 0; font-size: 13px; }
+  .plan-billing-history td:nth-child(2), .plan-billing-history td:nth-child(3) { grid-column: 1; }
+  .plan-billing-history td:nth-child(3) { color: var(--plan-muted); overflow-wrap: anywhere; }
+  .plan-billing-history td:nth-child(4) { grid-column: 2; grid-row: 1; }
+  .plan-billing-history td:nth-child(5) { grid-column: 2; grid-row: 2; text-align: right; }
+  .plan-billing-dialog { max-height: calc(100dvh - 12px); padding: 12px 20px calc(22px + env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; }
+  .plan-billing-dialog::backdrop { backdrop-filter: blur(9px); }
+  .plan-billing-dialog h2 { font-size: 25px; }
+  .plan-dialog-close { display: grid; top: 14px; right: 16px; width: 40px; height: 40px; }
+  .plan-choice-dialog > h2, .plan-history-dialog > h2 { margin-right: 46px; }
+  .plan-billing-sheet-handle { display: block; width: 40px; height: 4px; margin: 0 auto 15px; border-radius: 2px; background: #adb7af; }
+  .plan-choice-dialog, .plan-history-dialog { inset: auto 0 0; width: 100%; max-width: none; margin: 0; }
+  .plan-choice-dialog { max-height: min(93dvh, 100dvh); }
+  .plan-choice-dialog > h2, .plan-choice-dialog > p { margin-right: 0; }
+  .plan-choice-dialog .plan-usage-options { margin-top: 19px; gap: 12px; }
+  .plan-choice-dialog .plan-usage-option { padding: 16px; }
+  .plan-choice-dialog .plan-usage-option--preferred { padding: 15px; }
+  .plan-history-dialog { max-height: 90dvh; }
+  .plan-history-dialog > h2, .plan-history-dialog > p { margin-right: 0; }
+  .plan-billing-overview { gap: 9px; margin: 18px 0 22px; }
+  .plan-billing-overview > div { padding: 12px; border-radius: 12px; }
+  .plan-billing-overview dt, .plan-billing-overview dd span { font-size: 12px; }
+  .plan-billing-overview dd strong { font-size: 15px; }
+  .plan-billing-history-section h3 { font-size: 19px; }
+  .plan-billing-dialog-footer { align-items: stretch; flex-direction: column; gap: 11px; margin-top: 17px; }
+  .plan-billing-dialog-footer .button { width: 100%; }
+}
+@media (max-width: 380px) {
+  .plan-usage-page .dash-page-heading { flex-direction: column; }
+  .plan-usage-page .dash-page-heading > button { align-self: flex-end; }
+  .plan-usage-current h2 { font-size: 36px; }
+  .plan-usage-count { font-size: 12px; }
+  .plan-billing-overview { grid-template-columns: minmax(0, 1fr); }
+}
+
 .plan-billing-review {
   --checkout-top: clamp(16px, 10dvh, 90px);
   width: min(600px, calc(100% - 32px));
@@ -470,6 +652,7 @@
   .plan-billing-review h2 { margin: 0; font-size: 22px; }
   .plan-billing-review .plan-billing-review-close { display: none; }
   .plan-payment-art { width: 130px; height: 130px; margin-bottom: 15px; }
+  .plan-billing-dialog .plan-billing-overview > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
