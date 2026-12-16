@@ -2,7 +2,7 @@ import { ContentSkeleton } from "./components/ui/skeleton";
 import { usePlanLimits } from "./PlanLimits";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import CsvExportButton from "./CsvExportButton";
-import { FileSpreadsheet, Filter, Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Ellipsis, FileSpreadsheet, Filter, Package, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
@@ -45,6 +45,7 @@ export default function ProductCatalog({ readOnly = false, initialAction = null,
   const [importOpen, setImportOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
   const [name, setName] = useState("");
   const [unit, setUnit] = useState("Piece");
   const [trackBatches, setTrackBatches] = useState(false);
@@ -61,6 +62,8 @@ export default function ProductCatalog({ readOnly = false, initialAction = null,
   const filterPanelRef = useRef<HTMLDivElement>(null);
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const filterSearchRef = useRef<HTMLInputElement>(null);
+  const moreActionsRef = useRef<HTMLDivElement>(null);
+  const moreActionsButtonRef = useRef<HTMLButtonElement>(null);
   const launchHandled = useRef(false);
   const [taxEditing, setTaxEditing] = useState<Product>(); const [skuEdit, setSkuEdit] = useState(""); const [nameEdit, setNameEdit] = useState(""); const [unitEdit, setUnitEdit] = useState("Piece"); const [trackBatchesEdit, setTrackBatchesEdit] = useState(false); const [reorderPointEdit, setReorderPointEdit] = useState(""); const [categoryIdEdit, setCategoryIdEdit] = useState(""); const [taxTreatmentEdit, setTaxTreatmentEdit] = useState<TaxTreatment>(""); const [hsnCodeEdit, setHsnCodeEdit] = useState(""); const [gstRateEdit, setGstRateEdit] = useState(""); const [cessEdit, setCessEdit] = useState(""); const [taxError, setTaxError] = useState(""); const [taxSaving, setTaxSaving] = useState(false); const taxDialogRef = useRef<HTMLDialogElement>(null);
   const [deletingProduct, setDeletingProduct] = useState<Product>(); const [deleteError, setDeleteError] = useState(""); const [deleting, setDeleting] = useState(false); const deleteDialogRef = useRef<HTMLDialogElement>(null);
@@ -102,6 +105,24 @@ export default function ProductCatalog({ readOnly = false, initialAction = null,
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [filtersOpen, products.length]);
+  useEffect(() => {
+    if (!moreActionsOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !moreActionsRef.current?.contains(event.target)) setMoreActionsOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMoreActionsOpen(false);
+        moreActionsButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [moreActionsOpen]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -194,7 +215,17 @@ export default function ProductCatalog({ readOnly = false, initialAction = null,
 
   return <>
     <div className="product-catalog-toolbar" ref={filterPanelRef}>
-      <div className="dash-page-heading product-heading"><div><p className="dash-eyebrow">INVENTORY</p><h1>Products</h1><p>{loading ? "Manage your product catalog and stock details." : `Your product catalog for ${products.length ? `${products.length} ${products.length === 1 ? "item" : "items"}` : "this workspace"}.`}</p></div><div className="product-heading-actions">{!readOnly && csvTenantId && <CsvExportButton tenantId={csvTenantId} resource="products" filters={{ q: query, category: categoryFilter }} ariaLabel="Export products as CSV" />} {!readOnly && <Button type="button" variant="ghost" className="product-mobile-action" aria-label="Import products from CSV" title="Import CSV" onClick={() => setImportOpen(true)} disabled={loading || Boolean(loadError)}><FileSpreadsheet size={15} /><span className="product-action-label">Import CSV</span></Button>}{products.length > 0 && !loadError && <Button ref={filterButtonRef} type="button" variant="outline" className={`product-filter-toggle${filtersOpen ? " is-open" : ""}`} aria-label={filtersOpen ? "Close filters" : activeFilterCount ? `Filters, ${activeFilterCount} active` : "Filters"} aria-expanded={filtersOpen} aria-controls="product-catalog-filters" aria-haspopup="dialog" title={filtersOpen ? "Close filters" : "Filters"} onClick={() => setFiltersOpen((open) => !open)}>{filtersOpen ? <X size={16} /> : <Filter size={16} />}<span className="product-action-label">Filters</span>{activeFilterCount > 0 && <span className="product-filter-count" aria-hidden="true">{activeFilterCount}</span>}</Button>}{!readOnly && <Button type="button" className="product-mobile-action" aria-label="Add product" title="Add product" onClick={beginCreate} disabled={loading || Boolean(loadError)}><Plus size={16} /><span className="product-action-label">Add product</span></Button>}</div></div>
+      <div className="dash-page-heading product-heading"><div><p className="dash-eyebrow">INVENTORY</p><h1>Products</h1><p>{loading ? "Manage your product catalog and stock details." : `Your product catalog for ${products.length ? `${products.length} ${products.length === 1 ? "item" : "items"}` : "this workspace"}.`}</p></div><div className="product-heading-actions">
+        {!readOnly && <div ref={moreActionsRef} className={`product-compact-actions${moreActionsOpen ? " is-open" : ""}`}>
+          <Button ref={moreActionsButtonRef} type="button" variant="outline" className="product-more-actions-toggle" aria-label={moreActionsOpen ? "Close product actions" : "More product actions"} title={moreActionsOpen ? "Close product actions" : "More product actions"} aria-expanded={moreActionsOpen} aria-controls="product-more-actions-panel" onClick={() => setMoreActionsOpen((open) => !open)}><Ellipsis size={17} /></Button>
+          <div id="product-more-actions-panel" className="product-compact-actions-panel">
+            {csvTenantId && <CsvExportButton tenantId={csvTenantId} resource="products" filters={{ q: query, category: categoryFilter }} ariaLabel="Export products as CSV" />}
+            <Button type="button" variant="ghost" className="product-mobile-action product-import-action" aria-label="Import products from CSV" title="Import CSV" onClick={() => { setMoreActionsOpen(false); setImportOpen(true); }} disabled={loading || Boolean(loadError)}><FileSpreadsheet size={15} /><span className="product-action-label">Import CSV</span></Button>
+          </div>
+        </div>}
+        {products.length > 0 && !loadError && <Button ref={filterButtonRef} type="button" variant="outline" className={`product-filter-toggle${filtersOpen ? " is-open" : ""}`} aria-label={filtersOpen ? activeFilterCount ? `Close filters, ${activeFilterCount} active` : "Close filters" : activeFilterCount ? `Filters, ${activeFilterCount} active` : "Filters"} aria-expanded={filtersOpen} aria-controls="product-catalog-filters" aria-haspopup="dialog" title={filtersOpen ? "Close filters" : "Filters"} onClick={() => setFiltersOpen((open) => !open)}>{filtersOpen ? <X size={16} /> : <Filter size={16} />}<span className="product-action-label">Filters</span>{activeFilterCount > 0 && <span className="product-filter-indicator" aria-hidden="true" />}</Button>}
+        {!readOnly && <Button type="button" className="product-mobile-action product-add-action" aria-label="Add product" title="Add product" onClick={beginCreate} disabled={loading || Boolean(loadError)}><Plus size={16} /><span className="product-action-label">Add product</span></Button>}
+      </div></div>
       {products.length > 0 && !loadError && <div id="product-catalog-filters" className={`product-catalog-tools${filtersOpen ? " is-open" : ""}`} role={filtersOpen ? "dialog" : undefined} aria-labelledby="product-catalog-filters-title"><div className="product-filter-panel-heading"><strong id="product-catalog-filters-title">Search and filter</strong>{activeFilterCount > 0 && <Button type="button" variant="link" onClick={() => { setQuery(""); setCategoryFilter("all"); }}>Clear</Button>}</div><label className="product-search"><Search size={16} /><Input ref={filterSearchRef} aria-label="Search products" placeholder="Search products, SKU, or category" value={query} onChange={(event) => setQuery(event.target.value)} /></label><label className="product-category-filter"><span className="sr-only">Filter by category</span><select aria-label="Filter by category" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}><option value="all">All categories</option><option value="uncategorized">Uncategorized</option>{categoryOptions.map((category) => <option key={category.id} value={category.id}>{category.parentId ? `â†³ ${category.name}` : category.name}</option>)}</select></label></div>}
     </div>
     {loadError ? <section className="dash-card product-no-results" role="alert"><h2>Could not load products</h2><p>{loadError}</p><Button variant="ghost" onClick={onReload}>Try again</Button></section> : loading && !products.length ? <ContentSkeleton label="Loading products" layout="table" rows={5} /> : <>
