@@ -662,6 +662,20 @@
   .plan-billing-dialog .plan-billing-overview > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
 
+@media (max-height: 680px) {
+  .plan-payment-art { width: clamp(56px, 14dvh, 96px); height: clamp(56px, 14dvh, 96px); margin: 0 auto 6px; }
+  .plan-payment-result dl { margin-top: clamp(8px, 1.5dvh, 16px); }
+  .plan-payment-result dl > div { gap: clamp(8px, 1.5vw, 16px); padding-block: clamp(6px, 1.2dvh, 10px); }
+  .plan-payment-result .plan-payment-actions { margin-top: clamp(8px, 1.6dvh, 16px); }
+  .plan-payment-result .plan-payment-progress { margin-top: clamp(8px, 1.5dvh, 14px); }
+  .plan-payment-heading p { margin-top: 4px; }
+}
+
+@media (max-height: 680px) and (min-width: 701px) {
+  .plan-payment-result { padding: clamp(14px, 2.6dvh, 22px) clamp(18px, 3vw, 32px); }
+  .plan-payment-result h2 { font-size: clamp(20px, 4dvh, 26px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .plan-payment-result :is(.plan-payment-heading, .plan-payment-details, .plan-payment-actions, .plan-payment-dots i, .plan-payment-spinner, .plan-payment-cancel-art *), .plan-payment-progress::before {
     animation: none !important;

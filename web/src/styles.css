@@ -88,8 +88,27 @@ body{font-family:"Schibsted Grotesk",sans-serif}
 @media (min-width: 901px) {
   .page-frame { height: 100dvh; min-height: 0; overflow: hidden; }
   .app-shell, .login-layout { height: 100%; min-height: 0; }
+  .welcome-panel { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; justify-content: initial; min-height: 0; }
+  .desk-wrap { width: 100%; margin-block: clamp(4px, 1.2dvh, 13px); overflow: hidden; }
   .welcome-panel, .login-layout > .form-panel { min-height: 0; }
   .login-layout > .form-panel { overflow-y: auto; }
+}
+
+@media (max-width: 900px) and (min-height: 681px) {
+  .welcome-panel { height: auto; min-height: clamp(220px, 32dvh, 300px); }
+  .login-layout > .form-panel { min-height: 0; }
+}
+
+@media (max-width: 900px) and (max-height: 680px) {
+  .welcome-panel { height: auto; min-height: 0; padding-block: 12px; }
+  .desk-wrap { display: none; }
+  .welcome-copy { margin: 8px 0 0; }
+  .welcome-copy h1 { margin-top: 4px; font-size: clamp(27px, 6vw, 34px); }
+  .login-layout > .form-panel { min-height: 0; padding-block: 18px; }
+  .form-intro { margin-bottom: 12px; }
+  .login-divider { margin-block: 10px; }
+  .signin-form.login-form { gap: 9px; }
+  .invite-note { margin-top: 10px; }
 }
 
 @media(prefers-reduced-motion:reduce){.login-spinner{animation:none}.login-field>.label,.login-submit,.google-button{transition:none}}
