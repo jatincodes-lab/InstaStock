@@ -20,6 +20,13 @@
       ]
     }
   },
+  "daemons": {
+    "email-worker": {
+      "root": "api/",
+      "entrypoint": "Dockerfile",
+      "instances": { "dub1": 1 }
+    }
+  },
   "redirects": [
     {
       "source": "/:path*",
