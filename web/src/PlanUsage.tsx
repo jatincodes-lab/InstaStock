@@ -639,12 +639,14 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
             <p className="plan-choice-eyebrow">{isCurrent ? "Your current plan" : isSmaller ? "A smaller plan" : "More capacity"}</p>
             <h3>{plan.name}{plan.key === suggested?.key && <span>Best fit for you</span>}{preferredPlan === plan.key && plan.key !== suggested?.key && <span>Selected plan</span>}</h3>
             <p className="plan-usage-price"><strong>₹{number.format(plan.monthlyPrice)}</strong> per month</p>
-            {isCurrent && data.paidThrough && <p className="plan-choice-note">Paid through {dateLabel(data.paidThrough)}.</p>}
-            {!isCurrent && (overLimit.length > 0 || fullAtPlan.length > 0 || effectiveDate) && <p className="plan-choice-note">
-              {overLimit.length > 0 ? `Current use exceeds ${plan.name} limits for ${list.format(overLimit.map(({ label }) => label.toLowerCase()))}. `
-                : fullAtPlan.length > 0 ? `You have no room for more ${list.format(fullAtPlan.map(({ label }) => label.toLowerCase()))}. ` : ""}
-              {effectiveDate ? `Starts ${effectiveDate}; your ${data.plan.name} plan stays active until then.` : "Check usage before switching."}
-            </p>}
+            <p className="plan-choice-note">
+              {isCurrent && data.paidThrough && `Paid through ${dateLabel(data.paidThrough)}.`}
+              {!isCurrent && (overLimit.length > 0 || fullAtPlan.length > 0 || effectiveDate) && <>
+                {overLimit.length > 0 ? `Current use exceeds ${plan.name} limits for ${list.format(overLimit.map(({ label }) => label.toLowerCase()))}. `
+                  : fullAtPlan.length > 0 ? `You have no room for more ${list.format(fullAtPlan.map(({ label }) => label.toLowerCase()))}. ` : ""}
+                {effectiveDate ? `Starts ${effectiveDate}; your ${data.plan.name} plan stays active until then.` : "Check usage before switching."}
+              </>}
+            </p>
             {plan.key === suggested?.key && !isCurrent && <p className="plan-usage-fit">Adds capacity for {list.format(unlocked.map(({ label }) => label.toLowerCase()))}.</p>}
             <dl className="plan-choice-limits">{usage.map(({ key, limit, label, used }) => {
               const next = plan[limit];

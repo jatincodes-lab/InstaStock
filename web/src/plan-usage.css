@@ -384,6 +384,7 @@
   --checkout-top: clamp(16px, 5dvh, 46px);
   width: min(980px, calc(100% - 40px));
   padding: 30px 34px 20px;
+  outline: none;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -405,14 +406,13 @@
   background: #fff;
   box-shadow: 0 8px 24px #193a2710;
 }
-.plan-choice-dialog .plan-usage-option.is-current,
-.plan-choice-dialog .plan-usage-option--preferred { border-color: var(--plan-blue); }
+.plan-choice-dialog .plan-usage-option--preferred { border: 1px solid #dfe5e1; padding: 15px; }
 .plan-choice-eyebrow { margin: 0 0 3px !important; color: #68756c !important; font-size: 10px !important; line-height: 1.3 !important; }
 .plan-choice-dialog .plan-usage-option h3 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; font-size: 18px; }
 .plan-choice-dialog .plan-usage-option h3 span { margin: 0; color: #315dfb; font-size: 10px; }
 .plan-choice-dialog .plan-usage-price { margin: 2px 0 6px; font-size: 11px; }
 .plan-choice-dialog .plan-usage-price strong { font-size: 22px; }
-.plan-choice-note { margin: 0 0 5px !important; color: #536157 !important; font-size: 10px !important; line-height: 1.45 !important; }
+.plan-choice-note { min-height: 2.9em; margin: 0 0 5px !important; color: #536157 !important; font-size: 10px !important; line-height: 1.45 !important; }
 .plan-choice-dialog .plan-choice-limits { margin: 5px 0 0; border-top: 1px solid #e8ede9; }
 .plan-choice-dialog .plan-choice-limits > div {
   display: grid;
