@@ -488,6 +488,7 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
     used: data.usage[resource.key],
     max: data.plan[resource.limit],
   })) : [];
+  const comparedPlans = data ? [...plans].sort((a, b) => Number(b.key === data.plan.key) - Number(a.key === data.plan.key)) : [];
   const full = usage.filter(({ used, max }) => max !== null && used >= max);
   const near = usage.filter(({ used, max }) => max !== null && used < max && used / max >= 0.8);
   const priority = full.length ? full : near;
@@ -627,30 +628,48 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
       {submitError && <p className="plan-usage-error" role="alert">{submitError}</p>}
       {data.canRequest && !data.checkoutAvailable && <p className="plan-choice-unavailable" role="status">Online checkout is currently unavailable. <Button type="button" variant="link" onClick={reload} disabled={loading}>Check again</Button></p>}
       <div className="plan-usage-options">
-        {plans.map((plan) => {
+        {comparedPlans.map((plan) => {
+          const isCurrent = plan.key === data.plan.key;
+          const isSmaller = planOrder.indexOf(plan.key) < planOrder.indexOf(data.plan.key);
           const unlocked = priority.filter(({ used, max, limit }) => addsCapacity(used, max, plan[limit]));
-          return <article key={plan.key} className={`plan-usage-option${plan.key === suggested?.key || preferredPlan === plan.key ? " plan-usage-option--preferred" : ""}`}>
+          const overLimit = usage.filter(({ used, limit }) => plan[limit] !== null && used > Number(plan[limit]));
+          const fullAtPlan = usage.filter(({ used, limit }) => plan[limit] !== null && used >= Number(plan[limit]));
+          const effectiveDate = data.renewalEnd && data.paidThrough ? dateLabel(data.paidThrough) : null;
+          return <article key={plan.key} className={`plan-usage-option${isCurrent ? " is-current" : ""}${plan.key === suggested?.key || preferredPlan === plan.key ? " plan-usage-option--preferred" : ""}`}>
+            <p className="plan-choice-eyebrow">{isCurrent ? "Your current plan" : isSmaller ? "A smaller plan" : "More capacity"}</p>
             <h3>{plan.name}{plan.key === suggested?.key && <span>Best fit for you</span>}{preferredPlan === plan.key && plan.key !== suggested?.key && <span>Selected plan</span>}</h3>
             <p className="plan-usage-price"><strong>₹{number.format(plan.monthlyPrice)}</strong> per month</p>
-            {plan.key === suggested?.key && <p className="plan-usage-fit">Adds capacity for {list.format(unlocked.map(({ label }) => label.toLowerCase()))}.</p>}
-            <dl>{usage.map(({ key, limit, label, max }) => {
+            {isCurrent && data.paidThrough && <p className="plan-choice-note">Paid through {dateLabel(data.paidThrough)}.</p>}
+            {!isCurrent && (overLimit.length > 0 || fullAtPlan.length > 0 || effectiveDate) && <p className="plan-choice-note">
+              {overLimit.length > 0 ? `Current use exceeds ${plan.name} limits for ${list.format(overLimit.map(({ label }) => label.toLowerCase()))}. `
+                : fullAtPlan.length > 0 ? `You have no room for more ${list.format(fullAtPlan.map(({ label }) => label.toLowerCase()))}. ` : ""}
+              {effectiveDate ? `Starts ${effectiveDate}; your ${data.plan.name} plan stays active until then.` : "Check usage before switching."}
+            </p>}
+            {plan.key === suggested?.key && !isCurrent && <p className="plan-usage-fit">Adds capacity for {list.format(unlocked.map(({ label }) => label.toLowerCase()))}.</p>}
+            <dl className="plan-choice-limits">{usage.map(({ key, limit, label, used }) => {
               const next = plan[limit];
               const opensLimit = unlocked.some((resource) => resource.key === key);
+              const atLimit = next !== null && used >= next;
+              const currentLimit = data.plan[limit];
+              const comparison = isCurrent || currentLimit === next ? limitText(next) : `${limitText(currentLimit)} → ${limitText(next)}`;
+              const usedLabel = key === "invoicesThisMonth" ? `${number.format(used)} this month` : `${number.format(used)} ${isCurrent ? "used" : "in use"}${!isCurrent && atLimit ? ", full" : ""}`;
               return <div key={key} className={opensLimit ? "is-highlighted" : undefined}>
                 <dt>{label === "Invoices this month" ? "Invoices per month" : label}</dt>
-                <dd>{next === max ? `${limitText(next)} · same as current plan` : <strong>{limitText(next)}{next === null && limit === "monthlyInvoices" ? "*" : ""}</strong>}</dd>
+                <dd><strong>{comparison}{next === null && limit === "monthlyInvoices" ? "*" : ""}</strong><small className={atLimit ? "is-full" : undefined}>{usedLabel}</small></dd>
               </div>;
             })}</dl>
             {data.canRequest && data.checkoutAvailable && <Button className="plan-usage-upgrade" type="button"
               aria-busy={savingPlan === plan.key} disabled={!canCheckout} onClick={() => { closePlanDialog(); setReview(plan); }}>
-              {savingPlan === plan.key ? "Waiting for payment…" : plan.key === data.plan.key ? `Renew ${plan.name}` : `Choose ${plan.name}`}
+              {savingPlan === plan.key ? "Waiting for payment…" : isCurrent ? `Renew ${plan.name}` : isSmaller ? `Switch to ${plan.name}` : `Choose ${plan.name}`}
               <ArrowUpRight size={15} aria-hidden="true" />
             </Button>}
           </article>;
         })}
       </div>
-      {!data.canRequest && <p className="plan-usage-footnote">Only workspace owners can purchase upgrades.</p>}
-      {plans.some((plan) => plan.monthlyInvoices === null) && <p className="plan-usage-footnote">*Unlimited invoices are subject to fair use.</p>}
+      <footer className="plan-choice-footer">
+        <p>{!data.canRequest ? "Only workspace owners can change the plan. " : ""}Prices shown before GST. Secure payment with Razorpay. {plans.some((plan) => plan.monthlyInvoices === null) && "*Unlimited invoices are subject to fair use."}</p>
+        {data.canRequest && <Button type="button" variant="link" className="plan-choice-billing" onClick={() => { closePlanDialog(); setBillingOpen(true); }}>Billing <ArrowUpRight size={13} aria-hidden="true" /></Button>}
+      </footer>
     </dialog>}
     {data && data.canRequest && <dialog ref={billingDialog} className="plan-billing-dialog plan-history-dialog" aria-labelledby="billing-title" onClose={() => setBillingOpen(false)}>
       <div className="plan-billing-sheet-handle" aria-hidden="true" />
