@@ -170,6 +170,10 @@ function clearCookies(config, secure) {
   return names.map((name, index) => cookie(name, "", { secure, httpOnly: index !== 1, sameSite: index === 1 ? "Strict" : "Lax", maxAge: 0, clear: true }));
 }
 
+function clearSessionCookie(sessionCookie, secure) {
+  return cookie(sessionCookie, "", { secure, httpOnly: true, maxAge: 0, clear: true });
+}
+
 async function readJson(req, allowEmpty = false, maxBytes = BODY_LIMIT) {
   const length = req.headers["content-length"];
   if (length && (!/^\d+$/.test(length) || Number(length) > maxBytes)) throw new HttpError(413, "request_too_large");
@@ -1437,7 +1441,7 @@ export async function createAuthApi(pool, options = {}) {
 
     if (method === "GET" && path === `${API}/auth/session`) {
       const session = await currentSession(req, true, true);
-      if (!session) { setCookies(res, clearCookies(config, secure)); json(res, 401, { error: "unauthenticated" }); return true; }
+      if (!session) { setCookies(res, [clearSessionCookie(sessionCookie, secure)]); json(res, 401, { error: "unauthenticated" }); return true; }
       json(res, 200, { user: { id: session.user_id, email: session.email, mustChangePassword: session.must_change_password }, memberships: await membershipsFor(pool, session.user_id) });
       return true;
     }
