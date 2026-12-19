@@ -321,3 +321,4 @@ table{font-family:'Inter Variable',Inter,Arial,sans-serif;font-size:13px;font-va
   .stock-search-control.is-open{display:flex}
   .stock-search-control .input{font-size:14px}
 }
+.dash-sidebar nav>.nav-caption{grid-column:1/-1}.dashboard-shell.sidebar-collapsed .inventory-submenu.collapsed-flyout{width:180px;max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain}
