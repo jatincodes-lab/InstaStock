@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { createHashGate, cookie, hashPassword, hashToken, keyedHash, normalizeEmail, readCookie, safeEqual, validatePassword, verifyPassword, BusyError, createToken } from "./security.mjs";
-import { transactionalEmail } from "./mailer.mjs";
+import { EMAIL_TEMPLATES, templateEmail } from "./mailer.mjs";
 import { EXPORT_LIMIT, parseContactCsv, writeCsv } from "./csv.mjs";
 import { exchangeGoogleCode, googleAuthorizationUrl, googleEmailIsAuthoritative, verifyGoogleIdToken } from "./google-oauth.mjs";
 import { confirmPlanPayment, inspectOpenCheckout, PLAN_RANK, razorpayCredentials, reconcilePlanPayment } from "./plan-payments.mjs";
@@ -27,6 +27,24 @@ const PLAN_CATALOG = {
   starter: { key: "starter", name: "Starter", monthlyPrice: 499, annualPrice: 4999, teamMembers: 5, activeProducts: 5000, monthlyInvoices: 3000, branches: 1, warehouses: 3 },
   business: { key: "business", name: "Business", monthlyPrice: 1499, annualPrice: 14999, teamMembers: 20, activeProducts: null, monthlyInvoices: null, branches: 5, warehouses: 10 },
 };
+
+function safeEmailVariable(value) {
+  return String(value ?? "").replace(/[<>]/g, "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 500);
+}
+
+function emailDate(value, timezone = "Asia/Kolkata") {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) throw new Error("Invalid email date.");
+  const options = { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short", timeZone: timezone };
+  try { return new Intl.DateTimeFormat("en-IN", options).format(date); }
+  catch { return new Intl.DateTimeFormat("en-IN", { ...options, timeZone: "Asia/Kolkata" }).format(date); }
+}
+
+function emailAmount(paise) {
+  const amount = Number(paise);
+  if (!Number.isSafeInteger(amount) || amount < 0) throw new Error("Invalid payment amount for email.");
+  return `₹${(amount / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
 
 export function plansForEmail(email, env = process.env) {
   const testEmail = env.RAZORPAY_LIVE_TEST_EMAIL;
@@ -130,10 +148,13 @@ function parseConfig(env) {
   if (outboxKey && outboxKey.length !== 32) throw new Error("OUTBOX_ENCRYPTION_KEY must be a base64-encoded 32-byte key");
   const emailEnabled = Boolean(env.RESEND_API_KEY && env.EMAIL_FROM && outboxKey);
   if (production && !emailEnabled) throw new Error("RESEND_API_KEY, EMAIL_FROM, and OUTBOX_ENCRYPTION_KEY are required in production");
+  const supportFrom = typeof env.EMAIL_FROM === "string" ? env.EMAIL_FROM.match(/<([^<>]+)>/)?.[1] || env.EMAIL_FROM : "";
+  const supportEmail = String(env.SUPPORT_EMAIL || supportFrom).trim();
+  if (emailEnabled && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(supportEmail)) throw new Error("SUPPORT_EMAIL or EMAIL_FROM must contain a valid support mailbox");
   if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET)) throw new Error("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together");
   return {
     production, origin, rateSecret: secret, outboxKey, emailEnabled, hashConcurrency,
-    resendKey: env.RESEND_API_KEY, emailFrom: env.EMAIL_FROM,
+    resendKey: env.RESEND_API_KEY, emailFrom: env.EMAIL_FROM, supportEmail,
     googleClientId: env.GOOGLE_CLIENT_ID || "", googleClientSecret: env.GOOGLE_CLIENT_SECRET || "",
     googleCallbackUrl: `${origin}${API}/auth/google/callback`,
     trustedProxies: new Set((env.TRUSTED_PROXY_IPS || "").split(",").map((ip) => ip.trim()).filter((ip) => isIP(ip))),
@@ -847,11 +868,68 @@ export async function createAuthApi(pool, options = {}) {
     } catch { /* Authentication remains available if secondary telemetry storage is briefly down. */ }
   }
 
-  async function queueEmail(client, message) {
+  async function queueEmail(client, message, dedupeKey = null) {
     if (!config.emailEnabled) throw new HttpError(503, "email_delivery_unavailable");
+    if (dedupeKey !== null && (typeof dedupeKey !== "string" || !dedupeKey.length || dedupeKey.length > 200)) throw new Error("Invalid email deduplication key.");
     const payload = encryptPayload(config.outboxKey, message);
-    const { rows: [row] } = await client.query("INSERT INTO stockroom.email_outbox(encrypted_payload,payload_iv,payload_tag) VALUES ($1,$2,$3) RETURNING id", [payload.encrypted, payload.iv, payload.tag]);
+    const { rows: [row] } = await client.query(
+      `INSERT INTO stockroom.email_outbox(encrypted_payload,payload_iv,payload_tag,dedupe_key)
+       VALUES ($1,$2,$3,$4) ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING RETURNING id`,
+      [payload.encrypted, payload.iv, payload.tag, dedupeKey]
+    );
     return row?.id;
+  }
+
+  async function queuePlanPaymentEmail(client, { kind, record, paymentId, paidAt, periodStart, periodEnd, scheduledChange }) {
+    if (!config.emailEnabled) return null;
+    const { rows: [context] } = await client.query(
+      `SELECT u.email,u.display_name,t.timezone
+         FROM stockroom.tenants t JOIN stockroom.users u ON u.id=$2
+        WHERE t.id=$1 AND u.status='active'`, [record.tenant_id, record.initiated_by]
+    );
+    if (!context?.email) return null;
+    const common = {
+      ACTION_URL: config.origin,
+      SUPPORT_EMAIL: config.supportEmail,
+      USER_NAME: safeEmailVariable(context.display_name || "there"),
+      YEAR: String(new Date().getUTCFullYear()),
+    };
+    const planName = PLAN_CATALOG[record.plan_key]?.name || record.plan_key;
+    let id;
+    let variables;
+    let dedupeKey;
+
+    if (kind === "failed") {
+      id = EMAIL_TEMPLATES.paymentFailed;
+      variables = { ...common, PLAN_NAME: safeEmailVariable(planName), AMOUNT: emailAmount(record.amount) };
+      dedupeKey = `plan-payment:${record.id}:failed`;
+    } else if (scheduledChange) {
+      if (!periodStart) return null;
+      id = EMAIL_TEMPLATES.planChangeScheduled;
+      variables = {
+        ...common,
+        CURRENT_PLAN: safeEmailVariable(PLAN_CATALOG[record.previous_plan_key]?.name || record.previous_plan_key || "Current plan"),
+        UPCOMING_PLAN: safeEmailVariable(planName),
+        EFFECTIVE_DATE: emailDate(periodStart, context.timezone),
+      };
+      dedupeKey = `plan-payment:${record.id}:scheduled`;
+    } else {
+      const billingDate = periodEnd || paidAt;
+      if (!paidAt) return null;
+      id = EMAIL_TEMPLATES.planActivated;
+      variables = {
+        ...common,
+        PLAN_NAME: safeEmailVariable(planName),
+        AMOUNT: emailAmount(record.amount),
+        PAYMENT_DATE: emailDate(paidAt, context.timezone),
+        BILLING_DATE_LABEL: periodEnd ? "Paid through" : "Payment date",
+        BILLING_DATE: emailDate(billingDate, context.timezone),
+        PAYMENT_REFERENCE: safeEmailVariable(paymentId || record.razorpay_order_id),
+      };
+      dedupeKey = `plan-payment:${record.id}:paid`;
+    }
+
+    return queueEmail(client, templateEmail({ to: context.email, id, variables }), dedupeKey);
   }
 
   async function transaction(work) {
@@ -875,6 +953,18 @@ export async function createAuthApi(pool, options = {}) {
     if (!ownerRole) throw new Error("Tenant owner role is missing");
     const membershipId = (await client.query("INSERT INTO stockroom.memberships(tenant_id,user_id,role_id,status) VALUES ($1,$2,$3,'active') RETURNING id", [tenantId, user.id, ownerRole.id])).rows[0].id;
     await client.query("INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary) VALUES ($1,$2,'tenant.signup','membership',$3,$4,$5::jsonb)", [tenantId, user.id, membershipId, req.requestId || null, JSON.stringify({ branchId, warehouseId })]);
+    if (config.emailEnabled) await queueEmail(client, templateEmail({
+      to: user.email,
+      id: EMAIL_TEMPLATES.workspaceWelcome,
+      variables: {
+        ACTION_URL: config.origin,
+        SUPPORT_EMAIL: config.supportEmail,
+        USER_NAME: "there",
+        YEAR: String(new Date().getUTCFullYear()),
+        WORKSPACE_NAME: safeEmailVariable(user.email),
+        CREATED_BY: safeEmailVariable(user.email),
+      },
+    }), `workspace-welcome:${tenantId}`);
     return membershipsFor(client, user.id);
   }
 
@@ -5401,7 +5491,7 @@ export async function createAuthApi(pool, options = {}) {
         let status = "none";
         let activated = false;
         for (const stored of payments) {
-          const result = await reconcilePlanPayment(pool, credentials, stored);
+          const result = await reconcilePlanPayment(pool, credentials, stored, queuePlanPaymentEmail);
           if (result === "unavailable") throw new HttpError(502, "payment_status_unavailable");
           if (result === "mismatch") throw new HttpError(409, "payment_mismatch");
           const nextStatus = result === "verified" ? "paid" : result;
@@ -5493,7 +5583,7 @@ export async function createAuthApi(pool, options = {}) {
           return { key_id: keyId, order_id: order.id, amount, currency: "INR" };
         });
         if (output.reconcile) {
-          const result = await reconcilePlanPayment(pool, credentials, output.reconcile);
+          const result = await reconcilePlanPayment(pool, credentials, output.reconcile, queuePlanPaymentEmail);
           if (result === "unavailable") throw new HttpError(502, "payment_status_unavailable");
           if (result === "pending" || result === "checking" || result === "failed" || result === "mismatch") throw new HttpError(409, "payment_in_progress");
           if (result === "review") throw new HttpError(409, "payment_refund_review");
@@ -5512,12 +5602,13 @@ export async function createAuthApi(pool, options = {}) {
       const expected = createHmac("sha256", secret).update(`${stored.razorpay_order_id}|${body.razorpay_payment_id}`).digest();
       const supplied = Buffer.from(body.razorpay_signature, "hex");
       if (!timingSafeEqual(expected, supplied)) throw new HttpError(400, "payment_signature_invalid");
-      const result = await confirmPlanPayment(pool, credentials, stored, body.razorpay_payment_id);
+      const result = await confirmPlanPayment(pool, credentials, stored, body.razorpay_payment_id, queuePlanPaymentEmail);
       if (result === "unavailable") throw new HttpError(502, "payment_status_unavailable");
       if (result === "pending") throw new HttpError(409, "payment_not_captured");
       if (result === "mismatch") throw new HttpError(400, "payment_mismatch");
       if (result === "refunded") throw new HttpError(409, "payment_refunded");
       if (result === "review") throw new HttpError(409, "payment_refund_review");
+      if (result === "failed") throw new HttpError(409, "payment_failed");
       json(res, 200, { verified: true }); return true;
     }
 
@@ -6098,14 +6189,24 @@ export async function createAuthApi(pool, options = {}) {
       if (!email) throw new HttpError(400, "validation_failed");
       if (!await rateLimit(req, keyedHash(config.rateSecret, `reset:${email}`), 5, 60 * 60, { includeIp: false })) throw new HttpError(429, "rate_limited");
       if (!config.emailEnabled) throw new HttpError(503, "email_delivery_unavailable");
-      const { rows: [user] } = await pool.query("SELECT id,email FROM stockroom.users WHERE email_normalized=$1 AND status='active'", [email]);
+      const { rows: [user] } = await pool.query("SELECT id,email,display_name FROM stockroom.users WHERE email_normalized=$1 AND status='active'", [email]);
       if (user) {
         const token = createToken();
         const resetUrl = `${config.origin}/?screen=reset#${token}`;
         const emailId = await transaction(async (client) => {
           await client.query("UPDATE stockroom.password_reset_tokens SET revoked_at=now() WHERE user_id=$1 AND used_at IS NULL AND revoked_at IS NULL", [user.id]);
           await client.query("INSERT INTO stockroom.password_reset_tokens(user_id,token_hash,expires_at) VALUES ($1,$2,now()+($3*interval '1 second'))", [user.id, hashToken(token), RESET_SECONDS]);
-          return queueEmail(client, transactionalEmail({ to: user.email, subject: "Reset your StockSpace password", preheader: "ACCOUNT SECURITY", title: "Reset your password", message: "We received a request to reset the password for your StockSpace account.", actionLabel: "Choose a new password", actionUrl: resetUrl, expiry: "This one-time link expires in 30 minutes.", safety: "If you didn’t request a password reset, you can ignore this email. Your password will stay the same." }));
+          return queueEmail(client, templateEmail({
+            to: user.email,
+            id: EMAIL_TEMPLATES.passwordReset,
+            variables: {
+              ACTION_URL: resetUrl,
+              EXPIRY_TIME: "in 30 minutes",
+              SUPPORT_EMAIL: config.supportEmail,
+              USER_NAME: safeEmailVariable(user.display_name || "there"),
+              YEAR: String(new Date().getUTCFullYear()),
+            },
+          }), `password-reset:${user.id}:${hashToken(token)}`);
         });
         if (emailId) {
           try { await deliverOutboxBatch(pool, env, emailId); }
@@ -6408,7 +6509,7 @@ export async function createAuthApi(pool, options = {}) {
         const actor = await getUserPermissions(client, session, tenantId);
         await lockLocationTenant(client, tenantId);
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`${tenantId}:${email}`]);
-        const { rows: [role] } = await client.query("SELECT id,key FROM stockroom.roles WHERE key=$1", [body.role]);
+        const { rows: [role] } = await client.query("SELECT id,key,name FROM stockroom.roles WHERE key=$1", [body.role]);
         if (!role) throw new HttpError(400, "invalid_role");
         const allowedRoles = actor.role === "tenant_owner" || actor.role === "administrator"
           ? new Set(["tenant_owner", "administrator", "branch_manager", "warehouse_operator", "sales_staff", "purchasing_staff", "viewer"])
@@ -6423,19 +6524,36 @@ export async function createAuthApi(pool, options = {}) {
         const { rows: [pending] } = await client.query("SELECT id,expires_at>now() AS reserved FROM stockroom.invitations WHERE tenant_id=$1 AND email_normalized=$2 AND accepted_at IS NULL AND revoked_at IS NULL FOR UPDATE", [tenantId, email]);
         if (!pending?.reserved) await requireCapacity(client, tenantId, "teamMembers");
         let inviteId;
+        let expiresAt;
         if (pending) {
           inviteId = pending.id;
-          await client.query("UPDATE stockroom.invitations SET role_id=$2,token_hash=$3,invited_by=$4,expires_at=now()+($5*interval '1 second'),created_at=now() WHERE id=$1", [inviteId, role.id, hashToken(token), session.user_id, INVITATION_SECONDS]);
+          const { rows: [updated] } = await client.query("UPDATE stockroom.invitations SET role_id=$2,token_hash=$3,invited_by=$4,expires_at=now()+($5*interval '1 second'),created_at=now() WHERE id=$1 RETURNING expires_at", [inviteId, role.id, hashToken(token), session.user_id, INVITATION_SECONDS]);
+          expiresAt = updated.expires_at;
           await client.query("DELETE FROM stockroom.invitation_branch_scopes WHERE invitation_id=$1", [inviteId]);
           await client.query("DELETE FROM stockroom.invitation_warehouse_scopes WHERE invitation_id=$1", [inviteId]);
         } else {
-          const { rows: [created] } = await client.query("INSERT INTO stockroom.invitations(tenant_id,email,email_normalized,role_id,token_hash,invited_by,expires_at) VALUES ($1,$2,$3,$4,$5,$6,now()+($7*interval '1 second')) RETURNING id", [tenantId,email,email,role.id,hashToken(token),session.user_id,INVITATION_SECONDS]);
+          const { rows: [created] } = await client.query("INSERT INTO stockroom.invitations(tenant_id,email,email_normalized,role_id,token_hash,invited_by,expires_at) VALUES ($1,$2,$3,$4,$5,$6,now()+($7*interval '1 second')) RETURNING id,expires_at", [tenantId,email,email,role.id,hashToken(token),session.user_id,INVITATION_SECONDS]);
           inviteId = created.id;
+          expiresAt = created.expires_at;
         }
         for (const branchId of body.branches) await client.query("INSERT INTO stockroom.invitation_branch_scopes(tenant_id,invitation_id,branch_id) VALUES ($1,$2,$3)", [tenantId,inviteId,branchId]);
         for (const warehouseId of body.warehouses) await client.query("INSERT INTO stockroom.invitation_warehouse_scopes(tenant_id,invitation_id,warehouse_id) VALUES ($1,$2,$3)", [tenantId,inviteId,warehouseId]);
         await client.query("INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id,summary) VALUES ($1,$2,'invitation.created','invitation',$3,$4,$5)", [tenantId,session.user_id,inviteId,req.requestId || null,JSON.stringify({ role: role.key })]);
-        await queueEmail(client, transactionalEmail({ to: email, subject: "You are invited to StockSpace", preheader: "WORKSPACE INVITATION", title: "You’re invited to StockSpace", message: "You’ve been invited to join a StockSpace workspace. Accept the invitation to get started.", actionLabel: "Accept invitation", actionUrl: inviteUrl, expiry: "This invitation link expires in 7 days." }));
+        const { rows: [workspace] } = await client.query("SELECT name,timezone FROM stockroom.tenants WHERE id=$1", [tenantId]);
+        await queueEmail(client, templateEmail({
+          to: email,
+          id: EMAIL_TEMPLATES.teamInvitation,
+          variables: {
+            ACTION_URL: inviteUrl,
+            EXPIRY_TIME: emailDate(expiresAt, workspace?.timezone),
+            INVITER_NAME: safeEmailVariable(session.email),
+            ROLE_NAME: safeEmailVariable(role.name),
+            SUPPORT_EMAIL: config.supportEmail,
+            USER_NAME: "there",
+            WORKSPACE_NAME: safeEmailVariable(workspace?.name),
+            YEAR: String(new Date().getUTCFullYear()),
+          },
+        }), `invitation:${inviteId}:${hashToken(token)}`);
       });
       json(res, 202, { status: "invitation_queued" });
       return true;
@@ -6515,7 +6633,7 @@ export async function createAuthApi(pool, options = {}) {
       await transaction(async (client) => {
         const actor = await getUserPermissions(client, session, tenantId);
         await lockLocationTenant(client, tenantId);
-        const { rows: [invite] } = await client.query("SELECT i.*,i.expires_at>now() AS reserved,r.key AS role FROM stockroom.invitations i JOIN stockroom.roles r ON r.id=i.role_id WHERE i.tenant_id=$1 AND i.id=$2 FOR UPDATE", [tenantId,invitationId]);
+        const { rows: [invite] } = await client.query("SELECT i.*,i.expires_at>now() AS reserved,r.key AS role,r.name AS role_name FROM stockroom.invitations i JOIN stockroom.roles r ON r.id=i.role_id WHERE i.tenant_id=$1 AND i.id=$2 FOR UPDATE", [tenantId,invitationId]);
         if (!invite) throw new HttpError(404, "not_found");
         if (!["tenant_owner", "administrator"].includes(actor.role)) {
           if (!["warehouse_operator", "sales_staff", "purchasing_staff", "viewer"].includes(invite.role)) throw new HttpError(404, "not_found");
@@ -6540,8 +6658,22 @@ export async function createAuthApi(pool, options = {}) {
         if (invite.accepted_at || invite.revoked_at) throw new HttpError(409, "invitation_not_pending");
         const token = createToken();
         if (!invite.reserved) await requireCapacity(client, tenantId, "teamMembers");
-        await client.query("UPDATE stockroom.invitations SET token_hash=$2,expires_at=now()+($3*interval '1 second'),invited_by=$4,created_at=now() WHERE id=$1", [invite.id,hashToken(token),INVITATION_SECONDS,session.user_id]);
-        await queueEmail(client, transactionalEmail({ to: invite.email, subject: "You are invited to StockSpace", preheader: "WORKSPACE INVITATION", title: "Your invitation is ready", message: "Your StockSpace workspace invitation has been renewed. Accept it to get started.", actionLabel: "Accept invitation", actionUrl: `${config.origin}/accept-invitation#${token}`, expiry: "This invitation link expires in 7 days." }));
+        const { rows: [updated] } = await client.query("UPDATE stockroom.invitations SET token_hash=$2,expires_at=now()+($3*interval '1 second'),invited_by=$4,created_at=now() WHERE id=$1 RETURNING expires_at", [invite.id,hashToken(token),INVITATION_SECONDS,session.user_id]);
+        const { rows: [workspace] } = await client.query("SELECT name,timezone FROM stockroom.tenants WHERE id=$1", [tenantId]);
+        await queueEmail(client, templateEmail({
+          to: invite.email,
+          id: EMAIL_TEMPLATES.teamInvitation,
+          variables: {
+            ACTION_URL: `${config.origin}/accept-invitation#${token}`,
+            EXPIRY_TIME: emailDate(updated.expires_at, workspace?.timezone),
+            INVITER_NAME: safeEmailVariable(session.email),
+            ROLE_NAME: safeEmailVariable(invite.role_name),
+            SUPPORT_EMAIL: config.supportEmail,
+            USER_NAME: "there",
+            WORKSPACE_NAME: safeEmailVariable(workspace?.name),
+            YEAR: String(new Date().getUTCFullYear()),
+          },
+        }), `invitation:${invite.id}:${hashToken(token)}`);
         await client.query("INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,request_id) VALUES ($1,$2,'invitation.resent','invitation',$3,$4)", [tenantId,session.user_id,invite.id,req.requestId || null]);
       });
       json(res, 204, null);
@@ -6552,6 +6684,7 @@ export async function createAuthApi(pool, options = {}) {
 
   return {
     handle,
+    notifyPlanPayment: queuePlanPaymentEmail,
     async onError(error, req, res) {
       if (error instanceof HttpError) {
         const headers = error.status === 429 ? { "Retry-After": String(req.retryAfter || 60) } : {};
@@ -6600,10 +6733,20 @@ export async function deliverOutboxBatch(pool, env = process.env, onlyId = null)
       const decipher = createDecipheriv("aes-256-gcm", key, row.payload_iv);
       decipher.setAuthTag(row.payload_tag);
       const payload = JSON.parse(Buffer.concat([decipher.update(row.encrypted_payload), decipher.final()]).toString("utf8"));
+      if (typeof payload?.to !== "string" || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(payload.to)) throw new Error("invalid_email_payload");
+      const body = payload.template
+        ? { from: env.EMAIL_FROM, to: [payload.to], template: payload.template }
+        : { from: env.EMAIL_FROM, to: [payload.to], subject: payload.subject, html: payload.html, text: payload.text };
+      if (payload.template && (typeof payload.template.id !== "string" || !payload.template.variables || typeof payload.template.variables !== "object" || Array.isArray(payload.template.variables))) {
+        throw new Error("invalid_email_template_payload");
+      }
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST", signal: AbortSignal.timeout(10000),
-        headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from: env.EMAIL_FROM, to: [payload.to], subject: payload.subject, html: payload.html, text: payload.text }),
+        headers: {
+          Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json",
+          "Idempotency-Key": `stockspace-outbox-${row.id}`,
+        },
+        body: JSON.stringify(body),
       });
       if (!response.ok) throw new Error(`mail_provider_${response.status}`);
       await pool.query("UPDATE stockroom.email_outbox SET delivered_at=now(),locked_until=NULL,last_error_code=NULL WHERE id=$1", [row.id]);

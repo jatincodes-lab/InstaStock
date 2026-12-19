@@ -1,5 +1,25 @@
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 
+export const EMAIL_TEMPLATES = Object.freeze({
+  workspaceWelcome: "stockspace-workspace-welcome",
+  teamInvitation: "stockspace-team-invitation",
+  passwordReset: "stockspace-password-reset",
+  planActivated: "stockspace-plan-activated",
+  paymentFailed: "stockspace-payment-failed",
+  planChangeScheduled: "stockspace-plan-change-scheduled",
+});
+
+export function templateEmail({ to, id, variables }) {
+  if (typeof to !== "string" || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(to) || !Object.values(EMAIL_TEMPLATES).includes(id)) {
+    throw new Error("Invalid transactional email recipient or template.");
+  }
+  if (!variables || typeof variables !== "object" || Array.isArray(variables) ||
+      Object.entries(variables).some(([key, value]) => !/^[A-Z][A-Z0-9_]*$/.test(key) || typeof value !== "string" || /[\r\n\u0000]/.test(value))) {
+    throw new Error("Invalid transactional email template variables.");
+  }
+  return { to, template: { id, variables } };
+}
+
 export function transactionalEmail({ to, subject, preheader, title, message, actionLabel, actionUrl, expiry, safety }) {
   const text = [title, message, `${actionLabel}: ${actionUrl}`, expiry, safety, "StockSpace · Keep every location in view."].filter(Boolean).join("\n\n");
   return {

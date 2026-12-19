@@ -17,7 +17,7 @@ async function paymentOrderId(credentials, paymentId) {
   } catch { return { unavailable: true }; }
 }
 
-export async function handleRazorpayWebhook(pool, req, res, env = process.env) {
+export async function handleRazorpayWebhook(pool, req, res, env = process.env, notifyPlanPayment) {
   if (req.method !== "POST") return false;
   const url = new URL(req.url, "http://stockroom.local");
   if (url.pathname !== "/api/v1/razorpay/webhook") return false;
@@ -42,7 +42,7 @@ export async function handleRazorpayWebhook(pool, req, res, env = process.env) {
   let event;
   try { event = JSON.parse(raw.toString("utf8")); } catch { json(res, 400, { error: "invalid_payload" }); return true; }
   const eventType = event?.event;
-  const supported = ["payment.authorized", "payment.captured", "order.paid", "refund.processed"];
+  const supported = ["payment.authorized", "payment.captured", "payment.failed", "order.paid", "refund.processed"];
   if (!supported.includes(eventType)) { json(res, 200, { received: true }); return true; }
 
   let paymentId = eventType === "refund.processed"
@@ -68,8 +68,8 @@ export async function handleRazorpayWebhook(pool, req, res, env = process.env) {
     );
     if (!stored) { json(res, 200, { received: true }); return true; }
     const result = paymentId
-      ? await confirmPlanPayment(pool, credentials, stored, paymentId)
-      : await reconcilePlanPayment(pool, credentials, stored);
+      ? await confirmPlanPayment(pool, credentials, stored, paymentId, notifyPlanPayment)
+      : await reconcilePlanPayment(pool, credentials, stored, notifyPlanPayment);
     if (result === "unavailable" || (result === "pending" || result === "checking") && eventType !== "payment.authorized") throw new Error("payment_status_unconfirmed");
     json(res, 200, { received: true });
   } catch {

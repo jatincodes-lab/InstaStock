@@ -43,7 +43,7 @@ async function getPayment(credentials, record, paymentId) {
     || candidates[0];
 }
 
-async function applyCapturedPayment(pool, record, paymentId, partialRefund = false) {
+async function applyCapturedPayment(pool, record, paymentId, partialRefund = false, notify) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -84,13 +84,21 @@ async function applyCapturedPayment(pool, record, paymentId, partialRefund = fal
       }
     }
     if (upgraded && !current.monthly) await client.query("UPDATE stockroom.tenants SET plan_key=$2,updated_at=now() WHERE id=$1", [record.tenant_id, record.plan_key]);
-    await client.query("UPDATE stockroom.plan_payments SET status='paid',razorpay_payment_id=$2,paid_at=statement_timestamp() WHERE id=$1", [record.id, paymentId]);
+    const { rows: [paid] } = await client.query("UPDATE stockroom.plan_payments SET status='paid',razorpay_payment_id=$2,paid_at=statement_timestamp() WHERE id=$1 RETURNING paid_at,period_start,period_end", [record.id, paymentId]);
     await client.query(
       `INSERT INTO stockroom.audit_events(tenant_id,actor_id,action,entity_type,entity_id,summary)
        VALUES ($1,$2,$4,'tenant',$1,$3::jsonb)`,
       [record.tenant_id, record.initiated_by, JSON.stringify({ fromPlan: tenant.plan_key, toPlan: record.plan_key, orderId: record.razorpay_order_id, paymentId, upgraded }),
         review ? "subscription.payment_refund_review_required" : "subscription.upgrade_payment_verified"]
     );
+    if (!review && notify) {
+      const scheduledChange = Boolean(current.monthly && paid.period_start && new Date(paid.period_start) > new Date(paid.paid_at)
+        && record.plan_key !== record.previous_plan_key);
+      await notify(client, {
+        kind: "paid", record, paymentId, paidAt: paid.paid_at,
+        periodStart: paid.period_start, periodEnd: paid.period_end, scheduledChange,
+      });
+    }
     await client.query("COMMIT");
     return review ? "review" : "verified";
   } catch (error) {
@@ -168,35 +176,68 @@ async function applyRefund(pool, record, paymentId, amountRefunded) {
   }
 }
 
-export async function confirmPlanPayment(pool, credentials, record, paymentId) {
+async function recordPaymentFailure(pool, record, notify) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows: [tenant] } = await client.query("SELECT status FROM stockroom.tenants WHERE id=$1 FOR UPDATE", [record.tenant_id]);
+    const { rows: [current] } = await client.query(
+      "SELECT status,superseded_at FROM stockroom.plan_payments WHERE id=$1 FOR UPDATE", [record.id]
+    );
+    if (!tenant || tenant.status !== "active") {
+      await client.query("COMMIT");
+      return "unavailable";
+    }
+    if (!current || current.status !== "created" || current.superseded_at) {
+      await client.query("COMMIT");
+      return current?.status === "paid" ? "verified" : current?.status === "refunded" ? "refunded" : "failed";
+    }
+    if (notify) await notify(client, { kind: "failed", record });
+    await client.query("COMMIT");
+    return "failed";
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function confirmPlanPayment(pool, credentials, record, paymentId, notify) {
   if (record.status === "refunded") return record.razorpay_payment_id === paymentId ? "refunded" : "mismatch";
   if (record.status === "paid" && record.razorpay_payment_id !== paymentId) return "mismatch";
   const payment = await getPayment(credentials, record, paymentId);
   if (payment === null) return "unavailable";
   if (!payment) return "pending";
   if (typeof payment.id !== "string" || !/^pay_[a-z0-9]+$/i.test(payment.id) || paymentId && payment.id !== paymentId || !paymentMatches(payment, record)) return "mismatch";
-  return applyProviderStatus(pool, record, payment);
+  if (payment.status === "failed") return reconcilePlanPayment(pool, credentials, record, notify);
+  return applyProviderStatus(pool, record, payment, notify);
 }
 
-export async function reconcilePlanPayment(pool, credentials, record) {
+export async function reconcilePlanPayment(pool, credentials, record, notify) {
   if (record.status === "refunded") return "refunded";
   const payment = await getPayment(credentials, record);
   if (payment === null) return "unavailable";
   if (!payment) return "pending";
   if (typeof payment.id !== "string" || !/^pay_[a-z0-9]+$/i.test(payment.id) || !paymentMatches(payment, record)) return "mismatch";
-  if (payment.status === "failed") return "failed";
+  if (payment.status === "failed") {
+    const state = await inspectOpenCheckout(credentials, record);
+    if (state === "unavailable") return "unavailable";
+    if (state === "pending") return "checking";
+    if (state === "replaceable") return recordPaymentFailure(pool, record, notify);
+  }
   if (payment.status === "created" || payment.status === "authorized") return "checking";
-  return applyProviderStatus(pool, record, payment);
+  return applyProviderStatus(pool, record, payment, notify);
 }
 
-function applyProviderStatus(pool, record, payment) {
+function applyProviderStatus(pool, record, payment, notify) {
   if (payment.status === "refunded" || payment.amount_refunded >= record.amount || (!record.monthly && payment.amount_refunded > 0)) {
     return applyRefund(pool, record, payment.id, payment.amount_refunded || 0);
   }
   // An existing monthly grant survives a partial refund. An unfulfilled partial capture needs review.
   if (record.monthly && payment.status === "captured" && payment.amount_refunded > 0) {
-    return applyCapturedPayment(pool, record, payment.id, true);
+    return applyCapturedPayment(pool, record, payment.id, true, notify);
   }
   if (payment.status !== "captured" || payment.amount_refunded !== 0) return "pending";
-  return applyCapturedPayment(pool, record, payment.id);
+  return applyCapturedPayment(pool, record, payment.id, false, notify);
 }

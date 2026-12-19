@@ -12,7 +12,7 @@ export async function createHandler(pool, options = {}) {
     res.setHeader("Cache-Control", "no-store");
     try {
       const url = new URL(req.url, "http://stockroom.local");
-      if (await handleRazorpayWebhook(pool, req, res, options.env || process.env)) return;
+      if (await handleRazorpayWebhook(pool, req, res, options.env || process.env, auth.notifyPlanPayment)) return;
       if (req.method === "GET" && url.pathname === "/api/v1/health") {
         try {
           await pool.query("SELECT 1");
