@@ -1,5 +1,5 @@
 import { ContentSkeleton } from "./components/ui/skeleton";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Eye, Filter, Package, Pencil, Plus, Truck, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { useConfirmDialog } from "./components/ConfirmDialog";
@@ -26,6 +26,59 @@ type ReceiveRow = PurchaseReceiptLineInput;
 const emptyLine = (): PurchaseLineInput => ({ productId: "", quantity: "", unitCostEstimate: "" });
 const dateToday = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; };
 function displayStatus(status: PurchaseStatus) { return status.replaceAll("_", " "); }
+
+function PurchaseProductPicker({ id, productId, products, usedProductIds, onChoose }: { id: string; productId: string; products: Product[]; usedProductIds: string[]; onChoose: (productId: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [typing, setTyping] = useState(false);
+  const [activeId, setActiveId] = useState("");
+  const controlRef = useRef<HTMLDivElement>(null);
+  const [menuStyle, setMenuStyle] = useState<CSSProperties>();
+  const selected = products.find((product) => product.id === productId);
+  const matching = products.filter((product) => !typing || product.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const available = matching.filter((product) => !usedProductIds.includes(product.id));
+
+  useEffect(() => {
+    if (!open) return;
+    function positionMenu() {
+      const bounds = controlRef.current?.getBoundingClientRect();
+      if (!bounds) return;
+      const below = window.innerHeight - bounds.bottom - 12;
+      const above = bounds.top - 12;
+      const opensAbove = below < Math.min(220, above) && above > below;
+      const maxHeight = Math.max(90, Math.min(260, window.innerHeight * 0.35, opensAbove ? above : below));
+      setMenuStyle({ position: "fixed", top: opensAbove ? bounds.top - maxHeight - 5 : bounds.bottom + 5, left: Math.min(bounds.left, window.innerWidth - bounds.width - 8), width: Math.min(bounds.width, window.innerWidth - 16), maxHeight });
+    }
+    positionMenu();
+    window.addEventListener("resize", positionMenu);
+    window.addEventListener("scroll", positionMenu, true);
+    return () => { window.removeEventListener("resize", positionMenu); window.removeEventListener("scroll", positionMenu, true); };
+  }, [open]);
+
+  function close() { setOpen(false); setQuery(""); setTyping(false); setActiveId(""); }
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault(); setOpen(true);
+      if (!available.length) return setActiveId("");
+      const current = available.findIndex((product) => product.id === activeId);
+      const next = event.key === "ArrowDown" ? (current + 1 + available.length) % available.length : (current <= 0 ? available.length : current) - 1;
+      setActiveId(available[next].id);
+    } else if (event.key === "Enter" && open) {
+      event.preventDefault();
+      const product = available.find((item) => item.id === activeId);
+      if (product) { onChoose(product.id); close(); }
+    } else if (event.key === "Escape" && open) {
+      event.preventDefault(); close();
+    }
+  }
+
+  return <div className="purchase-product-combobox" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) close(); }}>
+    <div className="purchase-product-control" ref={controlRef}><Input id={id} autoComplete="off" placeholder="Search products" value={typing ? query : selected?.name || ""} role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={open} aria-controls={`${id}-options`} aria-activedescendant={open && available.some((product) => product.id === activeId) ? `${id}-option-${activeId}` : undefined} onFocus={() => setOpen(true)} onKeyDown={handleKeyDown} onChange={(event) => { setQuery(event.target.value); setTyping(true); setOpen(true); setActiveId(""); }} />
+      <Button variant="unstyled" type="button" className="purchase-product-toggle" aria-label={open ? "Hide product options" : "Show product options"} aria-expanded={open} onClick={() => setOpen((value) => !value)}><ChevronDown size={15} aria-hidden="true" /></Button></div>
+    {open && menuStyle && <div id={`${id}-options`} className="purchase-product-menu" style={menuStyle}>{available.length ? <div role="listbox" aria-label="Product options">{available.map((product) => <div id={`${id}-option-${product.id}`} key={product.id} role="option" aria-selected={product.id === productId} className={`purchase-product-option${activeId === product.id ? " is-active" : ""}`} onPointerDown={(event) => event.preventDefault()} onMouseEnter={() => setActiveId(product.id)} onClick={() => { onChoose(product.id); close(); }}>{product.name}</div>)}</div> : <div className="purchase-product-message" role="status">{matching.length ? "Matching products are already on this order." : "No matching products."}</div>}</div>}
+  </div>;
+}
+
 function errorMessage(error: unknown) {
   const code = error instanceof AuthError ? error.code : "";
   if (code === "unauthenticated") return "Your session expired. Sign in again to manage purchases.";
@@ -211,7 +264,7 @@ export default function Purchases({ csvActions, orders, total, filters, loading,
             <div className="product-field"><Label htmlFor="purchase-ordered-on">Order date <span aria-hidden="true">*</span></Label><Input id="purchase-ordered-on" type="date" value={orderInput.orderedOn} onChange={(event) => setOrderInput({ ...orderInput, orderedOn: event.target.value })} required /></div>
             <div className="product-field"><Label htmlFor="purchase-expected-on">Expected date</Label><Input id="purchase-expected-on" type="date" min={orderInput.orderedOn} value={orderInput.expectedOn || ""} onChange={(event) => setOrderInput({ ...orderInput, expectedOn: event.target.value })} /></div></div>
           <div className="purchase-line-heading"><h3>Products</h3><Button type="button" variant="ghost" onClick={() => setOrderInput((current) => ({ ...current, lines: [...current.lines, emptyLine()] }))}><Plus size={14} />Add line</Button></div>
-          {orderInput.lines.map((line, index) => <div className="purchase-order-line" key={index}><div className="product-field"><Label htmlFor={`purchase-product-${index}`}>Product</Label><select id={`purchase-product-${index}`} value={line.productId} onChange={(event) => updateOrderLine(index, "productId", event.target.value)}><option value="">Choose product</option>{products.map((product) => <option key={product.id} value={product.id} disabled={orderInput.lines.some((item, lineIndex) => lineIndex !== index && item.productId === product.id)}>{product.categoryName ? `${product.parentCategoryName ? `${product.parentCategoryName} › ` : ""}${product.categoryName} · ` : ""}{product.name} · {product.sku}</option>)}</select></div><div className="product-field"><Label htmlFor={`purchase-quantity-${index}`}>Quantity</Label><Input id={`purchase-quantity-${index}`} type="number" inputMode={line.productId && !["Kg", "Gram", "Litre", "Meter"].includes(products.find((item) => item.id === line.productId)?.unit || "") ? "numeric" : "decimal"} min={line.productId && !["Kg", "Gram", "Litre", "Meter"].includes(products.find((item) => item.id === line.productId)?.unit || "") ? "1" : "0.001"} step={line.productId && !["Kg", "Gram", "Litre", "Meter"].includes(products.find((item) => item.id === line.productId)?.unit || "") ? "1" : "0.001"} value={line.quantity} onChange={(event) => updateOrderLine(index, "quantity", event.target.value)} /></div>{canManageCosts && <div className="product-field"><Label htmlFor={`purchase-cost-${index}`}>Estimated unit cost</Label><Input id={`purchase-cost-${index}`} type="number" min="0" step="0.0001" value={line.unitCostEstimate || ""} onChange={(event) => updateOrderLine(index, "unitCostEstimate", event.target.value)} placeholder="Optional" /></div>}<Button variant="unstyled" type="button" className="purchase-remove-line" aria-label="Remove product line" disabled={orderInput.lines.length < 2} onClick={() => setOrderInput((current) => ({ ...current, lines: current.lines.filter((_, lineIndex) => lineIndex !== index) }))}>×</Button></div>)}
+          {orderInput.lines.map((line, index) => <div className="purchase-order-line" key={index}><div className="product-field"><Label htmlFor={`purchase-product-${index}`}>Product</Label><PurchaseProductPicker id={`purchase-product-${index}`} productId={line.productId} products={products} usedProductIds={orderInput.lines.filter((_, lineIndex) => lineIndex !== index).map((item) => item.productId)} onChoose={(productId) => updateOrderLine(index, "productId", productId)} /></div><div className="product-field"><Label htmlFor={`purchase-quantity-${index}`}>Quantity</Label><Input id={`purchase-quantity-${index}`} type="number" inputMode={line.productId && !["Kg", "Gram", "Litre", "Meter"].includes(products.find((item) => item.id === line.productId)?.unit || "") ? "numeric" : "decimal"} min={line.productId && !["Kg", "Gram", "Litre", "Meter"].includes(products.find((item) => item.id === line.productId)?.unit || "") ? "1" : "0.001"} step={line.productId && !["Kg", "Gram", "Litre", "Meter"].includes(products.find((item) => item.id === line.productId)?.unit || "") ? "1" : "0.001"} value={line.quantity} onChange={(event) => updateOrderLine(index, "quantity", event.target.value)} /></div>{canManageCosts && <div className="product-field"><Label htmlFor={`purchase-cost-${index}`}>Estimated unit cost</Label><Input id={`purchase-cost-${index}`} type="number" min="0" step="0.0001" value={line.unitCostEstimate || ""} onChange={(event) => updateOrderLine(index, "unitCostEstimate", event.target.value)} placeholder="Optional" /></div>}<Button variant="unstyled" type="button" className="purchase-remove-line" aria-label="Remove product line" disabled={orderInput.lines.length < 2} onClick={() => setOrderInput((current) => ({ ...current, lines: current.lines.filter((_, lineIndex) => lineIndex !== index) }))}>×</Button></div>)}
           {formError && <p className="product-error" role="alert">{formError}</p>}
         </div><footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDialogMode(null)}>Cancel</Button><Button type="submit" disabled={busy || Boolean(purchaseSetupMessage)}>{busy ? "Saving…" : editingId ? "Save draft" : "Create draft"}</Button></footer>
       </form>}
