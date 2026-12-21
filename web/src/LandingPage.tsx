@@ -187,7 +187,7 @@ export default function LandingPage() {
         <p className="hero-description">Manage stock, purchases and GST invoices for your shop or distribution business in India. Start free with up to 500 active products.</p>
       </div>
 
-      <div className="marketing-hero-stage-track"><div className="marketing-hero-stage"><div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" width="1541" height="800" fetchPriority="high" src="/dashboard-preview.png" alt="StockSpace overview showing low stock, orders to dispatch, invoice balances, and recent stock activity" /></div></div></div></div>
+      <div className="marketing-hero-stage-track"><div className="marketing-hero-stage"><div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" width="1541" height="801" fetchPriority="high" src="/stock-on-hand.png" alt="StockSpace stock-on-hand screen showing quantities and posted stock movements for the selected warehouse" /></div></div></div></div>
     </section>
 
     <section className="marketing-intro" id="how-it-works">

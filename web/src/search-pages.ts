@@ -4,8 +4,8 @@ export const guides = [
     label: "Small business inventory",
     title: "How to manage inventory in a small business",
     description: "Set up products, record stock changes, and check quantities by warehouse with this practical small business inventory workflow.",
-    image: "dashboard-preview.png",
-    imageAlt: "StockSpace overview showing low stock, orders to dispatch, invoice balances, and recent stock activity.",
+    image: "stock-on-hand.png",
+    imageAlt: "StockSpace stock-on-hand screen showing quantities and posted stock movements for the selected warehouse.",
     sections: [
       ["Build a product list you can trust", "Add each product with a clear name, SKU, category, and base unit. A consistent product list makes it easier to identify the right item on a purchase, dispatch, or stock report."],
       ["Set the starting quantity at each warehouse", "Enter opening stock for the warehouse where the goods are held. Stock on hand then shows quantities for the selected location, so stock in one warehouse is not mistaken for stock in another."],

@@ -35,6 +35,12 @@
       "permanent": true
     },
     {
+      "source": "/dashboard-preview.png",
+      "has": [{ "type": "host", "value": "www.stockspace.in" }],
+      "destination": "https://www.stockspace.in/stock-on-hand.png",
+      "permanent": true
+    },
+    {
       "source": "/:page(login|signup|reset-password|forgot-password|access-denied|super-admin)",
       "has": [{ "type": "host", "value": "www.stockspace.in" }],
       "destination": "https://app.stockspace.in/:page",
