@@ -148,7 +148,7 @@ function SessionCheckingScreen({ step }: { step: "session" | "workspace" | "sign
 
   return <main className="session-loader-page" aria-label="StockSpace account status">
     <section className="session-loader-card" aria-busy="true">
-      <div className="session-loader-brand"><span className="session-loader-mark"><Package size={19} strokeWidth={1.8} /></span><span>StockSpace<span>.</span></span></div>
+      <div className="session-loader-brand"><img className="session-loader-mark" src="/stockspace-mark-small.svg" alt="" width={32} height={32} /><span>StockSpace<span>.</span></span></div>
       <div className="session-animation" aria-hidden="true">
         <div className="session-animation-glow" />
         <div className="session-sync-orbit" />
