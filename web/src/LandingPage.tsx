@@ -15,8 +15,8 @@ import { guides } from "./search-pages";
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
 const appOrigin = "https://app.stockspace.in";
-const signupHref = `${appOrigin}/?screen=signup`;
-const signinHref = `${appOrigin}/?screen=signin`;
+const signupHref = `${appOrigin}/signup`;
+const signinHref = `${appOrigin}/login`;
 const footerLinkGroups = [
   { title: "Product", links: [["Inventory", "#workflows"], ["Sales and invoices", "#sales-report"], ["Purchases", "#how-it-works"], ["Stock transfers", "#snapshot"], ["Reports", "#sales-report"]] },
   { title: "Company", links: [["How it works", "#how-it-works"], ["Pricing", "#pricing"], ["FAQs", "#faq"]] },
@@ -253,8 +253,8 @@ export default function LandingPage() {
       <div className="marketing-pricing-heading marketing-reveal"><h2>A plan for<br /><em>every stage.</em></h2><p>Start free, then upgrade when your workspace needs more capacity.</p></div>
       <div className="marketing-pricing-grid" data-marketing-stagger>
         <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Free</p><h3>₹0 <span>forever</span></h3><p className="marketing-plan-for">For small shops getting started</p><ul><li>2 team members</li><li>500 active products</li><li>200 invoices per month</li><li>1 branch · 1 warehouse</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={signupHref}>Start free <ArrowRight size={15} /></a></Button></article>
-        <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Starter</p><h3>₹499 <span>per month</span></h3><p className="marketing-plan-for">For shops adding products and staff</p><ul><li>5 team members</li><li>5,000 active products</li><li>3,000 invoices per month</li><li>1 branch · 3 warehouses</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={`${signupHref}&plan=starter`}>Get Starter <ArrowRight size={15} /></a></Button></article>
-        <article className="marketing-plan marketing-plan--featured" data-marketing-stagger-item><p className="marketing-plan-name">Business <span>POPULAR</span></p><h3>₹1,499 <span>per month</span></h3><p className="marketing-plan-for">For teams working across multiple branches</p><ul><li>20 team members</li><li>Unlimited active products</li><li>Unlimited invoices*</li><li>5 branches · 10 warehouses</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={`${signupHref}&plan=business`}>Get Business <ArrowRight size={15} /></a></Button></article>
+        <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Starter</p><h3>₹499 <span>per month</span></h3><p className="marketing-plan-for">For shops adding products and staff</p><ul><li>5 team members</li><li>5,000 active products</li><li>3,000 invoices per month</li><li>1 branch · 3 warehouses</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={`${signupHref}?plan=starter`}>Get Starter <ArrowRight size={15} /></a></Button></article>
+        <article className="marketing-plan marketing-plan--featured" data-marketing-stagger-item><p className="marketing-plan-name">Business <span>POPULAR</span></p><h3>₹1,499 <span>per month</span></h3><p className="marketing-plan-for">For teams working across multiple branches</p><ul><li>20 team members</li><li>Unlimited active products</li><li>Unlimited invoices*</li><li>5 branches · 10 warehouses</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={`${signupHref}?plan=business`}>Get Business <ArrowRight size={15} /></a></Button></article>
       </div>
       <p className="marketing-pricing-footnote"><a href="/free-inventory-software">See what StockSpace Free includes</a>. *Unlimited invoices are subject to fair use.</p>
     </section>

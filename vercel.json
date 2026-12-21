@@ -9,7 +9,6 @@
       "root": "web",
       "framework": "vite",
       "rewrites": [
-        {"source":"/","has":[{"type":"host","value":"app.stockspace.in"}],"destination":"/app.html"},
         {"source":"/","has":[{"type":"query","key":"screen"}],"destination":"/app.html"},
         {"source":"/","has":[{"type":"query","key":"workspace"}],"destination":"/app.html"},
         {"source":"/","has":[{"type":"query","key":"google_error"}],"destination":"/app.html"},
@@ -43,32 +42,86 @@
     },
     {
       "source": "/",
+      "has": [{ "type": "host", "value": "app.stockspace.in" }, { "type": "query", "key": "screen", "value": "signin" }],
+      "destination": "https://app.stockspace.in/login",
+      "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "app.stockspace.in" }, { "type": "query", "key": "screen", "value": "signup" }],
+      "destination": "https://app.stockspace.in/signup",
+      "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "app.stockspace.in" }, { "type": "query", "key": "screen", "value": "forgot" }],
+      "destination": "https://app.stockspace.in/forgot-password",
+      "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "app.stockspace.in" }, { "type": "query", "key": "screen", "value": "reset" }],
+      "destination": "https://app.stockspace.in/reset-password",
+      "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "app.stockspace.in" }, { "type": "query", "key": "google_signup" }],
+      "destination": "https://app.stockspace.in/signup",
+      "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "app.stockspace.in" }, { "type": "query", "key": "google_error" }],
+      "destination": "https://app.stockspace.in/login",
+      "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "app.stockspace.in" }, { "type": "query", "key": "google_link_error" }],
+      "destination": "https://app.stockspace.in/login",
+      "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "app.stockspace.in" }, { "type": "query", "key": "google_linked" }],
+      "destination": "https://app.stockspace.in/login",
+      "permanent": true
+    },
+    {
+      "source": "/",
       "has": [{ "type": "host", "value": "www.stockspace.in" }, { "type": "query", "key": "screen", "value": "signin" }],
-      "destination": "https://app.stockspace.in/",
+      "destination": "https://app.stockspace.in/login",
       "permanent": true
     },
     {
       "source": "/",
       "has": [{ "type": "host", "value": "www.stockspace.in" }, { "type": "query", "key": "screen", "value": "signup" }],
-      "destination": "https://app.stockspace.in/",
+      "destination": "https://app.stockspace.in/signup",
       "permanent": true
     },
     {
       "source": "/",
       "has": [{ "type": "host", "value": "www.stockspace.in" }, { "type": "query", "key": "screen", "value": "forgot" }],
-      "destination": "https://app.stockspace.in/",
+      "destination": "https://app.stockspace.in/forgot-password",
       "permanent": true
     },
     {
       "source": "/",
       "has": [{ "type": "host", "value": "www.stockspace.in" }, { "type": "query", "key": "screen", "value": "reset" }],
-      "destination": "https://app.stockspace.in/",
+      "destination": "https://app.stockspace.in/reset-password",
       "permanent": true
     },
     {
       "source": "/",
       "has": [{ "type": "host", "value": "www.stockspace.in" }, { "type": "query", "key": "workspace" }],
       "destination": "https://app.stockspace.in/",
+      "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "app.stockspace.in" }],
+      "destination": "https://app.stockspace.in/login",
       "permanent": true
     }
   ],
