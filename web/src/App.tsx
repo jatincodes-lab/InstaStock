@@ -1,4 +1,3 @@
-import { WorkspaceSkeleton } from "./components/ui/skeleton";
 import { Component, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, CircleAlert, Home, KeyRound, LogOut, Package, ShieldAlert } from "lucide-react";
 import { Button } from "./components/ui/button";
@@ -139,8 +138,39 @@ function WelcomePanel() {
   </section>;
 }
 
-function SessionCheckingScreen({ step }: { step: "session" | "workspace" }) {
-  return <WorkspaceSkeleton label={step === "workspace" ? "Loading workspace" : "Checking session"} />;
+function SessionCheckingScreen({ step }: { step: "session" | "workspace" | "signin" | "signup" }) {
+  const copy = {
+    session: ["Checking your session", "Making sure everything is ready for you."],
+    workspace: ["Preparing your workspace", "Loading your branches, warehouses, and stock."],
+    signin: ["Signing you in", "Checking your account and preparing your workspace."],
+    signup: ["Setting up your workspace", "Creating your account and getting things ready."],
+  }[step];
+
+  return <main className="session-loader-page" aria-label="StockSpace account status">
+    <section className="session-loader-card" aria-busy="true">
+      <div className="session-loader-brand"><span className="session-loader-mark"><Package size={19} strokeWidth={1.8} /></span><span>StockSpace<span>.</span></span></div>
+      <div className="session-animation" aria-hidden="true">
+        <div className="session-animation-glow" />
+        <div className="session-sync-orbit" />
+        <div className="session-sync-orbit session-sync-orbit-two" />
+        <div className="session-shelf">
+          <div className="session-shelf-row"><span className="session-box session-box-one"><Package size={24} strokeWidth={1.6} /></span><span className="session-box session-box-two"><Package size={24} strokeWidth={1.6} /></span><span className="session-box session-box-three"><Package size={24} strokeWidth={1.6} /></span></div>
+          <div className="session-shelf-beam" />
+          <div className="session-shelf-row session-shelf-row-lower"><span /><span /><span /></div>
+          <div className="session-shelf-beam session-shelf-beam-lower" />
+        </div>
+        <div className="session-conveyor"><span /><span /><span /><span /><span /><span /><span /><span /><span /><span /></div>
+        <span className="session-conveyor-package"><Package size={19} strokeWidth={1.8} /></span>
+        <div className="session-data-chip session-data-chip-one"><span>SKU-4821</span><strong>+24</strong></div>
+        <div className="session-data-chip session-data-chip-two"><span>STOCK UPDATED</span><i /></div>
+        <div className="session-scan-line" />
+        <div className="session-scan-flash" />
+        <span className="session-scan-label">STOCKSPACE · LIVE INVENTORY</span>
+      </div>
+      <div className="session-loader-copy" role="status" aria-live="polite"><span className="session-loader-indicator" aria-hidden="true" /><h1>{copy[0]}</h1><p>{copy[1]}</p></div>
+      <div className="session-loader-progress" aria-hidden="true"><span /></div>
+    </section>
+  </main>;
 }
 
 function GoogleButton({ label }: { label: string }) {
@@ -211,6 +241,7 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [pending, setPending] = useState(false);
+  const [authAction, setAuthAction] = useState<"signin" | "signup" | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [checkingStep, setCheckingStep] = useState<"session" | "workspace">("session");
   const [resetToken, setResetToken] = useState(() => window.location.hash.slice(1));
@@ -285,6 +316,7 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [session, workspace]);
 
+  if (authAction) return <SessionCheckingScreen step={authAction} />;
   if (screen === "landing" && !checkingGoogleSignup) return <Suspense fallback={null}><LandingPage /></Suspense>;
 
   function navigate(next: "signin" | "signup" | "forgot" | "reset") {
@@ -322,6 +354,7 @@ export default function App() {
     if (errors.email) { emailInputRef.current?.focus(); return; }
     if (errors.password) { passwordInputRef.current?.focus(); return; }
     setPending(true);
+    setAuthAction("signin");
     setMessage("");
     try {
       const current = await auth.login(email.trim(), password, rememberMe);
@@ -336,12 +369,13 @@ export default function App() {
     } catch (error) {
       setMessage(errorMessage(error, "signin"));
       if (error instanceof AuthError && error.code === "invalid_credentials") setPassword("");
-    } finally { setPending(false); }
+    } finally { setPending(false); setAuthAction(null); }
   }
 
   async function submitSignup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPending(true);
+    setAuthAction("signup");
     setMessage("");
     setSignupErrors({});
     try {
@@ -366,7 +400,7 @@ export default function App() {
         setMessage(errorMessage(error, "signin"));
         if (error instanceof AuthError) setSignupErrors(error.fields);
       }
-    } finally { setPending(false); }
+    } finally { setPending(false); setAuthAction(null); }
   }
 
   async function submitResetRequest(event: FormEvent<HTMLFormElement>) {
