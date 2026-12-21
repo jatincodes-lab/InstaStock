@@ -33,9 +33,23 @@ try {
       html = html.replace(/<script type="module"[^>]*src="[^"]+"[^>]*><\/script>/g, "")
         .replace("</head>", '<script type="module" src="/' + manifest["src/guide-analytics.ts"].file + '"></script><link rel="stylesheet" href="/guide.css"></head>');
     } else {
-      const schema = { "@context":"https://schema.org", "@type":"SoftwareApplication", name:"StockSpace", applicationCategory:"BusinessApplication", operatingSystem:"Web", url:origin, offers:{"@type":"Offer",price:"0",priceCurrency:"INR"} };
+      const schema = {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        name: "StockSpace",
+        url: origin + "/",
+        description: "Inventory management and GST invoicing software for small businesses in India.",
+        applicationCategory: "BusinessApplication",
+        operatingSystem: "Web",
+        screenshot: origin + "/dashboard-preview.png",
+        publisher: { "@type": "Organization", name: "StockSpace", url: origin + "/", logo: origin + "/favicon-192.png" },
+        offers: { "@type": "Offer", name: "Free", price: "0", priceCurrency: "INR", url: origin + "/pricing" },
+      };
       html = html.replace("</head>", css.map(path => '<link rel="stylesheet" href="/' + path + '">').join("") + '<script type="application/ld+json">' + JSON.stringify(schema) + '</script></head>');
     }
+    const json = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1];
+    if (!json || JSON.parse(json)["@type"] !== (guide ? "BreadcrumbList" : "SoftwareApplication"))
+      throw new Error("Missing structured data for " + (guide?.slug ?? "/"));
     const dir = guide ? "dist/" + guide.slug : "dist";
     await mkdir(dir, {recursive:true});
     await writeFile(dir + "/index.html", html);

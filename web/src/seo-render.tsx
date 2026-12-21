@@ -7,8 +7,8 @@ import GuidePage from "./GuidePage";
 export { guides };
 export function renderPage(origin: string, guide?: typeof guides[number]) {
   const url = origin + "/" + (guide?.slug ?? "");
-  const title = guide ? guide.title + " | StockSpace" : "Inventory Software for Small Businesses in India | StockSpace";
-  const description = guide?.description ?? "Track stock by warehouse, manage purchases and sales, and follow up on unpaid invoices. Start free with 500 products and 200 invoices per month.";
+  const title = guide ? guide.title + " | StockSpace" : "Inventory Management Software for Small Businesses in India | StockSpace";
+  const description = guide?.description ?? "Track stock, manage purchases and create GST invoices with StockSpace for Indian shops and distributors. Start free with 500 active products and 200 invoices a month.";
   const head = renderToStaticMarkup(<HelmetProvider><Helmet>
     <title>{title}</title><meta name="description" content={description}/><link rel="canonical" href={url}/>
     <meta property="og:type" content="website"/><meta property="og:title" content={title}/><meta property="og:description" content={description}/>

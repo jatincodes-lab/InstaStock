@@ -1,3 +1,4 @@
+import { SpeedInsights } from "@vercel/speed-insights/react";
 import { Button } from "./components/ui/button";
 import { useRef, useState } from "react";
 import { ArrowRight, ArrowUpRight, Boxes, ClipboardList, Menu, Package, Receipt, ShoppingCart, TrendingUp, X } from "lucide-react";
@@ -10,6 +11,8 @@ import "@fontsource-variable/caveat";
 import { animate, stagger, svg } from "animejs";
 import FooterWordmark from "./FooterWordmark";
 import "./marketing.css";
+import { useEffect } from "react";
+import { recordAcquisition } from "./acquisition";
 import { guides } from "./search-pages";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -33,6 +36,7 @@ export default function LandingPage() {
   const pageRef = useRef<HTMLElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
+  useEffect(recordAcquisition, []);
   useGSAP(() => {
     const page = pageRef.current;
     if (!page) return;
@@ -154,6 +158,7 @@ export default function LandingPage() {
   }, { scope: pageRef });
 
   return <main className="marketing-page" ref={pageRef}>
+    <SpeedInsights route="/" softNavs={false} />
     <header className="marketing-header">
       <a className="marketing-brand" href="/" aria-label="StockSpace home">
         <span className="marketing-brand-mark"><Package size={17} strokeWidth={2.1} /></span>
@@ -178,11 +183,11 @@ export default function LandingPage() {
 
     <section className="marketing-hero" aria-labelledby="marketing-title">
       <div className="marketing-hero-copy">
-        <h1 id="marketing-title">Inventory software<br />for <em>small businesses.</em></h1>
-        <p className="hero-description">Track stock across warehouses, dispatch orders and see which invoices still need payment. Start free with up to 500 products.</p>
+        <h1 id="marketing-title">Inventory software <br />for <em>small businesses.</em></h1>
+        <p className="hero-description">Manage stock, purchases and GST invoices for your shop or distribution business in India. Start free with up to 500 active products.</p>
       </div>
 
-      <div className="marketing-hero-stage-track"><div className="marketing-hero-stage"><div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" fetchPriority="high" src="/dashboard-preview.png" alt="StockSpace overview showing low stock, orders to dispatch, invoice balances, and recent stock activity" /></div></div></div></div>
+      <div className="marketing-hero-stage-track"><div className="marketing-hero-stage"><div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" width="1541" height="800" fetchPriority="high" src="/dashboard-preview.png" alt="StockSpace overview showing low stock, orders to dispatch, invoice balances, and recent stock activity" /></div></div></div></div>
     </section>
 
     <section className="marketing-intro" id="how-it-works">
@@ -198,7 +203,7 @@ export default function LandingPage() {
         <p>Follow a product from stock receipt to dispatch, invoice, and payment. StockSpace keeps those records together.</p>
         <a className="marketing-inline-link" href="#sales-report">Explore the dashboard <ArrowRight size={16} /></a>
       </div>
-        <img className="marketing-workflows-image marketing-reveal" src="/stockroom-workflow-illustration.png" alt="Illustration showing inventory received, dispatched, invoiced, paid, and returned" />
+        <img className="marketing-workflows-image marketing-reveal" width="1536" height="1024" loading="lazy" decoding="async" src="/stockroom-workflow-illustration.png" alt="Illustration showing inventory received, dispatched, invoiced, paid, and returned" />
     </section>
 
     <section className="dashboard-story" id="sales-report">
@@ -270,6 +275,9 @@ export default function LandingPage() {
       <div className="marketing-faq-intro marketing-reveal"><h2>Questions,<br /><em>answered.</em></h2></div>
       <div className="marketing-faq-list marketing-reveal">
         <details><summary>What can I manage in StockSpace?<span>+</span></summary><p>Products and stock, purchases, sales, invoices, payments, returns, and sales reports.</p></details>
+        <details><summary>When does a sale reduce my stock?<span>+</span></summary><p>Posting a dispatch reduces stock on hand. For example, if you have 50 boxes and dispatch 12, you have 38 left. You can still track payment separately. <a href="/inventory-and-invoicing">Follow an order from dispatch to payment</a>.</p></details>
+        <details><summary>Why is available stock lower than stock on hand?<span>+</span></summary><p>Confirmed orders can reserve items before they leave your shop. Check open orders before adjusting your stock count. <a href="/inventory-software-small-business">See an example of reserved stock</a>.</p></details>
+        <details><summary>Can I set up invoices for my GST registration?<span>+</span></summary><p>Yes. In invoice settings, select regular GST registration, composition scheme or unregistered. Enter your GSTIN if registered.</p></details>
         <details id="faq-import"><summary>Can I bring products from Excel?<span>+</span></summary><p>Yes. Save your product sheet as CSV and import it. You can import up to 250 products at a time. Enter opening stock separately. <a href="/free-inventory-software#spreadsheet-walkthrough">Follow a shop from spreadsheet to first invoice</a>.</p></details>
         <details><summary>How many branches and warehouses can I have?<span>+</span></summary><p>Free includes 1 branch and 1 warehouse. Starter includes 1 branch and 3 warehouses. Business includes 5 branches and 10 warehouses. <a href="/multi-warehouse-inventory">See how warehouse transfers work</a>.</p></details>
         <details id="faq-export"><summary>Can I export my data?<span>+</span></summary><p>Yes. You can export supported StockSpace records as CSV files.</p></details>

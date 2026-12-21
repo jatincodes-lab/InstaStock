@@ -10,6 +10,8 @@ import Dashboard from "./Dashboard";
 import type { Workspace } from "./Workspace";
 import StockDesk from "./StockDesk";
 
+import { recordSignup } from "./acquisition";
+
 type Screen = "landing" | "signin" | "signup" | "forgot" | "reset" | "signedin" | "notfound" | "restricted";
 const auth = createAuthClient();
 const LandingPage = lazy(() => import("./LandingPage"));
@@ -382,6 +384,7 @@ export default function App() {
       const current = googleSignupEmail
         ? await auth.completeGoogleSignup()
         : await auth.signup({ email: email.trim(), password });
+      recordSignup();
       setSession(current);
       setSelectedTenant(current.memberships[0]?.tenantId || "");
       setPassword("");
