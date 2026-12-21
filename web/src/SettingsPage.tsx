@@ -7,7 +7,7 @@ import Locations from "./Locations";
 import SalesDiscountSettings from "./SalesDiscountSettings";
 import "./settings-page.css";
 
-type LocationsProps = Omit<ComponentProps<typeof Locations>, "onBack" | "showBackButton">;
+type LocationsProps = ComponentProps<typeof Locations>;
 type SettingsPageProps = {
   tenantId: string;
   onBusinessNameChange?: (name: string) => void;
@@ -36,7 +36,7 @@ export default function SettingsPage({ tenantId, onBusinessNameChange, permissio
       <div className="settings-content">
         {canManageSettings && permissions?.includes("invoices.read") && <section className="settings-section" aria-label="Invoice details" hidden={currentSection !== "invoice-settings"}><InvoiceSettings key={tenantId} tenantId={tenantId} onBusinessNameChange={onBusinessNameChange} /></section>}
         {canManageSettings && permissions?.includes("sales.read") && <section className="settings-section" aria-label="Sales defaults" hidden={currentSection !== "sales-settings"}><SalesDiscountSettings tenantId={tenantId} /></section>}
-        {canReadLocations && <section className="settings-section settings-locations" aria-label="Locations" hidden={currentSection !== "location-settings"}><Locations {...locationProps} showBackButton={false} /></section>}
+        {canReadLocations && <section className="settings-section settings-locations" aria-label="Locations" hidden={currentSection !== "location-settings"}><Locations {...locationProps} /></section>}
         <section className="settings-section" aria-label="Account security" hidden={currentSection !== "security-settings"}><AccountSecuritySettings /></section>
       </div>
     </div>

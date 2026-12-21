@@ -1,6 +1,6 @@
 import { usePlanLimits } from "./PlanLimits";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Building2, MapPin, Plus, Warehouse as WarehouseIcon } from "lucide-react";
+import { Building2, MapPin, Plus, Warehouse as WarehouseIcon } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { useConfirmDialog } from "./components/ConfirmDialog";
 import { Input } from "./components/ui/input";
@@ -25,7 +25,7 @@ function locationError(error: unknown) {
   return "The location could not be saved. Check your connection and try again.";
 }
 
-export default function Locations({ branches, products, currentWarehouseId, canManage, onAddBranch, onAddWarehouse, onSetBranchActive, onSetWarehouseActive, onSelectLocation, onBack, showBackButton = true }: { branches: BranchLocation[]; products: Product[]; currentWarehouseId: string; canManage: boolean; onAddBranch: (input: LocationInput) => Promise<void>; onAddWarehouse: (branchId: string, input: LocationInput) => Promise<void>; onSetBranchActive: (branchId: string, active: boolean) => Promise<void>; onSetWarehouseActive: (branchId: string, warehouseId: string, active: boolean) => Promise<void>; onSelectLocation: (branchId: string, warehouseId: string) => void; onBack?: () => void; showBackButton?: boolean }) {
+export default function Locations({ branches, products, currentWarehouseId, canManage, onAddBranch, onAddWarehouse, onSetBranchActive, onSetWarehouseActive, onSelectLocation }: { branches: BranchLocation[]; products: Product[]; currentWarehouseId: string; canManage: boolean; onAddBranch: (input: LocationInput) => Promise<void>; onAddWarehouse: (branchId: string, input: LocationInput) => Promise<void>; onSetBranchActive: (branchId: string, active: boolean) => Promise<void>; onSetWarehouseActive: (branchId: string, warehouseId: string, active: boolean) => Promise<void>; onSelectLocation: (branchId: string, warehouseId: string) => void }) {
   const { confirm } = useConfirmDialog();
   const [branchDialogOpen, setBranchDialogOpen] = useState(false);
   const [warehouseBranchId, setWarehouseBranchId] = useState<string | null>(null);
@@ -141,8 +141,6 @@ export default function Locations({ branches, products, currentWarehouseId, canM
         })}</div> : <p className="location-no-warehouses">No warehouses yet. Add one to make this branch available for stock.</p>}
       </section>;
     })}</div>}
-    {showBackButton && onBack && <div className="locations-footer"><Button variant="ghost" onClick={onBack}><ArrowLeft size={15} />Back to settings</Button></div>}
-
     <dialog ref={branchDialogRef} className="product-dialog" aria-labelledby="add-branch-title" onCancel={(event) => { event.preventDefault(); setBranchDialogOpen(false); }} onClose={() => setBranchDialogOpen(false)}>
       <form className="product-dialog-form" onSubmit={saveBranch}><header className="product-dialog-header"><div><p className="dash-eyebrow">WORKSPACE LOCATIONS</p><h2 id="add-branch-title">Add branch</h2><p>Create a branch, then add its warehouses.</p></div></header><div className="product-dialog-body"><div className="product-field"><Label htmlFor="new-branch-name">Branch name <span aria-hidden="true">*</span></Label><Input id="new-branch-name" autoFocus maxLength={150} placeholder="e.g. North branch" value={branchName} onChange={(event) => { setBranchName(event.target.value); setError(""); }} required /></div><div className="product-field"><Label htmlFor="new-branch-code">Branch code <span className="field-optional">Optional</span></Label><Input id="new-branch-code" maxLength={50} placeholder="e.g. NORTH-01" value={branchCode} onChange={(event) => { setBranchCode(event.target.value); setError(""); }} /></div><div className="product-field"><Label htmlFor="new-branch-address">Address <span className="field-optional">Optional</span></Label><Input id="new-branch-address" maxLength={500} placeholder="Street, city" value={branchAddress} onChange={(event) => setBranchAddress(event.target.value)} /></div>{error && <p className="product-error" role="alert">{error}</p>}</div><footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={saving} onClick={() => setBranchDialogOpen(false)}>Cancel</Button><Button type="submit" disabled={saving}>{saving ? "Saving…" : "Add branch"}<Plus size={15} /></Button></footer></form>
     </dialog>
