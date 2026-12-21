@@ -381,17 +381,25 @@ test("network failures and malformed CSRF responses become safe client errors", 
   await assert.rejects(invalidCsrf.login("person@example.com", "password"), (error) => error instanceof AuthError && error.code === "invalid_response");
 });
 
-test("logout sends the session-bound CSRF cookie and treats no-content as success", async () => {
-  let call;
-  const client = createAuthClient({ readCsrf: () => token, fetchImpl: async (url, options) => { call = { url, options }; return response(204); } });
+test("logout fetches the session-bound CSRF token and treats no-content as success", async () => {
+  const calls = [];
+  const client = createAuthClient({ fetchImpl: async (url, options) => {
+    calls.push({ url, options });
+    return url.endsWith("/csrf") ? response(200, { csrfToken: token }) : response(204);
+  } });
 
   await client.logout();
+  assert.deepEqual(calls.map(({ url }) => url), ["/api/v1/auth/csrf", "/api/v1/auth/logout"]);
+  const call = calls[1];
   assert.equal(call.url, "/api/v1/auth/logout");
   assert.equal(call.options.method, "POST");
   assert.equal(call.options.headers["X-CSRF-Token"], token);
 
-  const missingCookie = createAuthClient({ readCsrf: () => "", fetchImpl: async () => assert.fail("must not send logout without CSRF") });
-  await assert.rejects(missingCookie.logout(), (error) => error instanceof AuthError && error.code === "csrf_unavailable");
+  const missingToken = createAuthClient({ fetchImpl: async (url) => {
+    assert.equal(url, "/api/v1/auth/csrf");
+    return response(200, {});
+  } });
+  await assert.rejects(missingToken.logout(), (error) => error instanceof AuthError && error.code === "invalid_response");
 });
 
 test("password reset request keeps the response generic and confirms a valid reset token", async () => {

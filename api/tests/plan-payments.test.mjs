@@ -38,11 +38,13 @@ test("monthly renewals extend the paid period once and late captures only reques
       if (sql.includes("billing_details")) return { rows: [{ plan_key: "business", paid_through: paidThrough, renewal_end: new Date("2027-03-31T09:00:00Z"), renewal_queued: false, billing_anchor: 31, timezone: "Asia/Kolkata" }] };
       if (sql.startsWith("UPDATE stockroom.plan_payments SET period_start")) {
         starts.push(values[1]);
-        current.period_end = new Date("2027-03-28T09:00:00Z");
+        current.period_start = values[1];
+        current.period_end = new Date("2027-03-31T09:00:00Z");
       }
       if (sql.startsWith("UPDATE stockroom.plan_payments SET status='paid'")) {
         current.status = "paid";
         current.razorpay_payment_id = values[1];
+        return { rows: [{ paid_at: new Date("2027-02-20T09:00:00Z"), period_start: current.period_start, period_end: current.period_end }] };
       }
       if (sql.includes("INSERT INTO stockroom.audit_events")) actions.push(values[3]);
       assert.ok(!sql.startsWith("UPDATE stockroom.tenants"));
@@ -86,7 +88,10 @@ test("only a matching captured payment can activate a plan, once", async (t) => 
       if (sql.startsWith("SELECT plan_key")) return { rows: [{ plan_key: plan, status: "active" }] };
       if (sql.startsWith("SELECT status")) return { rows: [{ status, razorpay_payment_id: storedPaymentId, previous_plan_key: "free" }] };
       if (sql.startsWith("UPDATE stockroom.tenants")) { plan = values[1]; upgrades++; }
-      if (sql.startsWith("UPDATE stockroom.plan_payments SET status='paid'")) { status = "paid"; storedPaymentId = values[1]; }
+      if (sql.startsWith("UPDATE stockroom.plan_payments SET status='paid'")) {
+        status = "paid"; storedPaymentId = values[1];
+        return { rows: [{ paid_at: new Date(), period_start: null, period_end: null }] };
+      }
       if (sql.startsWith("UPDATE stockroom.plan_payments SET status='refunded'")) { status = "refunded"; storedPaymentId = values[1]; }
     },
     release() {},
@@ -135,7 +140,10 @@ test("reconciliation recovers a captured payment by querying the saved Razorpay 
       if (sql.startsWith("SELECT plan_key")) return { rows: [{ plan_key: plan, status: "active" }] };
       if (sql.startsWith("SELECT status")) return { rows: [{ status, razorpay_payment_id: storedPaymentId }] };
       if (sql.startsWith("UPDATE stockroom.tenants")) plan = values[1];
-      if (sql.startsWith("UPDATE stockroom.plan_payments SET status='paid'")) { status = "paid"; storedPaymentId = values[1]; }
+      if (sql.startsWith("UPDATE stockroom.plan_payments SET status='paid'")) {
+        status = "paid"; storedPaymentId = values[1];
+        return { rows: [{ paid_at: new Date(), period_start: null, period_end: null }] };
+      }
     },
     release() {},
   }) };
