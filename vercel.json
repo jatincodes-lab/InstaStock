@@ -39,43 +39,37 @@
       "source": "/:page(login|signup|reset-password|forgot-password|access-denied|super-admin)",
       "has": [{ "type": "host", "value": "www.stockspace.in" }],
       "destination": "https://app.stockspace.in/:page",
-      "permanent": true,
-      "preserveQueryParams": true
+      "permanent": true
     },
     {
       "source": "/",
       "has": [{ "type": "host", "value": "www.stockspace.in" }, { "type": "query", "key": "screen", "value": "signin" }],
       "destination": "https://app.stockspace.in/",
-      "permanent": true,
-      "preserveQueryParams": true
+      "permanent": true
     },
     {
       "source": "/",
       "has": [{ "type": "host", "value": "www.stockspace.in" }, { "type": "query", "key": "screen", "value": "signup" }],
       "destination": "https://app.stockspace.in/",
-      "permanent": true,
-      "preserveQueryParams": true
+      "permanent": true
     },
     {
       "source": "/",
       "has": [{ "type": "host", "value": "www.stockspace.in" }, { "type": "query", "key": "screen", "value": "forgot" }],
       "destination": "https://app.stockspace.in/",
-      "permanent": true,
-      "preserveQueryParams": true
+      "permanent": true
     },
     {
       "source": "/",
       "has": [{ "type": "host", "value": "www.stockspace.in" }, { "type": "query", "key": "screen", "value": "reset" }],
       "destination": "https://app.stockspace.in/",
-      "permanent": true,
-      "preserveQueryParams": true
+      "permanent": true
     },
     {
       "source": "/",
       "has": [{ "type": "host", "value": "www.stockspace.in" }, { "type": "query", "key": "workspace" }],
       "destination": "https://app.stockspace.in/",
-      "permanent": true,
-      "preserveQueryParams": true
+      "permanent": true
     }
   ],
   "rewrites": [
