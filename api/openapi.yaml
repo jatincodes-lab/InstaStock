@@ -37,7 +37,7 @@ paths:
               properties:
                 email: { type: string, format: email, maxLength: 254 }
                 password: { type: string, maxLength: 1024 }
-                rememberMe: { type: boolean, default: true, description: When false, session cookies expire when the browser session ends. }
+                rememberMe: { type: boolean, default: true, description: Server sessions expire after seven days. When true, persist the session cookies for up to seven days; when false, cookies expire when the browser session ends. }
       responses:
         '200': { description: Signed in; session cookie set. }
         '400': { $ref: '#/components/responses/ValidationError' }

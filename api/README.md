@@ -38,7 +38,7 @@ Role permissions are stored per tenant and enforced by `tenantAccess` on API req
 
 The OpenAPI contract is in `api/openapi.yaml`.
 
-The browser uses an HTTP-only server-side session cookie, never a token in local storage. All state-changing requests require the CSRF cookie/header and the configured same-origin `Origin`. Invitation and reset links require the email worker to be running. Do not treat a healthy database check as proof that email delivery or auth workflows are healthy.
+The browser uses an HTTP-only server-side session cookie, never a token in local storage. Sessions expire after seven days; the sign-in “Keep me signed in” option controls whether the browser keeps the cookie after it closes. All state-changing requests require the CSRF cookie/header and the configured same-origin `Origin`. Invitation and reset links require the email worker to be running. Do not treat a healthy database check as proof that email delivery or auth workflows are healthy.
 
 ## Product catalog
 

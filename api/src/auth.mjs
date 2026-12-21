@@ -7,8 +7,8 @@ import { exchangeGoogleCode, googleAuthorizationUrl, googleEmailIsAuthoritative,
 import { confirmPlanPayment, inspectOpenCheckout, PLAN_RANK, razorpayCredentials, reconcilePlanPayment } from "./plan-payments.mjs";
 
 const API = "/api/v1";
-const SESSION_ABSOLUTE_SECONDS = 12 * 60 * 60;
-const SESSION_IDLE_SECONDS = 30 * 60;
+const SESSION_ABSOLUTE_SECONDS = 7 * 24 * 60 * 60;
+const SESSION_IDLE_SECONDS = 7 * 24 * 60 * 60;
 const INVITATION_SECONDS = 7 * 24 * 60 * 60;
 const GOOGLE_SIGNUP_SECONDS = 10 * 60;
 const RESET_SECONDS = 30 * 60;
