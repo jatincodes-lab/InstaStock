@@ -161,7 +161,7 @@ export default function LandingPage() {
     <SpeedInsights route="/" softNavs={false} />
     <header className="marketing-header">
       <a className="marketing-brand" href="/" aria-label="StockSpace home">
-        <span className="marketing-brand-mark"><Package size={17} strokeWidth={2.1} /></span>
+        <span className="marketing-brand-mark"><img src="/favicon.svg" alt="" width="31" height="31" /></span>
         <span>StockSpace<span className="marketing-brand-dot">.</span></span>
       </a>
       <Button variant="unstyled" className="marketing-menu-toggle" type="button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
