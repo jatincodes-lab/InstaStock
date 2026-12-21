@@ -12,8 +12,8 @@ export function renderPage(origin: string, guide?: typeof guides[number]) {
   const head = renderToStaticMarkup(<HelmetProvider><Helmet>
     <title>{title}</title><meta name="description" content={description}/><link rel="canonical" href={url}/>
     <meta property="og:type" content="website"/><meta property="og:title" content={title}/><meta property="og:description" content={description}/>
-    <meta property="og:url" content={url}/><meta property="og:image" content={origin + "/" + (guide?.image || "stock-on-hand.png")}/>
-    <meta name="twitter:card" content="summary_large_image"/><meta name="twitter:title" content={title}/><meta name="twitter:description" content={description}/><meta name="twitter:image" content={origin + "/" + (guide?.image || "stock-on-hand.png")}/>
+    <meta property="og:url" content={url}/><meta property="og:image" content={origin + "/" + (guide?.image || "stock-on-hand.webp")}/>
+    <meta name="twitter:card" content="summary_large_image"/><meta name="twitter:title" content={title}/><meta name="twitter:description" content={description}/><meta name="twitter:image" content={origin + "/" + (guide?.image || "stock-on-hand.webp")}/>
   </Helmet></HelmetProvider>);
   return {head, body: renderToStaticMarkup(guide ? <GuidePage guide={guide}/> : <LandingPage/>)};
 }

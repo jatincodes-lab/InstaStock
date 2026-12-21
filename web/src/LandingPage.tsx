@@ -187,7 +187,7 @@ export default function LandingPage() {
         <p className="hero-description">Manage stock, purchases and GST invoices for your shop or distribution business in India. Start free with up to 500 active products.</p>
       </div>
 
-      <div className="marketing-hero-stage-track"><div className="marketing-hero-stage"><div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" width="1541" height="801" fetchPriority="high" src="/stock-on-hand.png" alt="StockSpace stock-on-hand screen showing quantities and posted stock movements for the selected warehouse" /></div></div></div></div>
+      <div className="marketing-hero-stage-track"><div className="marketing-hero-stage"><div className="marketing-hero-stack"><div className="marketing-hero-visual"><picture><source srcSet="/stock-on-hand.webp" type="image/webp" /><img className="marketing-dashboard-image" width="1541" height="801" fetchPriority="high" src="/stock-on-hand.png" alt="StockSpace stock-on-hand screen showing quantities and posted stock movements for the selected warehouse" /></picture></div></div></div></div>
     </section>
 
     <section className="marketing-intro" id="how-it-works">
@@ -289,7 +289,7 @@ export default function LandingPage() {
     <footer className="marketing-footer">
       <div className="marketing-footer-main">
         <div className="marketing-footer-brand">
-          <a className="marketing-footer-brand-link" href="/" aria-label="StockSpace home"><span className="marketing-footer-brand-mark"><Package size={18} strokeWidth={2} /></span><span>StockSpace<span className="marketing-brand-dot">.</span></span></a>
+          <a className="marketing-footer-brand-link" href="/" aria-label="StockSpace home"><span className="marketing-footer-brand-mark"><img src="/favicon.svg" alt="" width="34" height="34" /></span><span>StockSpace<span className="marketing-brand-dot">.</span></span></a>
           <p>Inventory that keeps the day in view. Stock, sales, invoices, and payments, all connected.</p>
           <Button asChild variant="unstyled"><a className="marketing-button marketing-button--small" href={signupHref}>Start free</a></Button>
         </div>

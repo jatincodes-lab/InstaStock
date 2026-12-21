@@ -37,7 +37,7 @@
     {
       "source": "/dashboard-preview.png",
       "has": [{ "type": "host", "value": "www.stockspace.in" }],
-      "destination": "https://www.stockspace.in/stock-on-hand.png",
+      "destination": "https://www.stockspace.in/stock-on-hand.webp",
       "permanent": true
     },
     {

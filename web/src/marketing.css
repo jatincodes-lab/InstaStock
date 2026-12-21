@@ -173,7 +173,8 @@
 .marketing-hero h1, .marketing-intro h2, .marketing-workflows h2, .marketing-report h2, .marketing-close h2, .marketing-faq h2 { color: #17251d; }
 .marketing-hero h1 em, .marketing-intro h2 em, .marketing-workflows h2 em, .marketing-report h2 em, .marketing-close h2 em, .marketing-faq h2 em { color: #079667; }
 .marketing-hero-visual { width: min(1080px, calc(100vw - 100px)); height: auto; aspect-ratio: 1542 / 790; margin-top: clamp(25px, 3.5vh, 40px); overflow: hidden; border: 1px solid #d8e8dd; border-radius: 24px 24px 0 0; background: #e8f5ec; box-shadow: 0 28px 70px #254d3518; transform-origin: 50% 80%; }
-.marketing-dashboard-image { display: block; width: 100%; height: 100%; object-fit: contain; object-position: top center; filter: brightness(1.05) saturate(.96); }
+.marketing-hero-visual picture { display: block; width: 100%; height: 100%; }
+.marketing-dashboard-image { display: block; width: 100%; height: 100%; object-fit: contain; object-position: top center; }
 .marketing-workflows { background: #f0f7f2; }
 .marketing-report-points { color: #4c5c51; }
 .marketing-report-detail > svg, .marketing-report-caption { color: #748278; }
@@ -371,7 +372,8 @@
 .marketing-footer > .marketing-footer-main { display: grid; grid-template-columns: 36.5% minmax(0,1fr); gap: 0; width: min(1420px,100%); margin: 0 auto; font-weight: 400; }
 .marketing-footer-brand { max-width: 280px; }
 .marketing-footer-brand-link { display: inline-flex; align-items: center; gap: 9px; color: #1d3325; font-size: 17px; font-weight: 750; letter-spacing: -.045em; text-decoration: none; }
-.marketing-footer-brand-mark { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 10px; background: #10b981; color: #f4fff7; }
+.marketing-footer-brand-mark { display: block; width: 34px; height: 34px; flex: 0 0 34px; }
+.marketing-footer-brand-mark img { display: block; width: 100%; height: 100%; }
 .marketing-footer-brand > p { margin: 13px 0 0; color: #596b60; font-size: 14px; line-height: 1.6; }
 .marketing-footer-brand .marketing-button { margin-top: 20px; }
 .marketing-footer-desktop-links { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px; }

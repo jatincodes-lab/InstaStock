@@ -50,11 +50,11 @@ try {
         description: "Inventory management and GST invoicing software for small businesses in India.",
         applicationCategory: "BusinessApplication",
         operatingSystem: "Web",
-        screenshot: origin + "/stock-on-hand.png",
+        screenshot: origin + "/stock-on-hand.webp",
         publisher: { "@type": "Organization", name: "StockSpace", url: origin + "/", logo: origin + "/favicon-192.png" },
         offers: { "@type": "Offer", name: "Free", price: "0", priceCurrency: "INR", url: origin + "/pricing" },
       };
-      html = html.replace("</head>", css.map(path => '<link rel="stylesheet" href="/' + path + '">').join("") + '<script type="application/ld+json">' + JSON.stringify(schema) + '</script></head>');
+      html = html.replace("</head>", '<link rel="preload" as="image" href="/stock-on-hand.webp" type="image/webp">' + css.map(path => '<link rel="stylesheet" href="/' + path + '">').join("") + '<script type="application/ld+json">' + JSON.stringify(schema) + '</script></head>');
     }
     const json = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1];
     const structuredData = json && JSON.parse(json);

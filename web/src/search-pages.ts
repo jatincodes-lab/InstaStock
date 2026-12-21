@@ -4,7 +4,7 @@ export const guides = [
     label: "Small business inventory",
     title: "How to manage inventory in a small business",
     description: "Set up products, record stock changes, and check quantities by warehouse with this practical small business inventory workflow.",
-    image: "stock-on-hand.png",
+    image: "stock-on-hand.webp",
     imageAlt: "StockSpace stock-on-hand screen showing quantities and posted stock movements for the selected warehouse.",
     sections: [
       ["Build a product list you can trust", "Add each product with a clear name, SKU, category, and base unit. A consistent product list makes it easier to identify the right item on a purchase, dispatch, or stock report."],
@@ -20,7 +20,7 @@ export const guides = [
     label: "Free inventory software",
     title: "Free Inventory Software for Small Businesses",
     description: "Track stock, purchases, and sales with StockSpace Free. The INR 0 plan includes 500 active products, 200 invoices per month, 2 team members, and 1 warehouse.",
-    image: "stock-on-hand.png",
+    image: "stock-on-hand.webp",
     imageAlt: "StockSpace Stock on hand screen showing quantities and movement history for a selected warehouse.",
     planLimits: [
       ["Subscription price", "INR 0, with no trial expiry"],
@@ -58,7 +58,7 @@ export const guides = [
     label: "Warehouse inventory",
     title: "Multi-Warehouse Inventory Management",
     description: "Track stock by branch and warehouse, then record transfers from the sending location through dispatch and receipt.",
-    image: "stock-on-hand.png",
+    image: "stock-on-hand.webp",
     imageAlt: "StockSpace stock-on-hand screen showing the selected warehouse and its movement history.",
     sections: [
       ["Check stock at the location that needs it", "Stock on hand is shown for the selected warehouse. Check the source and destination locations separately before promising stock to a customer or planning a replenishment."],
