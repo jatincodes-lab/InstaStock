@@ -21,6 +21,15 @@ try {
     let html = template.replace(/<title>.*?<\/title>/s, "").replace(/<meta name="description"[^>]*>/, "")
       .replace("</head>", () => head + "</head>").replace(/<!-- app-shell -->[\s\S]*?<!-- \/app-shell -->/, () => body);
     if (guide) {
+      const breadcrumbs = {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "StockSpace", item: origin + "/" },
+          { "@type": "ListItem", position: 2, name: guide.label, item: origin + "/" + guide.slug },
+        ],
+      };
+      html = html.replace("</head>", () => '<script type="application/ld+json">' + JSON.stringify(breadcrumbs) + '</script></head>');
       html = html.replace(/<script type="module"[^>]*src="[^"]+"[^>]*><\/script>/g, "")
         .replace("</head>", '<script type="module" src="/' + manifest["src/guide-analytics.ts"].file + '"></script><link rel="stylesheet" href="/guide.css"></head>');
     } else {

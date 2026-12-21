@@ -178,11 +178,11 @@ export default function LandingPage() {
 
     <section className="marketing-hero" aria-labelledby="marketing-title">
       <div className="marketing-hero-copy">
-        <h1 id="marketing-title">Inventory management<br />for <em>small businesses.</em></h1>
-        <p className="hero-description">See what’s available at each warehouse, what’s waiting to ship, and which invoices are still unpaid.</p>
+        <h1 id="marketing-title">Inventory software<br />for <em>small businesses.</em></h1>
+        <p className="hero-description">Track stock across warehouses, dispatch orders and see which invoices still need payment. Start free with up to 500 products.</p>
       </div>
 
-      <div className="marketing-hero-stage-track"><div className="marketing-hero-stage"><div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" src="/dashboard-preview.png" alt="StockSpace overview showing low stock, orders to dispatch, invoice balances, and recent stock activity" /></div></div></div></div>
+      <div className="marketing-hero-stage-track"><div className="marketing-hero-stage"><div className="marketing-hero-stack"><div className="marketing-hero-visual"><img className="marketing-dashboard-image" fetchPriority="high" src="/dashboard-preview.png" alt="StockSpace overview showing low stock, orders to dispatch, invoice balances, and recent stock activity" /></div></div></div></div>
     </section>
 
     <section className="marketing-intro" id="how-it-works">
@@ -270,8 +270,8 @@ export default function LandingPage() {
       <div className="marketing-faq-intro marketing-reveal"><h2>Questions,<br /><em>answered.</em></h2></div>
       <div className="marketing-faq-list marketing-reveal">
         <details><summary>What can I manage in StockSpace?<span>+</span></summary><p>Products and stock, purchases, sales, invoices, payments, returns, and sales reports.</p></details>
-        <details id="faq-import"><summary>Can I bring products from Excel?<span>+</span></summary><p>Yes. Save your product sheet as CSV and import it. You can import up to 250 products at a time. Opening stock is entered separately.</p></details>
-        <details><summary>How many branches and warehouses can I have?<span>+</span></summary><p>Free includes 1 branch and 1 warehouse. Starter includes 1 branch and 3 warehouses. Business includes 5 branches and 10 warehouses.</p></details>
+        <details id="faq-import"><summary>Can I bring products from Excel?<span>+</span></summary><p>Yes. Save your product sheet as CSV and import it. You can import up to 250 products at a time. Enter opening stock separately. <a href="/free-inventory-software#spreadsheet-walkthrough">Follow a shop from spreadsheet to first invoice</a>.</p></details>
+        <details><summary>How many branches and warehouses can I have?<span>+</span></summary><p>Free includes 1 branch and 1 warehouse. Starter includes 1 branch and 3 warehouses. Business includes 5 branches and 10 warehouses. <a href="/multi-warehouse-inventory">See how warehouse transfers work</a>.</p></details>
         <details id="faq-export"><summary>Can I export my data?<span>+</span></summary><p>Yes. You can export supported StockSpace records as CSV files.</p></details>
         <details><summary>What is included in Free?<span>+</span></summary><p>Free is ₹0 forever and includes 2 users, 500 active products, 200 invoices per month, 1 branch, and 1 warehouse.</p></details>
         <details><summary>Can I review the items on a sale?<span>+</span></summary><p>Yes. Open a sale from the sales report to view the items recorded on it.</p></details>

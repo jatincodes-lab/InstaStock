@@ -1,7 +1,7 @@
 import { guides } from "./search-pages";
 
 export default function GuidePage({guide}: {guide: typeof guides[number]}) {
-  return <main className="search-guide"><header><a href="/">StockSpace.</a></header>
+  return <main className="search-guide"><header><a href="/">StockSpace</a> / {guide.label}</header>
     <article><h1>{guide.title}</h1><p>{guide.description}</p>
     {"planLimits" in guide && <table>
       <caption>StockSpace Free plan limits</caption>
@@ -42,6 +42,7 @@ export default function GuidePage({guide}: {guide: typeof guides[number]}) {
         </li>
       </ol>
     </section>}
-    <p><a href="/signup">Start free</a> · <a href="/demo">Explore the demo</a></p>
+    {guide.slug !== "free-inventory-software" && <p><a href="/free-inventory-software#spreadsheet-walkthrough">See how to import products and issue your first invoice on the free plan</a></p>}
+    <p><a href="https://app.stockspace.in/signup">Start free</a> · <a href="/demo">Explore the demo</a></p>
     </article><nav aria-label="Related guides">{guide.related.map((slug) => { const related = guides.find((item) => item.slug === slug); return related && <a key={related.slug} href={"/" + related.slug}>{related.label}</a>; })}</nav></main>;
 }
