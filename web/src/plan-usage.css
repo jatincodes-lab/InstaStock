@@ -382,8 +382,11 @@
 .plan-dialog-close:hover { background: rgb(255 255 255 / 75%); }
 .plan-choice-dialog {
   --checkout-top: clamp(16px, 5dvh, 46px);
-  width: min(980px, calc(100% - 40px));
-  padding: 30px 34px 20px;
+  width: min(968px, 100%);
+  inset: 0;
+  margin: auto;
+  max-height: 100dvh;
+  padding: 76px 40px 28px;
   outline: none;
   border: 0;
   border-radius: 0;
@@ -392,48 +395,74 @@
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
-.plan-choice-dialog > h2, .plan-choice-dialog > h2 + p { display: none; }
+.plan-choice-dialog::backdrop { background: rgb(239 243 240 / 62%); backdrop-filter: blur(9px); }
+.plan-choice-dialog > h2, .plan-choice-dialog > h2 + p {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.plan-choice-dialog .plan-dialog-close {
+  top: 16px;
+  right: 40px;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 3px 12px #18322629;
+}
+.plan-choice-dialog .plan-dialog-close:hover { background: #f4f6f5; }
 .plan-choice-dialog > h2, .plan-choice-dialog > p { margin-right: 60px; }
 .plan-choice-dialog > p { margin-top: 9px; }
-.plan-choice-dialog .plan-usage-options { margin-top: 0; gap: 14px; }
+.plan-choice-dialog .plan-usage-options { margin-top: 0; gap: 18px; }
 .plan-choice-dialog .plan-usage-option {
   display: flex;
   min-height: 0;
   flex-direction: column;
-  padding: 15px;
+  padding: 22px;
   border-color: #dfe5e1;
-  border-radius: 12px;
+  border-radius: 16px;
   background: #fff;
-  box-shadow: 0 8px 24px #193a2710;
+  box-shadow: 0 14px 38px #193a271a;
 }
-.plan-choice-dialog .plan-usage-option--preferred { border: 1px solid #dfe5e1; padding: 15px; }
-.plan-choice-eyebrow { margin: 0 0 3px !important; color: #68756c !important; font-size: 10px !important; line-height: 1.3 !important; }
-.plan-choice-dialog .plan-usage-option h3 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; font-size: 18px; }
-.plan-choice-dialog .plan-usage-option h3 span { margin: 0; color: #315dfb; font-size: 10px; }
+.plan-choice-dialog .plan-usage-option--preferred { border: 1px solid #dfe5e1; padding: 22px; }
+.plan-choice-dialog .plan-usage-option.is-current { border-color: #2854fa; box-shadow: 0 0 0 1px #2854fa, 0 14px 38px #193a271a; }
+.plan-choice-dialog .is-current .plan-choice-eyebrow { color: #214adb !important; font-weight: 700; }
+.plan-choice-eyebrow svg { fill: #214adb; stroke: white; }
+.plan-choice-eyebrow { display: flex; align-items: center; gap: 5px; min-height: 16px; margin: 0 0 3px !important; color: #68756c !important; font-size: 12px !important; line-height: 1.3 !important; }
+.plan-choice-dialog .plan-usage-option h3 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; font-size: 21px; }
+.plan-choice-dialog .plan-usage-option h3 span { margin: 0; color: #315dfb; font-size: 12px; }
 .plan-choice-dialog .plan-usage-price { margin: 2px 0 6px; font-size: 11px; }
-.plan-choice-dialog .plan-usage-price strong { font-size: 22px; }
-.plan-choice-note { min-height: 2.9em; margin: 0 0 5px !important; color: #536157 !important; font-size: 10px !important; line-height: 1.45 !important; }
-.plan-choice-dialog .plan-choice-limits { margin: 5px 0 0; border-top: 1px solid #e8ede9; }
+.plan-choice-dialog .plan-usage-price strong { font-size: 30px; }
+.plan-choice-note { min-height: 1.45em; margin: 0 0 5px !important; color: #536157 !important; font-size: 12px !important; line-height: 1.45 !important; }
+.plan-choice-dialog .plan-choice-limits { margin: 5px 0 0; gap: 0; border-top: 1px solid #e8ede9; }
 .plan-choice-dialog .plan-choice-limits > div {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   align-items: center;
   gap: 8px;
-  padding: 7px 2px;
+  padding: 9px 0; min-height: 42px;
   border-bottom: 1px solid #e8ede9;
   border-radius: 0;
   font-size: 11px;
 }
-.plan-choice-dialog .plan-choice-limits dt { color: #68756c; font-size: 10px; }
+.plan-choice-dialog .plan-choice-limits dt { color: #68756c; font-size: 12px; }
 .plan-choice-dialog .plan-choice-limits dd { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
-.plan-choice-dialog .plan-choice-limits dd strong { color: #1d2721; font-size: 10px; white-space: nowrap; }
-.plan-choice-dialog .plan-choice-limits dd small { color: #79847d; font-size: 9px; text-align: right; white-space: nowrap; }
+.plan-choice-dialog .plan-choice-limits dd strong { color: #1d2721; font-size: 12px; white-space: normal; }
+.plan-choice-dialog .plan-choice-limits dd small { color: #59665e; font-size: 11px; text-align: right; white-space: normal; }
 .plan-choice-dialog .plan-choice-limits dd small.is-full { color: #315dfb; font-weight: 700; }
-.plan-choice-dialog .plan-usage-fit { margin: 0 0 5px; color: #315d47; font-size: 10px; line-height: 1.4; }
-.plan-choice-dialog .plan-usage-upgrade { margin: auto 0 0; padding-top: 12px; }
+.plan-choice-message { margin: 14px 0; font-size: 12px; line-height: 1.45; }
+.plan-choice-dialog .plan-usage-upgrade { width: 100%; min-height: 44px; margin: 0; padding: 10px; border-radius: 8px; font-size: 14px; }
+.plan-choice-dialog .plan-usage-upgrade.button-primary { background: #214adb; color: white; }
+.plan-choice-dialog .plan-usage-upgrade.button-primary:hover:not(:disabled) { background: #183bb8; }
+.plan-choice-dialog .plan-usage-upgrade.button-outline { border: 1px solid #cbd3ce; color: #15221c; background: white; }
+.plan-choice-dialog .plan-usage-upgrade.button-outline:hover:not(:disabled) { background: #f4f7f5; }
 .plan-choice-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
-.plan-choice-footer p { margin: 0; color: #657168; font-size: 9px; line-height: 1.4; }
-.plan-choice-billing { min-height: 32px; padding: 0 2px; font-size: 10px; }
+.plan-choice-footer p { margin: 0; color: #657168; font-size: 11px; line-height: 1.4; }
+.plan-choice-billing { min-height: 32px; padding: 0 2px; font-size: 12px; }
 .plan-choice-unavailable { margin: 12px 0 0; color: #8d362e; }
 .plan-history-dialog {
   --checkout-top: clamp(18px, 7dvh, 70px);
@@ -513,7 +542,8 @@
   .plan-billing-sheet-handle { display: block; width: 40px; height: 4px; margin: 0 auto 15px; border-radius: 2px; background: #adb7af; }
   .plan-choice-dialog, .plan-history-dialog { inset: auto 0 0; width: 100%; max-width: none; margin: 0; }
   .plan-choice-dialog { max-height: min(93dvh, 100dvh); }
-  .plan-billing-dialog.plan-choice-dialog { padding: 28px 18px calc(18px + env(safe-area-inset-bottom)); }
+  .plan-choice-dialog .plan-dialog-close { right: 18px; top: 10px; }
+  .plan-billing-dialog.plan-choice-dialog { padding: 62px 18px calc(18px + env(safe-area-inset-bottom)); }
   .plan-choice-dialog > h2, .plan-choice-dialog > p { margin-right: 0; }
   .plan-choice-dialog .plan-usage-options { margin-top: 0; gap: 12px; }
   .plan-choice-dialog .plan-usage-option { padding: 16px; }
@@ -721,4 +751,7 @@
   .plan-payment-progress::before { transform: translateX(75%); }
   .plan-payment-art picture { display: none; }
   .plan-payment-art .plan-payment-static-art { display: block; }
+}
+@media (min-width: 701px) and (max-width: 850px), (max-width: 390px) {
+  .plan-choice-dialog .plan-choice-limits > div { grid-template-columns: 1fr; gap: 3px; }
 }

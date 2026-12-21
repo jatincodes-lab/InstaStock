@@ -636,31 +636,37 @@ function WorkspacePlanUsage({ tenantId }: { tenantId: string }) {
           const fullAtPlan = usage.filter(({ used, limit }) => plan[limit] !== null && used >= Number(plan[limit]));
           const effectiveDate = data.renewalEnd && data.paidThrough ? dateLabel(data.paidThrough) : null;
           return <article key={plan.key} className={`plan-usage-option${isCurrent ? " is-current" : ""}${plan.key === suggested?.key || preferredPlan === plan.key ? " plan-usage-option--preferred" : ""}`}>
-            <p className="plan-choice-eyebrow">{isCurrent ? "Your current plan" : isSmaller ? "A smaller plan" : "More capacity"}</p>
+            <p className="plan-choice-eyebrow">{isCurrent && <CircleCheck size={15} aria-hidden="true" />}{isCurrent ? "Your current plan" : isSmaller ? "A smaller plan" : "More capacity"}</p>
             <h3>{plan.name}{plan.key === suggested?.key && <span>Best fit for you</span>}{preferredPlan === plan.key && plan.key !== suggested?.key && <span>Selected plan</span>}</h3>
             <p className="plan-usage-price"><strong>₹{number.format(plan.monthlyPrice)}</strong> per month</p>
             <p className="plan-choice-note">
-              {isCurrent && data.paidThrough && `Paid through ${dateLabel(data.paidThrough)}.`}
-              {!isCurrent && (overLimit.length > 0 || fullAtPlan.length > 0 || effectiveDate) && <>
-                {overLimit.length > 0 ? `Current use exceeds ${plan.name} limits for ${list.format(overLimit.map(({ label }) => label.toLowerCase()))}. `
-                  : fullAtPlan.length > 0 ? `You have no room for more ${list.format(fullAtPlan.map(({ label }) => label.toLowerCase()))}. ` : ""}
-                {effectiveDate ? `Starts ${effectiveDate}; your ${data.plan.name} plan stays active until then.` : "Check usage before switching."}
-              </>}
+              {isCurrent && data.paidThrough ? `Paid through ${dateLabel(data.paidThrough)}.`
+                : plan.key === "starter" ? "Good for one location." : "For teams managing multiple branches."}
             </p>
-            {plan.key === suggested?.key && !isCurrent && <p className="plan-usage-fit">Adds capacity for {list.format(unlocked.map(({ label }) => label.toLowerCase()))}.</p>}
             <dl className="plan-choice-limits">{usage.map(({ key, limit, label, used }) => {
               const next = plan[limit];
               const opensLimit = unlocked.some((resource) => resource.key === key);
               const atLimit = next !== null && used >= next;
               const currentLimit = data.plan[limit];
               const comparison = isCurrent || currentLimit === next ? limitText(next) : `${limitText(currentLimit)} → ${limitText(next)}`;
-              const usedLabel = key === "invoicesThisMonth" ? `${number.format(used)} this month` : `${number.format(used)} ${isCurrent ? "used" : "in use"}${!isCurrent && atLimit ? ", full" : ""}`;
+              const usedLabel = isCurrent
+                ? `${number.format(used)} ${key === "invoicesThisMonth" ? "this month" : key === "activeProducts" ? "in use" : "used"}`
+                : `you use ${number.format(used)}${atLimit ? used === next ? ", full" : ", over" : ""}`;
               return <div key={key} className={opensLimit ? "is-highlighted" : undefined}>
                 <dt>{label === "Invoices this month" ? "Invoices per month" : label}</dt>
                 <dd><strong>{comparison}{next === null && limit === "monthlyInvoices" ? "*" : ""}</strong><small className={atLimit ? "is-full" : undefined}>{usedLabel}</small></dd>
               </div>;
             })}</dl>
-            {data.canRequest && data.checkoutAvailable && <Button className="plan-usage-upgrade" type="button"
+            <div className="plan-choice-message">
+              {isCurrent && data.renewalEnd && <>Renewing adds one month. You will be paid through <strong>{dateLabel(data.renewalEnd)}</strong>.</>}
+              {!isCurrent && <>
+                {overLimit.length ? `Current use exceeds ${plan.name} limits for ${list.format(overLimit.map(({ label }) => label.toLowerCase()))}. `
+                  : fullAtPlan.length ? `Your current use fits ${plan.name}, but you would have no room left for ${list.format(fullAtPlan.map(({ label }) => label.toLowerCase()))}. `
+                  : plan.key === suggested?.key && unlocked.length > 0 ? `Adds capacity for ${list.format(unlocked.map(({ label }) => label.toLowerCase()))}. ` : ""}
+                {effectiveDate ? <>It starts <strong>{effectiveDate}</strong>, and you keep {data.plan.name} until then.</> : "Your new plan starts when payment is confirmed."}
+              </>}
+            </div>
+            {data.canRequest && data.checkoutAvailable && <Button variant={isSmaller ? "outline" : "primary"} className="plan-usage-upgrade" type="button"
               aria-busy={savingPlan === plan.key} disabled={!canCheckout} onClick={() => { closePlanDialog(); setReview(plan); }}>
               {savingPlan === plan.key ? "Waiting for payment…" : isCurrent ? `Renew ${plan.name}` : isSmaller ? `Switch to ${plan.name}` : `Choose ${plan.name}`}
               <ArrowUpRight size={15} aria-hidden="true" />
