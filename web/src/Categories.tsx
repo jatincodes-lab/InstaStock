@@ -1,6 +1,6 @@
 import { ContentSkeleton } from "./components/ui/skeleton";
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Archive, ChevronDown, ChevronRight, Ellipsis, Filter, FolderTree, Pencil, Plus, RotateCcw, Search, X } from "lucide-react";
+import { Archive, ChevronDown, ChevronRight, Ellipsis, Filter, Folder, FolderTree, Pencil, Plus, RotateCcw, Search, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
@@ -142,6 +142,7 @@ export default function Categories({ categories, canManage, loading, loadError, 
     const autoExpanded = typeFilter === "subcategory" || Boolean(term && children.some((child) => child.name.toLocaleLowerCase().includes(term)) && !root.name.toLocaleLowerCase().includes(term));
     return expanded.has(root.id) || autoExpanded ? children : [];
   };
+  const mobileCategoryMenu = (category: ProductCategory) => canManage && <details className="category-menu"><summary aria-label={`More actions for ${category.name}`}><Ellipsis size={16} /></summary><div><Button variant="unstyled" type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); beginEdit(category); }} disabled={saving}><Pencil size={13} />Edit</Button><Button variant="unstyled" type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); void toggleStatus(category); }} disabled={saving || category.status === "active" && (category.productCount > 0 || category.activeSubcategoryCount > 0)}>{category.status === "active" ? <><Archive size={13} />Archive</> : <><RotateCcw size={13} />Reactivate</>}</Button></div></details>;
 
   return <>
     <div className="categories-page-toolbar" ref={filterPanelRef}>
@@ -165,6 +166,15 @@ export default function Categories({ categories, canManage, loading, loadError, 
           </tr>)}
         </Fragment>;
       })}</tbody></table></div>
+      <div className="categories-mobile-list">{pageRoots.map((root) => {
+        const children = renderChildren(root);
+        const hasChildren = (childrenByParent.get(root.id) ?? []).some(statusVisible);
+        return <section className={`categories-mobile-card${root.status === "archived" ? " is-archived" : ""}`} key={root.id}>
+          <div className="categories-mobile-root"><Button variant="unstyled" type="button" className="category-expand" aria-label={`${expanded.has(root.id) ? "Collapse" : "Expand"} ${root.name}`} aria-expanded={expanded.has(root.id)} disabled={!hasChildren} onClick={() => setExpanded((current) => { const next = new Set(current); next.has(root.id) ? next.delete(root.id) : next.add(root.id); return next; })}>{hasChildren ? expanded.has(root.id) ? <ChevronDown size={13} /> : <ChevronRight size={13} /> : <span />}</Button><span className="category-avatar" aria-hidden="true">{root.name.trim().charAt(0).toUpperCase()}</span><div className="category-name-copy"><strong>{root.name}</strong><small>Category · {root.productCount} {root.productCount === 1 ? "product" : "products"} · {root.subcategoryCount} {root.subcategoryCount === 1 ? "subcategory" : "subcategories"}</small></div><span className={`category-status-pill is-${root.status}`}>{root.status === "active" ? "Active" : "Archived"}</span>{mobileCategoryMenu(root)}</div>
+          {children.length > 0 && <div className="categories-mobile-children">{children.map((child) => <div className={`categories-mobile-child${child.status === "archived" ? " is-archived" : ""}`} key={child.id}><span className="categories-mobile-tree-branch" aria-hidden="true"><Folder size={14} /></span><div className="category-name-copy"><strong>{child.name}</strong><small>Subcategory · {child.productCount} {child.productCount === 1 ? "product" : "products"}</small></div><span className={`category-status-pill is-${child.status}`}>{child.status === "active" ? "Active" : "Archived"}</span>{mobileCategoryMenu(child)}</div>)}</div>}
+          {canManage && root.status === "active" && <Button variant="unstyled" type="button" className="categories-mobile-add-child" onClick={() => beginCreate(root)} disabled={saving}><Plus size={13} />Add subcategory</Button>}
+        </section>;
+      })}</div>
       <div className="categories-pagination"><span>Showing {pageRoots.length} {pageRoots.length === 1 ? "category" : "categories"} · {pageRoots.reduce((sum, root) => sum + renderChildren(root).length, 0)} subcategories</span><div><Button type="button" variant="ghost" disabled={page === 0} onClick={() => setPage((current) => current - 1)}>Previous</Button><Button type="button" variant="ghost" disabled={page >= pageCount - 1} onClick={() => setPage((current) => current + 1)}>Next</Button></div></div>
     </>}
 
