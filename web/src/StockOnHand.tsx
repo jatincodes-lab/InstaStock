@@ -74,7 +74,7 @@ export default function StockOnHand({ snapshot, movements, movementLoading, move
   function movementMobileCard(movement: StockMovement) {
     return <article className="stock-mobile-card stock-movement-mobile-card" key={movement.id}>
       <div className="stock-mobile-card-heading"><div className="stock-mobile-product"><strong>{movement.name}</strong><small>{movement.sku}{movement.batchNumber && ` · Batch ${movement.batchNumber}`}</small></div><strong className={`stock-mobile-quantity-value ${movement.quantityDelta < 0 ? "stock-delta-negative" : "stock-delta-positive"}`}>{movement.quantityDelta < 0 ? "−" : movement.quantityDelta > 0 ? "+" : ""}{Math.abs(movement.quantityDelta).toLocaleString(undefined, { maximumFractionDigits: 3 })} {movement.unit}</strong></div>
-      <div className="stock-movement-mobile-meta"><span><Clock3 size={12} /><time dateTime={movement.postedAt}>{new Date(movement.postedAt).toLocaleString(undefined, { month: "numeric", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</time></span><span><FileText size={12} />{movement.documentNumber}</span></div>
+      <div className="stock-movement-mobile-meta"><span><Clock3 size={12} /><time dateTime={movement.postedAt}>{new Date(movement.postedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" })}</time></span><span><FileText size={12} />{movement.documentNumber}</span></div>
       {movement.reason && <small className="stock-mobile-movement-reason">{movement.reason}</small>}
     </article>;
   }
