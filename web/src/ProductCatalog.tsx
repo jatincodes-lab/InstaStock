@@ -46,6 +46,7 @@ export default function ProductCatalog({ readOnly = false, initialAction = null,
   const [query, setQuery] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [moreActionsOpen, setMoreActionsOpen] = useState(false);
+  const [openProductMenu, setOpenProductMenu] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [unit, setUnit] = useState("Piece");
   const [trackBatches, setTrackBatches] = useState(false);
@@ -64,6 +65,8 @@ export default function ProductCatalog({ readOnly = false, initialAction = null,
   const filterSearchRef = useRef<HTMLInputElement>(null);
   const moreActionsRef = useRef<HTMLDivElement>(null);
   const moreActionsButtonRef = useRef<HTMLButtonElement>(null);
+  const productCardMenuRef = useRef<HTMLDivElement>(null);
+  const productCardMenuButtonRef = useRef<HTMLButtonElement>(null);
   const launchHandled = useRef(false);
   const [taxEditing, setTaxEditing] = useState<Product>(); const [skuEdit, setSkuEdit] = useState(""); const [nameEdit, setNameEdit] = useState(""); const [unitEdit, setUnitEdit] = useState("Piece"); const [trackBatchesEdit, setTrackBatchesEdit] = useState(false); const [reorderPointEdit, setReorderPointEdit] = useState(""); const [categoryIdEdit, setCategoryIdEdit] = useState(""); const [taxTreatmentEdit, setTaxTreatmentEdit] = useState<TaxTreatment>(""); const [hsnCodeEdit, setHsnCodeEdit] = useState(""); const [gstRateEdit, setGstRateEdit] = useState(""); const [cessEdit, setCessEdit] = useState(""); const [taxError, setTaxError] = useState(""); const [taxSaving, setTaxSaving] = useState(false); const taxDialogRef = useRef<HTMLDialogElement>(null);
   const [deletingProduct, setDeletingProduct] = useState<Product>(); const [deleteError, setDeleteError] = useState(""); const [deleting, setDeleting] = useState(false); const deleteDialogRef = useRef<HTMLDialogElement>(null);
@@ -123,6 +126,24 @@ export default function ProductCatalog({ readOnly = false, initialAction = null,
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [moreActionsOpen]);
+  useEffect(() => {
+    if (!openProductMenu) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !productCardMenuRef.current?.contains(event.target)) setOpenProductMenu(null);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenProductMenu(null);
+        productCardMenuButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [openProductMenu]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -218,7 +239,7 @@ export default function ProductCatalog({ readOnly = false, initialAction = null,
     const total = currentStock.reduce((sum, stock) => sum + stock.quantity, 0);
     const tax = product.taxTreatment === "taxable" ? `${product.gstRate}% GST` : product.taxTreatment ? taxLabels[product.taxTreatment] : "Not set";
     return <article className="product-mobile-card" key={product.id}>
-      <div className="product-mobile-card-heading"><h2>{product.name}{product.trackBatches && <small>Batch tracked</small>}</h2>{!readOnly && <details className="product-card-menu"><summary aria-label={`Actions for ${product.name}`}><Ellipsis size={16} /></summary><div className="product-card-menu-panel"><Button type="button" variant="unstyled" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); beginTaxEdit(product); }}><Pencil size={14} />Edit</Button><Button type="button" variant="unstyled" className="is-destructive" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); setDeleteError(""); setDeletingProduct(product); }}><Trash2 size={14} />Delete</Button></div></details>}</div>
+      <div className="product-mobile-card-heading"><h2>{product.name}{product.trackBatches && <small>Batch tracked</small>}</h2>{!readOnly && <div className="product-card-menu" ref={openProductMenu === product.id ? productCardMenuRef : null}><Button ref={openProductMenu === product.id ? productCardMenuButtonRef : null} type="button" variant="unstyled" className="product-card-menu-toggle" aria-label={`Actions for ${product.name}`} aria-expanded={openProductMenu === product.id} onClick={() => setOpenProductMenu((current) => current === product.id ? null : product.id)}><Ellipsis size={16} /></Button>{openProductMenu === product.id && <div className="product-card-menu-panel"><Button type="button" variant="unstyled" onClick={() => { setOpenProductMenu(null); beginTaxEdit(product); }}><Pencil size={14} />Edit</Button><Button type="button" variant="unstyled" className="is-destructive" onClick={() => { setOpenProductMenu(null); setDeleteError(""); setDeletingProduct(product); }}><Trash2 size={14} />Delete</Button></div>}</div>}</div>
       <div className="product-mobile-card-main"><div className="product-mobile-identifiers"><span className="product-mobile-sku">SKU-{product.sku}</span><span className="product-mobile-category">{categoryLabel(product)}</span></div><div className={`product-mobile-stock${total === 0 ? " is-zero" : ""}`}><strong>{total.toLocaleString(undefined, { maximumFractionDigits: 3 })} {product.unit}</strong><small>On hand</small></div></div>
       <div className="product-mobile-card-meta"><span>{tax}</span><span>{product.unit}</span></div>
     </article>;
