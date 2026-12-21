@@ -14,8 +14,9 @@ import { guides } from "./search-pages";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
-const signupHref = "/?screen=signup";
-const signinHref = "/?screen=signin";
+const appOrigin = "https://app.stockspace.in";
+const signupHref = `${appOrigin}/?screen=signup`;
+const signinHref = `${appOrigin}/?screen=signin`;
 const footerLinkGroups = [
   { title: "Product", links: [["Inventory", "#workflows"], ["Sales and invoices", "#sales-report"], ["Purchases", "#how-it-works"], ["Stock transfers", "#snapshot"], ["Reports", "#sales-report"]] },
   { title: "Company", links: [["How it works", "#how-it-works"], ["Pricing", "#pricing"], ["FAQs", "#faq"]] },

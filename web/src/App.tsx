@@ -48,7 +48,7 @@ function routeScreen(): Screen {
     if (query.get("google_signup") === "1") return "signup";
     if (query.has("google_error") || query.has("google_link_error") || query.has("google_linked")) return "signin";
     if (query.has("workspace")) return "signedin";
-    return "landing";
+    return window.location.hostname === "app.stockspace.in" ? "signin" : "landing";
   }
   if (path === "/login") return "signin";
   if (path === "/reset-password") return "reset";
