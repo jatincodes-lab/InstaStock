@@ -237,7 +237,7 @@ export default function LandingPage() {
       <figure className="dispatch-sheet">
         <figcaption><Package size={20} /> Sample dispatch note <code>SO-000018</code></figcaption>
         <h3>Northside Market</h3>
-        <p>Main Warehouse <span>â†’</span> Customer dispatch</p>
+        <p>Main Warehouse <span>→</span> Customer dispatch</p>
         <table><thead><tr><th>Product</th><th>Packs sent</th></tr></thead>
           <tbody><tr><td>Masala Banana Chips</td><td>12</td></tr><tr><td>Sea Salt Banana Chips</td><td>8</td></tr></tbody>
           <tfoot><tr><th>Total dispatched</th><td>20 packs</td></tr></tfoot>
@@ -248,18 +248,18 @@ export default function LandingPage() {
     <section className="snapshot-section" id="snapshot" aria-labelledby="snapshot-title">
       <div className="snapshot-heading marketing-reveal"><h2 id="snapshot-title">Every part of the day,<br /><em>in one clear view.</em></h2><span>Inventory, orders, invoices, and payments work together in one place.</span></div>
       <div className="snapshot-rows" data-marketing-stagger>
-        <article data-marketing-stagger-item><span className="snapshot-icon"><Package size={26} /></span><div><h3>Know whatâ€™s available</h3><p>Check stock by branch and warehouse, then trace each movement.</p></div></article>
+        <article data-marketing-stagger-item><span className="snapshot-icon"><Package size={26} /></span><div><h3>Know what’s available</h3><p>Check stock by branch and warehouse, then trace each movement.</p></div></article>
         <article data-marketing-stagger-item><span className="snapshot-icon"><TrendingUp size={26} /></span><div><h3>Keep every sale moving</h3><p>Follow orders from confirmation through dispatch and invoicing.</p></div></article>
-        <article data-marketing-stagger-item><span className="snapshot-icon"><Receipt size={26} /></span><div><h3>See whatâ€™s still owed</h3><p>Review payments and customer balances without chasing records.</p></div></article>
+        <article data-marketing-stagger-item><span className="snapshot-icon"><Receipt size={26} /></span><div><h3>See what’s still owed</h3><p>Review payments and customer balances without chasing records.</p></div></article>
       </div>
     </section>
 
     <section className="marketing-pricing" id="pricing">
       <div className="marketing-pricing-heading marketing-reveal"><h2>A plan for<br /><em>every stage.</em></h2><p>Start free, then upgrade when your workspace needs more capacity.</p></div>
       <div className="marketing-pricing-grid" data-marketing-stagger>
-        <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Free</p><h3>â‚¹0 <span>forever</span></h3><p className="marketing-plan-for">For small shops getting started</p><ul><li>2 team members</li><li>500 active products</li><li>200 invoices per month</li><li>1 branch Â· 1 warehouse</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={signupHref}>Start free <ArrowRight size={15} /></a></Button></article>
-        <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Starter</p><h3>â‚¹499 <span>per month</span></h3><p className="marketing-plan-for">For shops adding products and staff</p><ul><li>5 team members</li><li>5,000 active products</li><li>3,000 invoices per month</li><li>1 branch Â· 3 warehouses</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={`${signupHref}?plan=starter`}>Get Starter <ArrowRight size={15} /></a></Button></article>
-        <article className="marketing-plan marketing-plan--featured" data-marketing-stagger-item><p className="marketing-plan-name">Business <span>POPULAR</span></p><h3>â‚¹1,499 <span>per month</span></h3><p className="marketing-plan-for">For teams working across multiple branches</p><ul><li>20 team members</li><li>Unlimited active products</li><li>Unlimited invoices*</li><li>5 branches Â· 10 warehouses</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={`${signupHref}?plan=business`}>Get Business <ArrowRight size={15} /></a></Button></article>
+        <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Free</p><h3>₹0 <span>forever</span></h3><p className="marketing-plan-for">For small shops getting started</p><ul><li>2 team members</li><li>500 active products</li><li>200 invoices per month</li><li>1 branch · 1 warehouse</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={signupHref}>Start free <ArrowRight size={15} /></a></Button></article>
+        <article className="marketing-plan" data-marketing-stagger-item><p className="marketing-plan-name">Starter</p><h3>₹499 <span>per month</span></h3><p className="marketing-plan-for">For shops adding products and staff</p><ul><li>5 team members</li><li>5,000 active products</li><li>3,000 invoices per month</li><li>1 branch · 3 warehouses</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={`${signupHref}?plan=starter`}>Get Starter <ArrowRight size={15} /></a></Button></article>
+        <article className="marketing-plan marketing-plan--featured" data-marketing-stagger-item><p className="marketing-plan-name">Business <span>POPULAR</span></p><h3>₹1,499 <span>per month</span></h3><p className="marketing-plan-for">For teams working across multiple branches</p><ul><li>20 team members</li><li>Unlimited active products</li><li>Unlimited invoices*</li><li>5 branches · 10 warehouses</li></ul><Button asChild variant="unstyled"><a className="marketing-button" href={`${signupHref}?plan=business`}>Get Business <ArrowRight size={15} /></a></Button></article>
       </div>
       <p className="marketing-pricing-footnote"><a href="/free-inventory-software">See what StockSpace Free includes</a>. *Unlimited invoices are subject to fair use.</p>
     </section>
@@ -281,7 +281,7 @@ export default function LandingPage() {
         <details id="faq-import"><summary>Can I bring products from Excel?<span>+</span></summary><p>Yes. Save your product sheet as CSV and import it. You can import up to 250 products at a time. Enter opening stock separately. <a href="/free-inventory-software#spreadsheet-walkthrough">Follow a shop from spreadsheet to first invoice</a>.</p></details>
         <details><summary>How many branches and warehouses can I have?<span>+</span></summary><p>Free includes 1 branch and 1 warehouse. Starter includes 1 branch and 3 warehouses. Business includes 5 branches and 10 warehouses. <a href="/multi-warehouse-inventory">See how warehouse transfers work</a>.</p></details>
         <details id="faq-export"><summary>Can I export my data?<span>+</span></summary><p>Yes. You can export supported StockSpace records as CSV files.</p></details>
-        <details><summary>What is included in Free?<span>+</span></summary><p>Free is â‚¹0 forever and includes 2 users, 500 active products, 200 invoices per month, 1 branch, and 1 warehouse.</p></details>
+        <details><summary>What is included in Free?<span>+</span></summary><p>Free is ₹0 forever and includes 2 users, 500 active products, 200 invoices per month, 1 branch, and 1 warehouse.</p></details>
         <details><summary>Can I review the items on a sale?<span>+</span></summary><p>Yes. Open a sale from the sales report to view the items recorded on it.</p></details>
       </div>
     </section>
@@ -300,7 +300,7 @@ export default function LandingPage() {
           {footerLinkGroups.map((group, index) => <details key={group.title} open={index === 0}><summary>{group.title}</summary><ul>{group.links.map(([label, href]) => <li key={label}><a href={href}>{label}</a></li>)}</ul></details>)}
         </nav>
       </div>
-      <div className="marketing-footer-bottom"><span>Â© {new Date().getFullYear()} StockSpace. All rights reserved.</span><span>Prices shown before GST.</span></div>
+      <div className="marketing-footer-bottom"><span>© {new Date().getFullYear()} StockSpace. All rights reserved.</span><span>Prices shown before GST.</span></div>
       <div className="marketing-footer-wordmark-wrap" aria-hidden="true">
         <span className="marketing-footer-wordmark"><FooterWordmark /></span>
       </div>
