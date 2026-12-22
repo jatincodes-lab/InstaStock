@@ -1,6 +1,6 @@
 import { ContentSkeleton } from "./components/ui/skeleton";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ChevronLeft, ChevronRight, Ellipsis, Filter, Plus, RotateCcw, Search, UserRound, Users, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Ellipsis, Filter, MapPin, Plus, RotateCcw, Search, UserRound, Users, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { useConfirmDialog } from "./components/ConfirmDialog";
 import { Input } from "./components/ui/input";
@@ -169,6 +169,12 @@ export default function Contacts({ csvActions, contacts, total, filters, loading
       <p>{hasFilters ? "Try changing your search or filters." : "Add a supplier or customer to get started."}</p>
       {!filters.q && filters.role === "all" && <Button type="button" onClick={openNew}><Plus size={15} />Add contact</Button>}
     </section> : <>
+      <section className="contacts-mobile-list" aria-label="Contacts">{contacts.map((contact) => <article className={`contacts-mobile-card${contact.active ? "" : " is-archived"}`} key={contact.id}>
+        <div className="contacts-mobile-main"><span className="contact-avatar" aria-hidden="true">{contact.name.trim().charAt(0).toUpperCase()}</span><div className="contacts-mobile-identity"><h2>{contact.name}</h2><div className="contact-badges">{contact.roles.map((role) => <span className={`contact-role is-${role}`} key={role}>{role}</span>)}<span className={`location-status ${contact.active ? "is-active" : ""}`}>{contact.active ? "Active" : "Archived"}</span></div></div></div>
+        <div className="contacts-mobile-discount"><span>Discount</span><strong>{contact.roles.includes("customer") && contact.customerDiscountPercent !== undefined ? contact.customerDiscountPercent === null ? "Default" : `${contact.customerDiscountPercent}%` : "—"}</strong></div>
+        {contact.address && <p className="contacts-mobile-location"><MapPin size={12} aria-hidden="true" />{[contact.address.address, contact.address.city, contact.address.state, contact.address.postalCode].filter(Boolean).join(", ")}</p>}
+        <div className="contacts-mobile-actions"><Button variant="unstyled" type="button" className="contacts-edit-action" disabled={saving} onClick={() => openEdit(contact)}>Edit</Button><Button variant="unstyled" type="button" className="contacts-status-action" aria-label={contact.active ? `Archive ${contact.name}` : `Reactivate ${contact.name}`} title={contact.active ? "Archive" : "Reactivate"} disabled={saving} onClick={() => changeStatus(contact)}>{contact.active ? <UserRound size={15} /> : <RotateCcw size={15} />}</Button></div>
+      </article>)}</section>
       <div className="contacts-table-wrap"><table className="contacts-table" aria-label="Contacts"><thead><tr><th scope="col">Contact</th><th scope="col">Phone and email</th><th scope="col">GSTIN</th><th scope="col">Discount</th><th scope="col">Location</th><th scope="col">Actions</th></tr></thead><tbody>{contacts.map((contact) => <tr className={contact.active ? "" : "is-archived"} key={contact.id}>
         <td><div className="contacts-table-person"><span className="contact-avatar" aria-hidden="true">{contact.name.trim().charAt(0).toUpperCase()}</span><div><strong>{contact.name}</strong><div className="contact-badges">{contact.roles.map((role) => <span className={`contact-role is-${role}`} key={role}>{role}</span>)}<span className={`location-status ${contact.active ? "is-active" : ""}`}>{contact.active ? "Active" : "Archived"}</span></div></div></div></td>
         <td><div className="contacts-table-stack">{contact.mobile && <span>{contact.mobile}</span>}{contact.email && <span>{contact.email}</span>}{!contact.mobile && !contact.email && <span>—</span>}</div></td>
