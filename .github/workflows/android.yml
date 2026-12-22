@@ -22,16 +22,24 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '12266719'
+          packages: 'platform-tools platforms;android-36 build-tools;36.1.0'
+          log-accepted-android-sdk-licenses: 'false'
       - name: Prepare Android SDK for Bubblewrap
         working-directory: android
         run: |
-          sdkmanager_path="$(readlink -f "$(command -v sdkmanager)")"
-          test -x "$sdkmanager_path"
+          sdkmanager_path="$(command -v sdkmanager)"
+          sdkmanager_path="$(readlink -f "$sdkmanager_path")"
+          test -f "$sdkmanager_path" && test -x "$sdkmanager_path"
           # Bubblewrap expects the legacy SDK tools directory at the SDK root.
           if [ ! -d "$ANDROID_HOME/tools" ]; then
             ln -s "$(dirname "$(dirname "$sdkmanager_path")")" "$ANDROID_HOME/tools"
           fi
-          "$sdkmanager_path" --sdk_root="$ANDROID_HOME" --install "platforms;android-36" "build-tools;36.1.0"
+          test -x "$ANDROID_HOME/tools/bin/sdkmanager"
+          test -x "$ANDROID_HOME/build-tools/36.1.0/apksigner"
       - name: Prepare Bubblewrap project
         working-directory: android
         run: |
