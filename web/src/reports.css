@@ -4,4 +4,14 @@
 .reports-heading .report-toolbar-actions > .report-mobile-export { display: none !important; }
 @media (max-width: 520px) {
   .reports-heading .report-toolbar-actions > .report-mobile-export { display: grid !important; }
+  .reports-table-scroll { overflow: visible; padding: 12px 16px; }
+  .reports-table-scroll table, .reports-table-scroll tbody { display: block; width: 100%; }
+  .reports-table-scroll thead { display: none; }
+  .reports-table-scroll tbody { display: grid; gap: 10px; }
+  .reports-table-scroll tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: hidden; border: 1px solid #e2e8e2; border-radius: 10px; background: #fff; }
+  .reports-table-scroll td { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border: 0; text-align: left !important; }
+  .reports-table-scroll td:first-child { grid-column: 1 / -1; padding-bottom: 9px; border-bottom: 1px solid #e9ede7; }
+  .reports-table-scroll td:first-child strong { font-size: 13px; }
+  .reports-table-scroll td:not(:first-child)::before { content: attr(data-label); color: #788477; font-size: 10px; font-weight: 400; }
+  .reports-table-scroll td:not(:first-child) { color: #344536; font-size: 16px; font-weight: 650; }
 }
