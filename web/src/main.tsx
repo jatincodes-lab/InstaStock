@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { WorkspaceSkeleton } from "./components/ui/skeleton";
 import { lazy, StrictMode, Suspense } from "react";
 import ReactDOM from "react-dom/client";
@@ -11,6 +12,11 @@ import "./styles.css";
 import "./session-loader.css";
 import { recordAcquisition } from "./acquisition";
 import { guides } from "./search-pages";
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker.register("/sw.js").catch((error) => console.warn("StockSpace offline setup failed", error));
+  });
+}
 const GuidePage = lazy(() => import("./GuidePage"));
 
 const InventoryTour = lazy(() => import("./InventoryTour"));

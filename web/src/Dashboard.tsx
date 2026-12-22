@@ -427,7 +427,7 @@ export default function Dashboard({ workspace, onSignOut, signingOut, signOutErr
         replaceWorkspaceEntry(page);
         return;
       }
-      if (openingStockHasChanges && readWorkspacePage(false) !== page) {
+      if (openingStockHasChanges && readWorkspacePage(false, workspace.tenantId) !== page) {
         confirmingHistory.current = true;
         const leave = await confirmPageLeave();
         confirmingHistory.current = false;
@@ -444,14 +444,14 @@ export default function Dashboard({ workspace, onSignOut, signingOut, signOutErr
       }
       if (workspaceRoute()) {
         historyEntry.current = window.history.state?.workspaceEntry ?? null;
-        showPage(readWorkspacePage(false));
+        showPage(readWorkspacePage(false, workspace.tenantId));
       } else {
         replaceWorkspaceEntry(page);
       }
     }
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [confirmPageLeave, demo, openingStockHasChanges, page, replaceWorkspaceEntry, showPage]);
+  }, [confirmPageLeave, demo, openingStockHasChanges, page, replaceWorkspaceEntry, showPage, workspace.tenantId]);
 
   useEffect(() => {
     if (!openingStockHasChanges) return;

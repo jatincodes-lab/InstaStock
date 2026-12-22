@@ -1,7 +1,9 @@
 {
   "name": "StockSpace",
   "short_name": "StockSpace",
-  "start_url": "/",
+  "id": "/",
+  "start_url": "/?workspace=overview",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#f5f7fb",
   "theme_color": "#14332a",
@@ -9,6 +11,11 @@
     {
       "src": "/favicon-192.png",
       "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/favicon-512.png",
+      "sizes": "512x512",
       "type": "image/png"
     }
   ]
