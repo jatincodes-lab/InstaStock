@@ -4,4 +4,31 @@
 
 @media(max-width:520px){.customer-analysis-table-scroll{overflow:visible;padding:0 10px 10px}.customer-analysis-table-scroll table,.customer-analysis-table-scroll tbody{display:block;width:100%;min-width:0}.customer-analysis-table-scroll thead{display:none}.customer-analysis-table-scroll tbody{display:grid;gap:7px}.customer-analysis-table-scroll tr{display:block;overflow:hidden;border:1px solid #e2e8e2;border-radius:9px;background:#fff}.customer-analysis-table-scroll td{display:none;height:auto;white-space:normal}.customer-analysis-table-scroll td:first-child{position:relative;display:block;min-width:0;max-width:none;padding:9px;border:0;text-align:left}.customer-analysis-customer-link{max-width:calc(100% - 95px);gap:2px}.customer-analysis-customer-link strong{font-size:10px}.customer-analysis-customer-link small{font-size:8px}.customer-analysis-mobile-data{display:grid;gap:6px;margin-top:7px}.customer-analysis-mobile-outstanding{position:absolute;top:10px;right:10px;display:grid;justify-items:end;gap:1px;color:#a45545}.customer-analysis-mobile-outstanding strong{font-size:10px}.customer-analysis-mobile-outstanding span,.customer-analysis-mobile-stats span,.customer-analysis-mobile-meta span{color:#647164;font-size:8px}.customer-analysis-mobile-stats{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #e0e6e0}.customer-analysis-mobile-stats>div{display:grid;gap:1px;padding:5px 0 3px}.customer-analysis-mobile-stats>div+div{padding-left:8px;border-left:1px solid #e0e6e0}.customer-analysis-mobile-stats strong{color:#344536;font-size:9px;font-weight:500}.customer-analysis-mobile-meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;border-top:1px solid #e0e6e0;padding-top:4px}.customer-analysis-mobile-meta>div{display:grid;align-content:start;gap:2px}.customer-analysis-mobile-meta>div:first-child strong{color:#344536;font-size:7px;font-weight:500}.customer-analysis-mobile-meta>div:last-child{padding-left:8px;border-left:1px solid #e0e6e0}.customer-analysis-mobile-meta>div:last-child strong{color:#344536;font-size:8px;font-weight:500}}
 
-@media(max-width:520px){.customer-analysis-table-card>header{align-items:center;flex-direction:row;gap:8px;padding:12px 14px 8px;border-bottom:0}.customer-analysis-table-card>header>div{min-width:0}.customer-analysis-table-card>header p{max-width:235px;line-height:1.35}.customer-analysis-mobile-export{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:0}.customer-analysis-mobile-export span{display:none}.customer-analysis-table-scroll{padding:0 4px 10px}.customer-analysis-mobile-outstanding strong,.customer-analysis-mobile-stats strong,.customer-analysis-mobile-meta>div:last-child strong{font-size:10px}.customer-analysis-mobile-stats strong{font-size:11px}}
+@media (max-width: 520px) {
+  .dash-card.customer-analysis-table-card { padding: 0; }
+  .customer-analysis-table-card > header { align-items: center; flex-direction: row; gap: 8px; padding: 12px 10px 10px; border-bottom: 0; }
+  .customer-analysis-table-card > header > div { min-width: 0; }
+  .customer-analysis-table-card > header p { line-height: 1.35; }
+  .customer-analysis-table-card > header > .button.customer-analysis-mobile-export {
+    display: grid; place-items: center; flex: 0 0 40px; width: 40px; height: 40px; padding: 0;
+    border: 1px solid #dfe5dc; border-radius: 8px; background: #fff; color: #526054;
+  }
+  .customer-analysis-mobile-export span { display: none; }
+  .customer-analysis-table-card > header > .customer-analysis-mobile-export > svg { display: block; width: 18px; height: 18px; flex: none; }
+  .customer-analysis-table-scroll { padding: 0 7px 10px; }
+  .customer-analysis-table-scroll tbody { gap: 9px; }
+  .customer-analysis-table-scroll td:first-child { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px 8px; padding: 12px; }
+  .customer-analysis-table-scroll td:first-child .customer-analysis-customer-link { min-width: 0; max-width: 100%; align-self: start; }
+  .customer-analysis-table-scroll td:first-child .customer-analysis-customer-link strong { font-size: 13px; overflow-wrap: anywhere; }
+  .customer-analysis-table-scroll td:first-child .customer-analysis-customer-link small { font-size: 10px; overflow-wrap: anywhere; }
+  .customer-analysis-mobile-data { display: contents; }
+  .customer-analysis-mobile-outstanding { position: static; align-self: start; color: #344536; }
+  .customer-analysis-table-scroll td:first-child .customer-analysis-mobile-outstanding strong { font-size: 14px; color: inherit; }
+  .customer-analysis-mobile-stats, .customer-analysis-mobile-meta { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .customer-analysis-mobile-outstanding span, .customer-analysis-mobile-stats span, .customer-analysis-mobile-meta span { font-size: 10px; }
+  .customer-analysis-mobile-stats > div { padding-top: 8px; padding-bottom: 4px; }
+  .customer-analysis-table-scroll td:first-child .customer-analysis-mobile-stats strong { font-size: 14px; }
+  .customer-analysis-mobile-meta { padding-top: 7px; }
+  .customer-analysis-table-scroll td:first-child .customer-analysis-mobile-meta > div:first-child strong { font-size: 10px; }
+  .customer-analysis-table-scroll td:first-child .customer-analysis-mobile-meta > div:last-child strong { font-size: 12px; }
+}
