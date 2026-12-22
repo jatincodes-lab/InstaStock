@@ -58,10 +58,17 @@ const demoPages = ["Overview", "Products", "Stock on hand", "Sales", "Sales repo
 const pageSlug = (page: string) => page.toLowerCase().replaceAll(" & ", " ").replaceAll(" ", "-");
 type WorkspaceHistoryEntry = { group: string; index: number };
 
-function readWorkspacePage(demo: boolean) {
+function readWorkspacePage(demo: boolean, tenantId: string) {
   const query = new URLSearchParams(window.location.search);
   if (query.has("google_linked") || query.has("google_link_error")) return "Settings";
-  return (!demo && workspacePages.find((item) => pageSlug(item) === query.get("workspace"))) || "Overview";
+  const queryPage = !demo && workspacePages.find((item) => pageSlug(item) === query.get("workspace"));
+  if (queryPage) return queryPage;
+  try {
+    const savedPage = localStorage.getItem(`stockspace:last-workspace-page:${tenantId}`);
+    return !demo && workspacePages.find((item) => item === savedPage) || "Overview";
+  } catch {
+    return "Overview";
+  }
 }
 
 function writeWorkspaceEntry(method: "pushState" | "replaceState", page: string, entry: WorkspaceHistoryEntry) {
@@ -136,7 +143,7 @@ const movementLabels: Record<string, string> = { receipt: "Stock received", issu
 
 export default function Dashboard({ workspace, onSignOut, signingOut, signOutError, onBusinessNameChange, demo = false }: { workspace: Workspace; onSignOut: () => void; signingOut?: boolean; signOutError?: string; onBusinessNameChange?: (name: string) => void; demo?: boolean }) {
   const { confirm } = useConfirmDialog();
-  const [requestedPage, setRequestedPage] = useState(() => readWorkspacePage(demo));
+  const [requestedPage, setRequestedPage] = useState(() => readWorkspacePage(demo, workspace.tenantId));
   const historyEntry = useRef<WorkspaceHistoryEntry | null>(window.history.state?.workspaceEntry ?? null);
   const confirmingHistory = useRef(false);
   const [overviewFiltersOpen, setOverviewFiltersOpen] = useState(false);
@@ -457,6 +464,7 @@ export default function Dashboard({ workspace, onSignOut, signingOut, signOutErr
     if (permissionKeys === null || !pageAllowed(next, permissionKeys) || !allowedPages.includes(next)) return false;
     if (next !== page && openingStockHasChanges && !await confirmPageLeave()) return false;
     if (!demo && next !== page) {
+      try { localStorage.setItem(`stockspace:last-workspace-page:${workspace.tenantId}`, next); } catch { /* Storage may be unavailable in private browsing. */ }
       const current = historyEntry.current;
       const entry = current ? { group: current.group, index: current.index + 1 } : { group: crypto.randomUUID(), index: 0 };
       writeWorkspaceEntry("pushState", next, entry);
