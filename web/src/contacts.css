@@ -18,13 +18,13 @@
   .contacts-mobile-identity .contact-role, .contacts-mobile-identity .location-status { padding: 2px 6px; font-size: 8px; }
   .contacts-mobile-discount { display: grid; gap: 2px; min-width: 0; padding-left: 10px; border-left: 1px solid #e5eae5; color: #737d75; font-size: 9px; }
   .contacts-mobile-discount strong { color: #303b33; font-size: 11px; font-weight: 600; }
-  .contacts-mobile-location { display: flex; grid-column: 1 / -1; align-items: flex-start; gap: 5px; min-width: 0; margin: 0 0 0 40px; color: #68756b; font-size: 9px; line-height: 1.35; overflow-wrap: anywhere; }
+  .contacts-mobile-location { display: flex; grid-column: 1 / -1; grid-row: 2; align-items: flex-start; gap: 5px; min-width: 0; margin: 0 0 0 40px; color: #68756b; font-size: 9px; line-height: 1.35; overflow-wrap: anywhere; }
   .contacts-mobile-location svg { flex: none; margin-top: 1px; }
-  .contacts-mobile-actions { position: relative; justify-self: end; }
+  .contacts-mobile-actions { position: relative; grid-column: 3; grid-row: 1; justify-self: end; }
   .contacts-mobile-actions > summary { display: grid; width: 24px; height: 28px; place-items: center; color: #354139; cursor: pointer; list-style: none; }
   .contacts-mobile-actions > summary::-webkit-details-marker { display: none; }
   .contacts-mobile-actions[open] > div { position: absolute; z-index: 5; top: 28px; right: 0; display: grid; min-width: 110px; padding: 5px; border: 1px solid #e1e7e1; border-radius: 8px; background: #fff; box-shadow: 0 5px 16px #2030201c; }
-  .contacts-mobile-actions button { justify-content: flex-start; min-height: 28px; gap: 7px; padding: 4px 7px; color: #38443b; font-size: 11px; }
+  .contacts-mobile-actions button { justify-content: flex-start; width: 100%; min-height: 28px; gap: 7px; padding: 4px 7px; color: #38443b; font-size: 11px; }
   .contacts-table-wrap { display: none; }
   .contacts-pagination { gap: 8px; }
   .contacts-pagination > div { gap: 0; }
