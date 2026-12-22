@@ -1,0 +1,29 @@
+{
+  "packageId": "in.stockspace.app",
+  "host": "app.stockspace.in",
+  "name": "StockSpace",
+  "launcherName": "StockSpace",
+  "display": "standalone",
+  "themeColor": "#14332a",
+  "navigationColor": "#14332a",
+  "backgroundColor": "#f5f7fb",
+  "enableNotifications": false,
+  "startUrl": "/login",
+  "iconUrl": "https://app.stockspace.in/favicon-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./stockspace.p12",
+    "alias": "stockspace"
+  },
+  "appVersion": "1.0.0",
+  "appVersionCode": 1,
+  "webManifestUrl": "https://app.stockspace.in/site.webmanifest",
+  "fullScopeUrl": "https://app.stockspace.in/",
+  "orientation": "default",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": { "enabled": false },
+  "shortcuts": [],
+  "fingerprints": [],
+  "additionalTrustedOrigins": []
+}

@@ -1,0 +1,57 @@
+name: Build StockSpace Android
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android/build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare Bubblewrap project
+        working-directory: android
+        run: |
+          mkdir -p build ~/.bubblewrap
+          cp twa-manifest.json build/
+          node -e 'const fs = require("fs"); fs.writeFileSync(process.env.HOME + "/.bubblewrap/config.json", JSON.stringify({jdkPath: process.env.JAVA_HOME, androidSdkPath: process.env.ANDROID_HOME}));'
+          node -e 'const fs = require("fs"); const p = "build/twa-manifest.json"; const m = JSON.parse(fs.readFileSync(p)); m.appVersionCode = Number(process.env.GITHUB_RUN_NUMBER); fs.writeFileSync(p, JSON.stringify(m));'
+          npm install --global @bubblewrap/cli@1.25.0
+      - name: Restore signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" && test -n "$BUBBLEWRAP_KEYSTORE_PASSWORD" || { echo "Android signing secrets are missing"; exit 1; }
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > stockspace.p12
+          keytool -exportcert -alias stockspace -keystore stockspace.p12 -storepass:env BUBBLEWRAP_KEYSTORE_PASSWORD -file certificate.der
+          fingerprint=$(openssl dgst -sha256 -binary certificate.der | xxd -p -c 32 | sed 's/../&:/g;s/:$//' | tr '[:lower:]' '[:upper:]')
+          node -e 'const links = require("../../web/public/.well-known/assetlinks.json"); if (!links.some(l => l.target.package_name === "in.stockspace.app" && l.target.sha256_cert_fingerprints.includes(process.argv[1]))) throw new Error("Signing certificate does not match assetlinks.json");' "$fingerprint"
+      - name: Generate and build Android app
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          bubblewrap update --skipVersionUpgrade
+          bubblewrap build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stockspace-android
+          path: |
+            android/build/app-release-signed.apk
+            android/build/app-release-bundle.aab
+          if-no-files-found: error
