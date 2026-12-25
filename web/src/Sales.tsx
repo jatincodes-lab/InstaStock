@@ -1,3 +1,4 @@
+import InvoiceBlocker from "./InvoiceBlocker";
 import InvoiceSettings from "./InvoiceSettings";
 import { ContentSkeleton, Skeleton } from "./components/ui/skeleton";
 import { usePlanLimits } from "./PlanLimits";
@@ -153,7 +154,7 @@ function SalesProductPicker({ index, product, products, usedProductIds, invalid,
   </div>;
 }
 
-export default function Sales({ onOrderClosed, csvActions, orders, total, filters, loading, loadError, products, productsLoading, productsLoadError, warehouses, defaultDiscountPercent = "0", invoiceProfile, profileLoaded, tenantId, businessName, canManageSettings, onProfileSaved, onPreviewInvoice, onLoadStock, canReadPrices, canReadInvoices, canCreate, canConfirm, canDispatch, initialDispatch, initialOrderId, onInitialOrderOpened, initialInvoiceRequest, onInitialInvoiceOpened, onFilter, onReload, onLoadOrder, onLoadInvoices, onSetLinePrices, onIssueInvoice, onLoadInvoice, onRecordPayment, onReversePayment, onSearchCustomers, onSaveOrder, onSetStatus, onDispatch }: {
+export default function Sales({ onOrderClosed, csvActions, orders, total, filters, loading, loadError, products, productsLoading, productsLoadError, warehouses, defaultDiscountPercent = "0", invoiceProfile, profileLoaded, tenantId, businessName, canManageSettings, canEditInvoiceCustomer, canEditInvoiceProduct, onInvoiceProductSaved, onProfileSaved, onPreviewInvoice, onLoadStock, canReadPrices, canReadInvoices, canCreate, canConfirm, canDispatch, initialDispatch, initialOrderId, onInitialOrderOpened, initialInvoiceRequest, onInitialInvoiceOpened, onFilter, onReload, onLoadOrder, onLoadInvoices, onSetLinePrices, onIssueInvoice, onLoadInvoice, onRecordPayment, onReversePayment, onSearchCustomers, onSaveOrder, onSetStatus, onDispatch }: {
   onOrderClosed?: () => void;
   csvActions?: import("react").ReactNode;
   orders: SalesSummary[]; total: number; filters: SalesFilters; loading: boolean; loadError: string; products: Product[]; warehouses: WarehouseOption[];
@@ -161,6 +162,8 @@ export default function Sales({ onOrderClosed, csvActions, orders, total, filter
   productsLoadError: string;
   defaultDiscountPercent?: string;
   tenantId: string; businessName: string; canManageSettings: boolean; profileLoaded: boolean;
+  canEditInvoiceCustomer: boolean; canEditInvoiceProduct: boolean;
+  onInvoiceProductSaved: (product: Product) => void;
   onProfileSaved: (profile: InvoiceProfile) => void;
   onPreviewInvoice: (orderId: string, input: { idempotencyKey: string; dispatchId: string; issuedOn: string }) => Promise<string>;
   invoiceProfile: InvoiceProfile | null; onLoadStock: (warehouseId: string) => Promise<StockOnHandSnapshot>;
@@ -180,7 +183,7 @@ export default function Sales({ onOrderClosed, csvActions, orders, total, filter
   onDispatch: (orderId: string, input: SalesDispatchInput) => Promise<void>;
 }) {
   const { confirm, prompt } = useConfirmDialog();
-  const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "dispatch" | "invoice-prices" | "invoice" | "setup-prompt" | "setup-form" | "review" | null>(null);
+  const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "dispatch" | "invoice-prices" | "invoice" | "setup-prompt" | "setup-form" | "review" | "fix-invoice" | null>(null);
   const [editingId, setEditingId] = useState<string>(); const [selectedId, setSelectedId] = useState<string>(); const [selectedOrder, setSelectedOrder] = useState<SalesOrder>();
   const [detailLoading, setDetailLoading] = useState(false); const [customerSearch, setCustomerSearch] = useState(""); const [customers, setCustomers] = useState<Contact[]>([]); const [customerError, setCustomerError] = useState("");
   const [customerLoading, setCustomerLoading] = useState(false); const [customerListOpen, setCustomerListOpen] = useState(false); const [customerActiveIndex, setCustomerActiveIndex] = useState(-1); const [customerRetry, setCustomerRetry] = useState(0);
@@ -352,11 +355,12 @@ export default function Sales({ onOrderClosed, csvActions, orders, total, filter
   }
   function openDetail(id: string) { setSelectedId(id); setSelectedOrder(undefined); setFormError(""); setDialogMode("detail"); }
   function openDispatch(order: SalesOrder) {
-    setDispatchInput({ idempotencyKey: crypto.randomUUID(), businessDate: today(), lines: order.lines.filter((line) => Number(line.remainingQuantity) > 0).map((line) => ({ salesOrderLineId: line.id, quantity: "" })) });
+    setDispatchInput({ idempotencyKey: crypto.randomUUID(), businessDate: today(), lines: order.lines.filter((line) => Number(line.remainingQuantity) > 0).map((line) => ({ salesOrderLineId: line.id, quantity: line.remainingQuantity })) });
     setFormError(""); setDialogMode("dispatch");
   }
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [setupDispatch, setSetupDispatch] = useState<string>();
+  const [invoiceBlocker, setInvoiceBlocker] = useState<AuthError>();
   const [reviewTotal, setReviewTotal] = useState<string>();
   const issueAttempt = useRef<{ idempotencyKey: string; dispatchId: string; issuedOn: string } | undefined>(undefined);
 
@@ -367,7 +371,16 @@ export default function Sales({ onOrderClosed, csvActions, orders, total, filter
     setDialogMode(dispatchId || !canManageSettings ? "setup-prompt" : "setup-form");
   }
 
-  async function reviewInvoice(dispatchId: string) {
+  function showInvoiceBlocker(error: unknown, dispatchId: string) {
+    if (!(error instanceof AuthError) ||
+        !["invoice_tax_setup_required", "invoice_hsn_required", "invoice_customer_state_required"].includes(error.code)) return false;
+    setInvoiceBlocker(error);
+    setSetupDispatch(dispatchId);
+    setDialogMode("fix-invoice");
+    return true;
+  }
+
+  async function reviewInvoice(dispatchId: string, amountChanged = false) {
     if (!selectedOrder) return;
     setDialogMode("review");
     setReviewTotal(undefined);
@@ -377,12 +390,13 @@ export default function Sales({ onOrderClosed, csvActions, orders, total, filter
       setReviewTotal(await onPreviewInvoice(selectedOrder.id, {
         idempotencyKey: crypto.randomUUID(), dispatchId, issuedOn: today()
       }));
+      if (amountChanged) setFormError("The amount changed. Review the updated total before issuing.");
     } catch (error) {
       if (error instanceof AuthError && error.code === "invoice_profile_incomplete") {
         issueAttempt.current = undefined;
         startSetup(dispatchId);
       }
-      else setFormError(invoiceErrorMessage(error));
+      else if (!showInvoiceBlocker(error, dispatchId)) setFormError(invoiceErrorMessage(error));
     } finally { setBusy(false); }
   }
 
@@ -409,12 +423,14 @@ export default function Sales({ onOrderClosed, csvActions, orders, total, filter
       }
       else if (error instanceof AuthError && error.code === "invoice_total_changed") {
         issueAttempt.current = undefined;
-        await reviewInvoice(dispatchId);
-        setFormError("The amount changed. Review the updated total before issuing.");
+        await reviewInvoice(dispatchId, true);
+
       } else {
         if (error instanceof AuthError && error.status >= 400 && error.status < 500) issueAttempt.current = undefined;
-        if (dialogMode === "invoice-prices") setDialogMode("detail");
-        setFormError(invoiceErrorMessage(error));
+        if (!showInvoiceBlocker(error, dispatchId)) {
+          if (dialogMode === "invoice-prices") setDialogMode("detail");
+          setFormError(invoiceErrorMessage(error));
+        }
       }
     } finally { setBusy(false); }
   }
@@ -675,13 +691,20 @@ export default function Sales({ onOrderClosed, csvActions, orders, total, filter
         </>}</div><footer className="product-dialog-actions sales-order-detail-footer">{dispatchInvoices.find((row) => (!onOrderClosed || row.invoice?.id === initialInvoiceRequest?.invoiceId) && row.invoice?.status === "issued")?.invoice && <Button type="button" variant="ghost" disabled={busy} onClick={() => { const invoice = dispatchInvoices.find((row) => (!onOrderClosed || row.invoice?.id === initialInvoiceRequest?.invoiceId) && row.invoice?.status === "issued")?.invoice; if (invoice) void openInvoice(invoice.id, true); }}><Printer size={14} />Print invoice</Button>}{selectedOrder && invoiceActions.canRecordPayments && dispatchInvoices.find((row) => (!onOrderClosed || row.invoice?.id === initialInvoiceRequest?.invoiceId) && row.invoice?.status === "issued" && Number(row.invoice.balanceDue) > 0)?.invoice && <Button type="button" onClick={() => { const invoice = dispatchInvoices.find((row) => (!onOrderClosed || row.invoice?.id === initialInvoiceRequest?.invoiceId) && row.invoice?.status === "issued" && Number(row.invoice.balanceDue) > 0)?.invoice; if (invoice) void openInvoice(invoice.id); }}>Record payment</Button>}<Button type="button" variant="ghost" onClick={() => setDialogMode(null)}>Done</Button></footer>
       </div>}
 
-      {dialogMode === "dispatch" && selectedOrder && <form className="product-dialog-form" onSubmit={postDispatch}><header className="product-dialog-header"><div><p className="dash-eyebrow">STOCK DISPATCH</p><h2 id="sales-dialog-title">{selectedOrder.orderNumber}</h2><p>Enter what is leaving this warehouse. Reserved batches are allocated by earliest expiry.</p></div></header>
+      {dialogMode === "dispatch" && selectedOrder && <form className="product-dialog-form" onSubmit={postDispatch}><header className="product-dialog-header"><div><p className="dash-eyebrow">STOCK DISPATCH</p><h2 id="sales-dialog-title">{selectedOrder.orderNumber}</h2><p>Quantities start at the remaining amounts. Edit them for a partial dispatch or clear a quantity to skip that item. Reserved batches are allocated by earliest expiry.</p></div></header>
         <div className="product-dialog-body sales-form-body"><div className="sales-form-grid"><div className="product-field"><Label htmlFor="dispatch-date">Dispatch date</Label><Input id="dispatch-date" type="date" required value={dispatchInput.businessDate} onChange={(event) => setDispatchInput({ ...dispatchInput, businessDate: event.target.value })} /></div></div>
           {dispatchInput.lines.map((line, index) => { const orderLine = selectedOrder.lines.find((item) => item.id === line.salesOrderLineId)!; const wholeQuantity = !["Kg", "Gram", "Litre", "Meter"].includes(orderLine.unit); return <div className="sales-dispatch-line" key={line.salesOrderLineId}><div><strong>{orderLine.name}</strong><small>{orderLine.sku} · {orderLine.remainingQuantity} remaining{orderLine.trackBatches ? " · reserved by batch" : ""}</small></div><div className="product-field"><Label htmlFor={`dispatch-quantity-${index}`}>Dispatch quantity</Label><Input id={`dispatch-quantity-${index}`} type="number" inputMode={wholeQuantity ? "numeric" : "decimal"} min={wholeQuantity ? "1" : "0.001"} max={orderLine.remainingQuantity} step={wholeQuantity ? "1" : "0.001"} value={line.quantity} onChange={(event) => setDispatchInput((current) => ({ ...current, lines: current.lines.map((item, row) => row === index ? { ...item, quantity: event.target.value } : item) }))} /></div></div>; })}
           {formError && <p className="product-error" role="alert">{formError}</p>}
         </div><footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDialogMode("detail")}>Back</Button><Button type="submit" disabled={busy}>{busy ? "Posting…" : "Post dispatch"}</Button></footer>
       </form>}
 
+      {dialogMode === "fix-invoice" && invoiceBlocker && selectedOrder && setupDispatch && <InvoiceBlocker
+        key={invoiceBlocker.fields.productId ?? selectedOrder.customer.id}
+        tenantId={tenantId} blocker={invoiceBlocker} customer={selectedOrder.customer}
+        product={products.find(product => product.id === invoiceBlocker.fields.productId)}
+        canEditCustomer={canEditInvoiceCustomer} canEditProduct={canEditInvoiceProduct}
+        onBusy={setBusy} onCancel={() => { setFormError(""); setDialogMode("detail"); }}
+        onProductSaved={onInvoiceProductSaved} onContinue={() => void reviewInvoice(setupDispatch)} />}
       {dialogMode === "setup-form" && <div className="product-dialog-form invoice-setup-form">
         <Button className="product-dialog-close" variant="unstyled" aria-label="Close invoice setup" disabled={busy} onClick={() => setDialogMode(null)}><X size={18} /></Button>
         <InvoiceSettings tenantId={tenantId} setup={{
@@ -697,7 +720,7 @@ export default function Sales({ onOrderClosed, csvActions, orders, total, filter
       </div>}
       {(dialogMode === "setup-prompt" || dialogMode === "review") && <div className="product-dialog-form invoice-setup">
         <header className="product-dialog-header">
-          <h2 id="sales-dialog-title">{dialogMode === "review" ? "Invoice details saved" : "Set up your first invoice"}</h2>
+          <h2 id="sales-dialog-title">{dialogMode === "review" ? "Review invoice" : "Set up your first invoice"}</h2>
           <Button variant="unstyled" className="product-dialog-close" aria-label="Close" disabled={busy} onClick={() => setDialogMode(null)}><X size={18} /></Button>
         </header>
         <div className="product-dialog-body">

@@ -33,9 +33,10 @@ const errorLabel = (error: unknown) => error instanceof AuthError ? ({
 const filters: Array<{ id: Filter; label: string }> = [{ id: "all", label: "All counts" }, { id: "in_progress", label: "In progress" }, { id: "submitted", label: "Needs review" }, { id: "approved", label: "Approved" }, { id: "cancelled", label: "Cancelled" }];
 const statusLabel: Record<StockCountSummary["status"], string> = { in_progress: "In progress", submitted: "Needs review", approved: "Approved", cancelled: "Cancelled" };
 
-export default function StockCounts({ tenantId, warehouses, products, currentWarehouseId, productsLoading, productsLoadError, onReloadProducts, canCreate, canEnter, canApprove }: {
+export default function StockCounts({ tenantId, warehouses, products, currentWarehouseId, productsLoading, productsLoadError, onReloadProducts, canCreate, canEnter, canApprove, onOpenOrder }: {
   tenantId: string; warehouses: Location[]; products: Product[]; currentWarehouseId: string; productsLoading: boolean; productsLoadError: string; onReloadProducts: () => void;
   canCreate: boolean; canEnter: boolean; canApprove: boolean;
+  onOpenOrder: (orderId: string) => void;
 }) {
   const { confirm } = useConfirmDialog();
   const [items, setItems] = useState<StockCountSummary[]>([]);
@@ -45,6 +46,7 @@ export default function StockCounts({ tenantId, warehouses, products, currentWar
   const [selectedId, setSelectedId] = useState("");
   const [count, setCount] = useState<StockCount | null>(null);
   const [countLoading, setCountLoading] = useState(false);
+  const [reservation, setReservation] = useState<Record<string, string>>({});
   const [countError, setCountError] = useState("");
   const [working, setWorking] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -121,6 +123,7 @@ export default function StockCounts({ tenantId, warehouses, products, currentWar
     finally { setWorking(false); }
   };
   const runAction = async (action: "submit" | "approve" | "reopen" | "cancel") => {
+    setReservation({});
     if (!count || working) return;
     if (action === "approve" && !await confirm({ title: "Approve stock count?", message: "This posts the reviewed differences as stock adjustments. The approved count cannot be edited.", confirmLabel: "Approve count" })) return;
     if (action === "reopen" && !await confirm({ title: "Send count back for recount?", message: "Saved quantities will be cleared so staff can count these products again.", confirmLabel: "Send back" })) return;
@@ -132,7 +135,9 @@ export default function StockCounts({ tenantId, warehouses, products, currentWar
       }
       await auth.stockCountAction(tenantId, count.id, action);
       await reload(); await openCount(count.id);
-    } catch (error) { const message = errorLabel(error); if (error instanceof AuthError && ["stale_count", "count_incomplete", "count_reconciliation_conflict", "stock_reserved", "count_not_editable", "count_not_submittable", "count_not_approvable", "count_not_cancellable", "count_not_reopenable"].includes(error.code)) await openCount(count.id); setCountError(message); }
+    } catch (error) {
+      if (error instanceof AuthError && error.code === "stock_reserved") setReservation(error.fields);
+      const message = errorLabel(error); if (error instanceof AuthError && ["stale_count", "count_incomplete", "count_reconciliation_conflict", "stock_reserved", "count_not_editable", "count_not_submittable", "count_not_approvable", "count_not_cancellable", "count_not_reopenable"].includes(error.code)) await openCount(count.id); setCountError(message); }
     finally { setWorking(false); }
   };
   const backToList = () => { setSelectedId(""); setCount(null); setCountError(""); setSaved(false); };
@@ -140,7 +145,14 @@ export default function StockCounts({ tenantId, warehouses, products, currentWar
   return <div className="stock-counts-page">
     <header className="stock-counts-heading"><div><p className="dash-eyebrow">INVENTORY CONTROL</p><h1>Stock counts</h1><p>Count what is physically in a warehouse and review differences before stock changes.</p></div><div className="stock-counts-heading-actions">{!selectedId && !creating && <Button type="button" variant="outline" className="stock-count-search-toggle" aria-label={searchOpen ? "Close stock count search" : search ? "Search stock counts, search active" : "Search stock counts"} title={searchOpen ? "Close search" : "Search stock counts"} aria-expanded={searchOpen} aria-controls="stock-count-search" onClick={() => setSearchOpen((open) => !open)}>{searchOpen ? <X size={16} /> : <Search size={16} />}{search && !searchOpen && <span className="stock-count-search-indicator" aria-hidden="true" />}</Button>}{!selectedId && canCreate && <Button type="button" className="stock-count-start-action" aria-label="Start stock count" title="Start stock count" onClick={() => { setCreating((value) => !value); setCountError(""); }}><Plus size={16} /><span>Start stock count</span></Button>}</div></header>
 
-    {countError && <div className="stock-count-error" role="alert">{countError}<Button variant="unstyled" type="button" aria-label="Dismiss message" onClick={() => setCountError("")}>×</Button></div>}
+    {countError && <div className="stock-count-error" role="alert">{countError}
+      {reservation.product && <div>
+        <strong>{reservation.product}</strong> ? Counted {reservation.counted} ? Reserved {reservation.reserved}
+        {Object.entries(reservation).filter(([key]) => key.startsWith("order:")).map(([key, number]) =>
+          <Button key={key} variant="link" onClick={() => onOpenOrder(key.slice(6))}>{number}</Button>)}
+        {reservation.moreOrders && <p>{reservation.moreOrders}</p>}
+      </div>}
+      <Button variant="unstyled" type="button" aria-label="Dismiss message" onClick={() => setCountError("")}>×</Button></div>}
 
     {creating && !selectedId && <section className="dash-card stock-count-create"><div className="stock-count-section-heading"><div><h2>Set up a count</h2><p>Choose a warehouse and products. Batch tracked items are counted by batch.</p></div><Button variant="unstyled" className="stock-count-text-button" type="button" onClick={() => setCreating(false)}>Close</Button></div>
       <div className="stock-count-create-fields"><Label>Warehouse<select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)}>{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.branchName} · {warehouse.name}</option>)}</select></Label><label className="stock-count-blind"><input type="checkbox" checked={blindCount} onChange={(event) => setBlindCount(event.target.checked)} /><span><strong>Hide expected quantities while counting</strong><small>Helps staff count independently. Differences appear after submission.</small></span></label></div>

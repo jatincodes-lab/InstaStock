@@ -2016,6 +2016,34 @@ export async function createAuthApi(pool, options = {}) {
     }
 
     const contactMatch = new RegExp(`^${API}/tenants/(${UUID})/contacts/(${UUID})$`, "i").exec(path);
+    const contactStateMatch = new RegExp(`^${API}/tenants/(${UUID})/contacts/(${UUID})/invoice-state$`, "i").exec(path);
+    if (method === "PUT" && contactStateMatch) {
+      const session = await currentSession(req, false);
+      if (!session) throw new HttpError(401, "unauthenticated");
+      await requireCsrf(req, session);
+      const body = await readJson(req);
+      requireKeys(body, ["state", "stateCode"]);
+      if (!INDIA_STATE_CODES.has(body.stateCode) || typeof body.state !== "string" ||
+          !/^[\p{L} .&()-]{2,100}$/u.test(body.state)) throw new HttpError(400, "validation_failed");
+      const tenantId = contactStateMatch[1].toLowerCase();
+      const contactId = contactStateMatch[2].toLowerCase();
+      await transaction(async (client) => {
+        await tenantAccess(client, session, tenantId, "contacts.manage");
+        await lockContactDirectory(client, tenantId);
+        const { rows: [contact] } = await client.query(`SELECT c.id,c.gstin FROM stockroom.contacts c
+          JOIN stockroom.contact_roles r ON r.tenant_id=c.tenant_id AND r.contact_id=c.id AND r.role='customer'
+          WHERE c.tenant_id=$1 AND c.id=$2 FOR UPDATE OF c`, [tenantId, contactId]);
+        if (!contact) throw new HttpError(404, "not_found");
+        if (contact.gstin && !contact.gstin.startsWith(body.stateCode)) throw new HttpError(400, "validation_failed", { state: "Choose the state that matches this customer's GSTIN." });
+        await client.query(`INSERT INTO stockroom.contact_addresses (tenant_id,contact_id,label,state,state_code,is_default)
+          VALUES ($1,$2,'Primary',$3,$4,true)
+          ON CONFLICT (tenant_id,contact_id) WHERE is_default DO UPDATE SET state=EXCLUDED.state,state_code=EXCLUDED.state_code`,
+          [tenantId, contactId, body.state, body.stateCode]);
+        await auditLocation(client, req, tenantId, session.user_id, "contact.invoice_state_updated", "contact", contactId, { stateCode: body.stateCode });
+      });
+      json(res, 200, { contactId }); return true;
+    }
+
     if (method === "PATCH" && contactMatch) {
       const session = await currentSession(req, false);
       if (!session) throw new HttpError(401, "unauthenticated");
@@ -3374,11 +3402,19 @@ export async function createAuthApi(pool, options = {}) {
             WHERE dl.tenant_id=$1 AND sl.document_id=$2 GROUP BY sol.id,o.id,p.id,u.id ORDER BY min(sl.line_number),sol.line_number`, [tenantId, input.dispatchId]);
           if (!lines.length) throw new HttpError(409, "dispatch_not_invoiceable");
           if (lines.some((line) => line.unit_price === null)) throw new HttpError(409, "invoice_price_required");
-          if (lines.some((line) => !["taxable", "exempt", "nil-rated", "non-gst"].includes(line.tax_treatment))) throw new HttpError(409, "invoice_tax_setup_required");
-           if (profile.tax_regime !== "unregistered" && lines.some((line) => !line.hsn_code)) throw new HttpError(409, "invoice_hsn_required");
-          if (profile.tax_regime === "regular" && lines.some((line) => line.tax_treatment === "taxable" && line.gst_rate === null)) throw new HttpError(409, "invoice_tax_setup_required");
-          const hasTaxableLines = profile.tax_regime === "regular" && lines.some((line) => line.tax_treatment === "taxable");
-          if (hasTaxableLines && !INDIA_STATE_CODES.has(customer.state_code || "")) throw new HttpError(409, "invoice_customer_state_required");
+          const taxIssue = lines.find(line => !["taxable", "exempt", "nil-rated", "non-gst"].includes(line.tax_treatment) ||
+            (profile.tax_regime === "regular" && line.tax_treatment === "taxable" && line.gst_rate === null));
+          if (taxIssue) throw new HttpError(409, "invoice_tax_setup_required", {
+            productId: taxIssue.product_id, product: taxIssue.name, field: "Tax treatment and rate"
+          });
+          const missingHsn = profile.tax_regime !== "unregistered" && lines.find(line => !line.hsn_code);
+          if (missingHsn) throw new HttpError(409, "invoice_hsn_required", {
+            productId: missingHsn.product_id, product: missingHsn.name, field: "HSN code"
+          });
+          const hasTaxableLines = profile.tax_regime === "regular" && lines.some(line => line.tax_treatment === "taxable");
+          if (hasTaxableLines && !INDIA_STATE_CODES.has(customer.state_code || "")) throw new HttpError(409, "invoice_customer_state_required", {
+            customer: customer.name, field: "Billing state"
+          });
           const intrastate = hasTaxableLines && profile.state_code === customer.state_code;
           const interstate = hasTaxableLines && profile.state_code !== customer.state_code;
           const invoiceType = profile.tax_regime === "composition" ? "bill_of_supply" : profile.tax_regime === "unregistered" ? "invoice" : hasTaxableLines ? "tax_invoice" : "bill_of_supply";
@@ -4405,8 +4441,10 @@ export async function createAuthApi(pool, options = {}) {
       if (!session) throw new HttpError(401, "unauthenticated");
       const params = new URL(req.url, "http://localhost").searchParams;
       const warehouseId = params.get("warehouseId"); const from = params.get("from"); const to = params.get("to");
+      const paymentOffset = Number(params.get("paymentOffset") ?? "0");
+      if (!/^\d{1,7}$/.test(params.get("paymentOffset") ?? "0")) throw new HttpError(400, "validation_failed");
       const keys = [...params.keys()];
-      if (keys.some((key) => !["warehouseId", "from", "to"].includes(key)) || new Set(keys).size !== keys.length || !new RegExp(`^${UUID}$`, "i").test(warehouseId || "") ||
+      if (keys.some((key) => !["warehouseId", "from", "to", "paymentOffset"].includes(key)) || new Set(keys).size !== keys.length || !new RegExp(`^${UUID}$`, "i").test(warehouseId || "") ||
         !validDate(from) || !validDate(to) || from > to || to > new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()) || Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 5 * 366 * 86400000) throw new HttpError(400, "validation_failed");
       const tenantId = customerAnalysisDetailMatch[1].toLowerCase(); const customerId = customerAnalysisDetailMatch[2].toLowerCase();
       const detail = await transaction(async (client) => {
@@ -4434,17 +4472,19 @@ export async function createAuthApi(pool, options = {}) {
             JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
             WHERE l.tenant_id=$1 AND so.customer_id=$2 AND so.warehouse_id=$3 AND i.status='issued' AND i.issued_on BETWEEN $4::date AND $5::date
             GROUP BY l.sku,l.description,l.unit ORDER BY sum(l.line_total) DESC,l.description,l.sku LIMIT 20`, [tenantId, customerId, warehouseId.toLowerCase(), from, to]),
-          client.query(`SELECT p.id,p.invoice_id,i.invoice_number,p.amount::text,p.method,p.paid_on::text,p.reference,p.status
+          client.query(`SELECT p.id,p.invoice_id,i.sales_order_id,i.invoice_number,p.amount::text,p.method,p.paid_on::text,p.reference,p.status,
+            (p.status='posted' OR COALESCE((p.reversed_at AT TIME ZONE 'Asia/Kolkata')::date > $5::date,false)) AS counted
             FROM stockroom.sales_invoice_payments p JOIN stockroom.sales_invoices i ON i.tenant_id=p.tenant_id AND i.id=p.invoice_id
             JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
-            WHERE p.tenant_id=$1 AND so.customer_id=$2 AND so.warehouse_id=$3 AND i.status='issued' AND p.paid_on BETWEEN $4::date AND $5::date
-            ORDER BY p.paid_on DESC,p.created_at DESC,p.id DESC LIMIT 100`, [tenantId, customerId, warehouseId.toLowerCase(), from, to]),
+            WHERE p.tenant_id=$1 AND so.customer_id=$2 AND so.warehouse_id=$3 AND i.status='issued' AND i.issued_on<=$5::date AND p.paid_on BETWEEN $4::date AND $5::date
+            ORDER BY p.paid_on DESC,p.created_at DESC,p.id DESC LIMIT 101 OFFSET $6`, [tenantId, customerId, warehouseId.toLowerCase(), from, to, paymentOffset]),
         ]);
         return { warehouseId: warehouseId.toLowerCase(), from, to,
           customer: { id: customer.id, name: customer.name, email: customer.email, mobile: customer.mobile, status: customer.status },
           invoices: invoices.map((row) => ({ id: row.id, orderId: row.sales_order_id, number: row.invoice_number, issuedOn: row.issued_on, total: row.total, paidAsOf: row.paid, outstanding: row.balance })),
           products: products.map((row) => ({ sku: row.sku, name: row.description, unit: row.unit, quantity: row.quantity, sales: row.sales })),
-          payments: payments.map((row) => ({ id: row.id, invoiceId: row.invoice_id, invoiceNumber: row.invoice_number, amount: row.amount, method: row.method, paidOn: row.paid_on, reference: row.reference, status: row.status })) };
+          hasMorePayments: payments.length > 100,
+          payments: payments.slice(0, 100).map((row) => ({ id: row.id, invoiceId: row.invoice_id, orderId: row.sales_order_id, counted: row.counted, invoiceNumber: row.invoice_number, amount: row.amount, method: row.method, paidOn: row.paid_on, reference: row.reference, status: row.status })) };
       });
       json(res, 200, detail);
       return true;
@@ -4943,7 +4983,7 @@ export async function createAuthApi(pool, options = {}) {
         if (doc.count_status === "approved") return { id: countId, status: "approved", documentNumber: doc.document_number, replay: true };
         if (doc.count_status !== "submitted") throw new HttpError(409, "count_not_approvable");
         const { rows: [posting] } = await client.query("SELECT current_date::text AS business_date");
-        const { rows: lines } = await client.query(`SELECT l.id,l.product_id,l.product_batch_id,l.quantity::text,cl.expected_quantity::text,cl.counted_system_quantity::text,cl.counted_quantity::text,cl.counted_at,p.track_batches,u.allows_fraction FROM stockroom.stock_document_lines l JOIN stockroom.stock_count_lines cl ON cl.tenant_id=l.tenant_id AND cl.stock_document_line_id=l.id JOIN stockroom.products p ON p.tenant_id=l.tenant_id AND p.id=l.product_id JOIN stockroom.units u ON u.id=p.unit_id WHERE l.tenant_id=$1 AND l.document_id=$2 ORDER BY l.product_id,l.product_batch_id NULLS FIRST,l.id FOR UPDATE OF l,cl`, [tenantId, countId]);
+        const { rows: lines } = await client.query(`SELECT l.id,p.name AS product_name,l.product_id,l.product_batch_id,l.quantity::text,cl.expected_quantity::text,cl.counted_system_quantity::text,cl.counted_quantity::text,cl.counted_at,p.track_batches,u.allows_fraction FROM stockroom.stock_document_lines l JOIN stockroom.stock_count_lines cl ON cl.tenant_id=l.tenant_id AND cl.stock_document_line_id=l.id JOIN stockroom.products p ON p.tenant_id=l.tenant_id AND p.id=l.product_id JOIN stockroom.units u ON u.id=p.unit_id WHERE l.tenant_id=$1 AND l.document_id=$2 ORDER BY l.product_id,l.product_batch_id NULLS FIRST,l.id FOR UPDATE OF l,cl`, [tenantId, countId]);
         let postedLines = 0;
         for (const line of lines) {
           if (!line.counted_system_quantity) throw new HttpError(409, "count_incomplete");
@@ -4957,7 +4997,21 @@ export async function createAuthApi(pool, options = {}) {
           const current = balance ? scaledDecimal(balance.quantity_on_hand, 3) : 0n;
           const { rows: [reserved] } = delta < 0n ? await client.query(`SELECT COALESCE(sum(quantity),0)::text AS quantity FROM stockroom.stock_reservations WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3 AND product_batch_id IS NOT DISTINCT FROM $4::uuid AND status='active'`, [tenantId, doc.warehouse_id, line.product_id, line.product_batch_id]) : { rows: [{ quantity: "0" }] };
           if (current + delta < 0n) throw new HttpError(409, "count_reconciliation_conflict");
-          if (delta < 0n && current + delta < scaledDecimal(reserved.quantity, 3)) throw new HttpError(409, "stock_reserved");
+          if (delta < 0n && current + delta < scaledDecimal(reserved.quantity, 3)) {
+            const fields = { product: line.product_name, counted: line.counted_quantity, reserved: reserved.quantity };
+            if (actor.permissions.has("sales.read")) {
+              const { rows: orders } = await client.query(`SELECT DISTINCT so.id,so.order_number
+                FROM stockroom.stock_reservations r
+                JOIN stockroom.sales_order_lines sol ON sol.tenant_id=r.tenant_id AND sol.id=r.sales_order_line_id
+                JOIN stockroom.sales_orders so ON so.tenant_id=sol.tenant_id AND so.id=sol.sales_order_id
+                WHERE r.tenant_id=$1 AND r.warehouse_id=$2 AND r.product_id=$3
+                  AND r.product_batch_id IS NOT DISTINCT FROM $4::uuid AND r.status='active'
+                ORDER BY so.order_number,so.id LIMIT 11`, [tenantId, doc.warehouse_id, line.product_id, line.product_batch_id]);
+              for (const order of orders.slice(0, 10)) fields[`order:\${order.id}`] = order.order_number;
+              if (orders.length > 10) fields.moreOrders = "More orders also hold this stock.";
+            }
+            throw new HttpError(409, "stock_reserved", fields);
+          }
           const { rows: [valuation] } = await client.query(`SELECT quantity_on_hand::text,inventory_value::text,average_unit_cost::text FROM stockroom.stock_valuations WHERE tenant_id=$1 AND warehouse_id=$2 AND product_id=$3 FOR UPDATE`, [tenantId, doc.warehouse_id, line.product_id]);
           let cost = valuation ? scaledDecimal(valuation.average_unit_cost, 4) : 0n;
           const rawValue = delta * cost;

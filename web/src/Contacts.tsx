@@ -30,7 +30,8 @@ function errorMessage(error: unknown) {
   return "The contact could not be saved. Check your connection and try again.";
 }
 
-export default function Contacts({ csvActions, contacts, total, filters, loading, loadError, onSearch, onReload, onSave, onSetActive }: {
+export default function Contacts({ csvActions, contacts, total, filters, loading, loadError, onSearch, onReload, onSave, onSetActive, onSupplierClose }: {
+  onSupplierClose?: () => void;
   csvActions?: import("react").ReactNode;
   contacts: Contact[]; total: number; filters: ContactFilters; loading: boolean; loadError: string;
   onSearch: (filters: ContactFilters) => void; onReload: () => void;
@@ -38,9 +39,9 @@ export default function Contacts({ csvActions, contacts, total, filters, loading
   onSetActive: (contactId: string, active: boolean) => Promise<void>;
 }) {
   const { confirm } = useConfirmDialog();
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(Boolean(onSupplierClose));
   const [editing, setEditing] = useState<Contact | null>(null);
-  const [form, setForm] = useState<ContactInput>(emptyInput);
+  const [form, setForm] = useState<ContactInput>(() => ({ ...emptyInput(), roles: onSupplierClose ? ["supplier"] : ["customer"] }));
   const [gstinTouched, setGstinTouched] = useState(false);
   const [formError, setFormError] = useState("");
   const [pageError, setPageError] = useState("");
@@ -127,6 +128,7 @@ export default function Contacts({ csvActions, contacts, total, filters, loading
   const filterLabel = filtersOpen ? "Close contact filters" : "Filter contacts";
 
   return <>
+    {!onSupplierClose && <>
     <div className="dash-page-heading product-heading contacts-heading">
       <div><p className="dash-eyebrow">BUSINESS DIRECTORY</p><h1>Contacts</h1><p>Manage the suppliers and customers your team works with.</p></div>
       <div className="product-heading-actions">
@@ -186,12 +188,13 @@ export default function Contacts({ csvActions, contacts, total, filters, loading
       <div className="contacts-pagination"><span>Showing {start}–{end} of {total}</span><div><Button variant="ghost" disabled={loading || filters.offset === 0} onClick={() => onSearch({ ...filters, offset: Math.max(0, filters.offset - filters.limit) })}><ChevronLeft size={15} />Previous</Button><Button variant="ghost" disabled={loading || end >= total} onClick={() => onSearch({ ...filters, offset: filters.offset + filters.limit })}>Next<ChevronRight size={15} /></Button></div></div>
     </>}
 
-    <dialog ref={dialogRef} className="product-dialog contact-dialog" aria-labelledby="contact-dialog-title" onCancel={(event) => { event.preventDefault(); if (!saving) setDialogOpen(false); }} onClose={() => setDialogOpen(false)}>
+    </>}
+    <dialog ref={dialogRef} className="product-dialog contact-dialog" aria-labelledby="contact-dialog-title" onCancel={(event) => { event.preventDefault(); if (!saving) setDialogOpen(false); }} onClose={() => { setDialogOpen(false); onSupplierClose?.(); }}>
       <form className="product-dialog-form" onSubmit={save}>
-        <header className="product-dialog-header"><div><p className="dash-eyebrow">BUSINESS DIRECTORY</p><h2 id="contact-dialog-title">{editing ? "Edit contact" : "Add contact"}</h2><p>Use this record as a supplier, customer, or both.</p></div></header>
+        <header className="product-dialog-header"><div><p className="dash-eyebrow">BUSINESS DIRECTORY</p><h2 id="contact-dialog-title">{editing ? "Edit contact" : onSupplierClose ? "Add supplier" : "Add contact"}</h2><p>Use this record as a supplier, customer, or both.</p></div></header>
         <div className="product-dialog-body contact-form-body">
           <div className="product-field"><Label htmlFor="contact-name">Name <span aria-hidden="true">*</span></Label><Input id="contact-name" maxLength={150} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></div>
-          <fieldset className="contact-role-field"><legend>Contact type <span aria-hidden="true">*</span></legend>{(["supplier", "customer"] as const).map((role) => <label key={role}><input type="checkbox" checked={form.roles.includes(role)} onChange={(event) => setForm((current) => ({ ...current, roles: event.target.checked ? [...current.roles, role] : current.roles.filter((item) => item !== role), ...(role === "customer" && !event.target.checked ? { customerDiscountPercent: null } : {}) }))} />{role}</label>)}</fieldset>
+          {!onSupplierClose && <fieldset className="contact-role-field"><legend>Contact type <span aria-hidden="true">*</span></legend>{(["supplier", "customer"] as const).map((role) => <label key={role}><input type="checkbox" checked={form.roles.includes(role)} onChange={(event) => setForm((current) => ({ ...current, roles: event.target.checked ? [...current.roles, role] : current.roles.filter((item) => item !== role), ...(role === "customer" && !event.target.checked ? { customerDiscountPercent: null } : {}) }))} />{role}</label>)}</fieldset>}
           {form.roles.includes("customer") && <div className="product-field"><Label htmlFor="contact-customer-discount">Sales discount (%)</Label><Input id="contact-customer-discount" type="number" min="0" max="100" step="0.01" value={form.customerDiscountPercent ?? ""} onChange={(event) => setForm((current) => ({ ...current, customerDiscountPercent: event.target.value === "" ? null : event.target.value }))} placeholder="Use workspace default" /><span className="field-hint">Leave blank to use the workspace default. Enter 0 to disable the discount for this customer.</span></div>}
           <div className="contact-form-grid"><div className="product-field"><Label htmlFor="contact-email">Email</Label><Input id="contact-email" type="email" maxLength={254} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></div><div className="product-field"><Label htmlFor="contact-mobile">Mobile</Label><Input id="contact-mobile" type="tel" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} title="Enter a 10-digit mobile number using digits only." value={form.mobile} onChange={(event) => setForm({ ...form, mobile: event.target.value.replace(/\D/g, "").slice(0, 10) })} /></div><div className="product-field"><Label htmlFor="contact-gstin">GSTIN</Label><Input id="contact-gstin" maxLength={15} value={form.gstin} aria-invalid={gstinTouched && Boolean(form.gstin.trim()) && !validGstin(form.gstin)} aria-describedby={gstinTouched && form.gstin.trim() && !validGstin(form.gstin) ? "contact-gstin-error" : undefined} onBlur={() => setGstinTouched(true)} onChange={(event) => { setForm((current) => ({ ...current, gstin: event.target.value.toUpperCase() })); if (gstinTouched) setGstinTouched(true); }} />{gstinTouched && form.gstin.trim() && !validGstin(form.gstin) && <span id="contact-gstin-error" className="field-error">Enter a valid 15-character GSTIN starting with the 2-digit state code.</span>}</div></div>
           <fieldset className="contact-address-field"><legend>Primary address <span className="field-optional">Optional</span></legend><div className="product-field"><Label htmlFor="contact-address">Address</Label><Input id="contact-address" maxLength={300} value={form.address?.address || ""} onChange={(event) => changeAddress("address", event.target.value)} /></div><div className="contact-form-grid"><div className="product-field"><Label htmlFor="contact-city">City</Label><Input id="contact-city" maxLength={100} value={form.address?.city || ""} onChange={(event) => changeAddress("city", event.target.value)} /></div><div className="product-field"><Label htmlFor="contact-state">State</Label><select id="contact-state" value={form.address?.stateCode || ""} onChange={(event) => { const [stateCode, state] = indiaStates.find(([code]) => code === event.target.value) || ["", ""]; setForm((current) => ({ ...current, address: { label: "Primary", address: "", city: "", postalCode: "", countryCode: "IN", ...current.address, stateCode, state } })); }}><option value="">Choose state</option>{indiaStates.map(([code, state]) => <option key={code} value={code}>{state}</option>)}</select></div><div className="product-field"><Label htmlFor="contact-postal">Postal code</Label><Input id="contact-postal" maxLength={20} value={form.address?.postalCode || ""} onChange={(event) => changeAddress("postalCode", event.target.value)} /></div></div></fieldset>

@@ -116,6 +116,7 @@ export function createAuthClient(options?: {
   contacts(tenantId: string, filters?: Partial<ContactFilters>): Promise<{ contacts: Contact[]; total: number; limit: number; offset: number }>;
   importContacts(tenantId: string, csv: string, idempotencyKey?: string): Promise<ContactImportResult>;
   createContact(tenantId: string, input: ContactInput): Promise<Contact>;
+  updateCustomerInvoiceState(tenantId: string, contactId: string, input: { state: string; stateCode: string }): Promise<void>;
   updateContact(tenantId: string, contactId: string, input: ContactInput): Promise<Contact>;
   setContactActive(tenantId: string, contactId: string, active: boolean): Promise<Contact>;
   purchases(tenantId: string, filters?: Partial<PurchaseFilters>): Promise<PurchasePage>;
@@ -149,7 +150,7 @@ export function createAuthClient(options?: {
   stockStatementReport(tenantId: string, input: StockStatementInput): Promise<StockStatementData>;
   customerAnalysisReport(tenantId: string, input: CustomerAnalysisInput): Promise<CustomerAnalysisData>;
   salesReport(tenantId: string, input: SalesReportInput): Promise<SalesReportData>;
-  customerAnalysisDetail(tenantId: string, customerId: string, input: Pick<CustomerAnalysisInput, "warehouseId" | "from" | "to">): Promise<CustomerAnalysisDetail>;
+  customerAnalysisDetail(tenantId: string, customerId: string, input: Pick<CustomerAnalysisInput, "warehouseId" | "from" | "to"> & { paymentOffset?: number }): Promise<CustomerAnalysisDetail>;
   productCategories(tenantId: string): Promise<{ categories: ProductCategory[]; canManage: boolean }>;
   createProductCategory(tenantId: string, input: { name: string; parentId?: string | null }): Promise<ProductCategory>;
   updateProductCategory(tenantId: string, categoryId: string, input: { name: string; parentId: string | null; status: "active" | "archived" }): Promise<ProductCategory>;

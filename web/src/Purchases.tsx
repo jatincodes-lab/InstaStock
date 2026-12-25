@@ -1,3 +1,4 @@
+import Contacts, { type ContactInput } from "./Contacts";
 import { ContentSkeleton } from "./components/ui/skeleton";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Eye, Filter, Package, Pencil, Plus, Truck, X } from "lucide-react";
@@ -91,12 +92,13 @@ function errorMessage(error: unknown) {
   return "The purchase action could not be completed. Check your connection and try again.";
 }
 
-export default function Purchases({ csvActions, orders, total, filters, loading, loadError, products, warehouses, canManageCosts, initialOrderId, reorder, initialReceive, onFilter, onReload, onLoadOrder, onSearchSuppliers, onSaveOrder, onSetStatus, onReceive }: {
+export default function Purchases({ csvActions, orders, total, filters, loading, loadError, products, warehouses, canManageCosts, initialOrderId, reorder, initialReceive, onAddSupplier, onFilter, onReload, onLoadOrder, onSearchSuppliers, onSaveOrder, onSetStatus, onReceive }: {
   csvActions?: import("react").ReactNode;
   orders: PurchaseSummary[]; total: number; filters: PurchaseFilters; loading: boolean; loadError: string; products: Product[]; warehouses: WarehouseOption[]; canManageCosts: boolean;
   initialOrderId?: string;
   reorder?: { productId: string; warehouseId: string };
   initialReceive?: boolean;
+  onAddSupplier?: (input: ContactInput) => Promise<Contact>;
   onFilter: (filters: PurchaseFilters) => void; onReload: () => void; onLoadOrder: (id: string) => Promise<PurchaseOrder>;
   onSearchSuppliers: (filters: Partial<ContactFilters>) => Promise<Contact[]>;
   onSaveOrder: (input: PurchaseOrderInput, orderId?: string) => Promise<void>;
@@ -123,6 +125,7 @@ export default function Purchases({ csvActions, orders, total, filters, loading,
   const [busy, setBusy] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const receiveOnLoad = useRef(initialReceive);
+  const [addingSupplier, setAddingSupplier] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -267,6 +270,7 @@ export default function Purchases({ csvActions, orders, total, filters, loading,
               <div className="purchase-supplier-control"><Input id="purchase-supplier-search" placeholder="Search or choose supplier" value={supplierSearch} role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded={supplierListOpen} aria-controls="purchase-supplier-menu" aria-activedescendant={supplierListOpen && !supplierLoading && !supplierLoadError && suppliers[supplierActiveIndex] ? `purchase-supplier-option-${suppliers[supplierActiveIndex].id}` : undefined} aria-required="true" aria-invalid={Boolean(formError && !orderInput.supplierId)} onFocus={() => setSupplierListOpen(true)} onKeyDown={handleSupplierKeyDown} onChange={(event) => { setSupplierSearch(event.target.value); setOrderInput((current) => ({ ...current, supplierId: "" })); setSupplierListOpen(true); setSupplierActiveIndex(-1); setSupplierLoadError(""); setFormError(""); }} />
                 <Button variant="unstyled" type="button" className="purchase-supplier-toggle" aria-label={supplierListOpen ? "Hide supplier options" : "Show supplier options"} aria-expanded={supplierListOpen} onClick={() => { setSupplierListOpen((open) => !open); setSupplierActiveIndex(-1); }}><ChevronDown size={15} aria-hidden="true" /></Button></div>
               <div id="purchase-supplier-menu" className="purchase-supplier-menu" hidden={!supplierListOpen}>{supplierListOpen && (supplierLoading ? <ContentSkeleton label="Searching suppliers" layout="list" rows={2} /> : supplierLoadError ? <div className="purchase-supplier-message" role="alert">{supplierLoadError} <Button variant="unstyled" type="button" onClick={() => setSupplierRetry((attempt) => attempt + 1)}>Try again</Button></div> : suppliers.length ? <div id="purchase-supplier-options" role="listbox" aria-label="Supplier options">{suppliers.map((supplier, index) => <div id={`purchase-supplier-option-${supplier.id}`} key={supplier.id} role="option" aria-selected={orderInput.supplierId === supplier.id} className={`purchase-supplier-option${index === supplierActiveIndex ? " is-active" : ""}`} onPointerDown={(event) => event.preventDefault()} onClick={() => chooseSupplier(supplier)}>{supplier.name}</div>)}</div> : <div className="purchase-supplier-message" role="status">No active suppliers found.</div>)}</div>
+              {onAddSupplier && <Button type="button" variant="link" onClick={() => { setSupplierListOpen(false); setAddingSupplier(true); }}>Add supplier</Button>}
               {supplierLoadError && !supplierListOpen && <p className="product-error" role="alert">{supplierLoadError}</p>}
             </div>
             </div>
@@ -298,5 +302,10 @@ export default function Purchases({ csvActions, orders, total, filters, loading,
         </div><footer className="product-dialog-actions"><Button type="button" variant="ghost" disabled={busy} onClick={() => setDialogMode("detail")}>Back</Button><Button type="submit" disabled={busy}>{busy ? "Posting…" : "Post receipt"}</Button></footer>
       </form>}
     </dialog>
+    {addingSupplier && onAddSupplier && <Contacts contacts={[]} total={0}
+      filters={{ q: "", role: "supplier", status: "active", limit: 1, offset: 0 }}
+      loading={false} loadError="" onSearch={() => {}} onReload={() => {}} onSetActive={async () => {}}
+      onSupplierClose={() => setAddingSupplier(false)}
+      onSave={async input => chooseSupplier(await onAddSupplier(input))} />}
   </>;
 }

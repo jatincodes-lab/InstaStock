@@ -184,7 +184,7 @@ function isCustomerAnalysisDetail(value) {
     (value.customer.mobile === null || typeof value.customer.mobile === "string") && ["active", "archived"].includes(value.customer.status) && Array.isArray(value.invoices) && value.invoices.length <= 100 &&
     value.invoices.every((invoice) => UUID.test(invoice.id) && (invoice.orderId === undefined || UUID.test(invoice.orderId)) && typeof invoice.number === "string" && /^\d{4}-\d\d-\d\d$/.test(invoice.issuedOn) && [invoice.total, invoice.paidAsOf, invoice.outstanding].every(decimal)) &&
     Array.isArray(value.products) && value.products.length <= 20 && value.products.every((product) => typeof product.sku === "string" && typeof product.name === "string" && typeof product.unit === "string" && decimal(product.quantity) && decimal(product.sales)) &&
-    Array.isArray(value.payments) && value.payments.length <= 100 && value.payments.every((payment) => UUID.test(payment.id) && UUID.test(payment.invoiceId) && typeof payment.invoiceNumber === "string" && decimal(payment.amount) &&
+    (value.hasMorePayments === undefined || typeof value.hasMorePayments === "boolean") && Array.isArray(value.payments) && value.payments.length <= 100 && value.payments.every((payment) => UUID.test(payment.id) && UUID.test(payment.invoiceId) && (payment.orderId === undefined || UUID.test(payment.orderId)) && (payment.counted === undefined || typeof payment.counted === "boolean") && typeof payment.invoiceNumber === "string" && decimal(payment.amount) &&
       ["cash", "bank_transfer", "upi", "card", "cheque", "other"].includes(payment.method) && /^\d{4}-\d\d-\d\d$/.test(payment.paidOn) && (payment.reference === null || typeof payment.reference === "string") && ["posted", "reversed"].includes(payment.status));
 }
 
@@ -484,6 +484,13 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
       return result.contact;
     },
 
+    async updateCustomerInvoiceState(tenantId, contactId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/contacts/${encodeURIComponent(contactId)}/invoice-state`, {
+        root: "/api/v1", method: "PUT", body: input, csrfToken: await csrfToken()
+      });
+      if (result?.contactId !== contactId) throw new AuthError(0, "invalid_response");
+    },
+
     async updateContact(tenantId, contactId, input) {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/contacts/${encodeURIComponent(contactId)}`, { root: "/api/v1", method: "PATCH", body: input, csrfToken: await csrfToken() });
       if (!isContact(result?.contact)) throw new AuthError(0, "invalid_response");
@@ -694,6 +701,7 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
 
     async customerAnalysisDetail(tenantId, customerId, input) {
       const query = new URLSearchParams({ warehouseId: input.warehouseId, from: input.from, to: input.to });
+      if (input.paymentOffset) query.set("paymentOffset", String(input.paymentOffset));
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/reports/customer-analysis/${encodeURIComponent(customerId)}?${query}`, { root: "/api/v1" });
       if (!isCustomerAnalysisDetail(result) || result.customer.id !== customerId || result.warehouseId !== input.warehouseId || result.from !== input.from || result.to !== input.to) throw new AuthError(0, "invalid_response");
       return result;
