@@ -91,10 +91,12 @@ function errorMessage(error: unknown) {
   return "The purchase action could not be completed. Check your connection and try again.";
 }
 
-export default function Purchases({ csvActions, orders, total, filters, loading, loadError, products, warehouses, canManageCosts, initialOrderId, onFilter, onReload, onLoadOrder, onSearchSuppliers, onSaveOrder, onSetStatus, onReceive }: {
+export default function Purchases({ csvActions, orders, total, filters, loading, loadError, products, warehouses, canManageCosts, initialOrderId, reorder, initialReceive, onFilter, onReload, onLoadOrder, onSearchSuppliers, onSaveOrder, onSetStatus, onReceive }: {
   csvActions?: import("react").ReactNode;
   orders: PurchaseSummary[]; total: number; filters: PurchaseFilters; loading: boolean; loadError: string; products: Product[]; warehouses: WarehouseOption[]; canManageCosts: boolean;
   initialOrderId?: string;
+  reorder?: { productId: string; warehouseId: string };
+  initialReceive?: boolean;
   onFilter: (filters: PurchaseFilters) => void; onReload: () => void; onLoadOrder: (id: string) => Promise<PurchaseOrder>;
   onSearchSuppliers: (filters: Partial<ContactFilters>) => Promise<Contact[]>;
   onSaveOrder: (input: PurchaseOrderInput, orderId?: string) => Promise<void>;
@@ -102,7 +104,7 @@ export default function Purchases({ csvActions, orders, total, filters, loading,
   onReceive: (orderId: string, input: PurchaseReceiptInput) => Promise<void>;
 }) {
   const { confirm } = useConfirmDialog();
-  const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "receive" | null>(initialOrderId ? "detail" : null);
+  const [dialogMode, setDialogMode] = useState<"edit" | "detail" | "receive" | null>(reorder ? "edit" : initialOrderId ? "detail" : null);
   const [editingId, setEditingId] = useState<string>();
   const [selectedId, setSelectedId] = useState(initialOrderId);
   const [selectedOrder, setSelectedOrder] = useState<PurchaseOrder>();
@@ -114,12 +116,13 @@ export default function Purchases({ csvActions, orders, total, filters, loading,
   const [supplierActiveIndex, setSupplierActiveIndex] = useState(-1);
   const [supplierRetry, setSupplierRetry] = useState(0);
   const [supplierLoadError, setSupplierLoadError] = useState("");
-  const [orderInput, setOrderInput] = useState<PurchaseOrderInput>({ idempotencyKey: crypto.randomUUID(), supplierId: "", warehouseId: "", orderedOn: dateToday(), expectedOn: "", lines: [emptyLine()] });
+  const [orderInput, setOrderInput] = useState<PurchaseOrderInput>({ idempotencyKey: crypto.randomUUID(), supplierId: "", warehouseId: reorder?.warehouseId ?? "", orderedOn: dateToday(), expectedOn: "", lines: [{ ...emptyLine(), productId: reorder?.productId ?? "" }] });
   const [receiveRows, setReceiveRows] = useState<ReceiveRow[]>([]);
   const [receiveInput, setReceiveInput] = useState<PurchaseReceiptInput>({ idempotencyKey: "", businessDate: dateToday(), supplierReference: "", lines: [] });
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const receiveOnLoad = useRef(initialReceive);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -141,7 +144,14 @@ export default function Purchases({ csvActions, orders, total, filters, loading,
   useEffect(() => {
     if (dialogMode !== "detail" || !selectedId) return;
     let current = true; setDetailLoading(true); setFormError("");
-    onLoadOrder(selectedId).then((order) => { if (current) setSelectedOrder(order); }).catch((error) => { if (current) setFormError(errorMessage(error)); }).finally(() => { if (current) setDetailLoading(false); });
+    onLoadOrder(selectedId).then((order) => {
+      if (!current) return;
+      setSelectedOrder(order);
+      if (receiveOnLoad.current && ["confirmed", "partially_received"].includes(order.status)) {
+        receiveOnLoad.current = false;
+        openReceive(order);
+      }
+    }).catch((error) => { if (current) setFormError(errorMessage(error)); }).finally(() => { if (current) setDetailLoading(false); });
     return () => { current = false; };
   }, [dialogMode, selectedId, onLoadOrder]);
 

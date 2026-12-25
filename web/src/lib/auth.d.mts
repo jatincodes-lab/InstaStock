@@ -191,8 +191,8 @@ export function createAuthClient(options?: {
     recentActivity: Array<{ id: string; event: string; quantity: string; product: string; warehouse: string; branch: string; actor: string; at: string }>;
     attention: {
       lowStock: Array<{ id: string; name: string; warehouseId?: string; warehouse: string; branch: string; quantity: string; reorderPoint: string }>;
-      toReceive: Array<{ id: string; number: string; party: string; warehouse: string; date: string | null }>;
-      toDispatch: Array<{ id: string; number: string; party: string; warehouse: string; date: string | null }>;
+      toReceive: Array<{ id: string; number: string; party: string; warehouse: string; pendingLines?: number; date: string | null }>;
+      toDispatch: Array<{ id: string; number: string; party: string; warehouse: string; pendingLines?: number; date: string | null }>;
       unpaidInvoices: Array<{ id: string; orderId?: string; number: string; party: string; balanceDue: string; date: string | null; overdue: boolean }>;
     };
   }>;

@@ -152,7 +152,7 @@ function SalesProductPicker({ index, product, products, usedProductIds, invalid,
   </div>;
 }
 
-export default function Sales({ onOrderClosed, csvActions, orders, total, filters, loading, loadError, products, productsLoading, productsLoadError, warehouses, defaultDiscountPercent = "0", invoiceProfile, onLoadStock, canReadPrices, canReadInvoices, canCreate, canConfirm, canDispatch, initialOrderId, onInitialOrderOpened, initialInvoiceRequest, onInitialInvoiceOpened, onFilter, onReload, onLoadOrder, onLoadInvoices, onSetLinePrices, onIssueInvoice, onLoadInvoice, onRecordPayment, onReversePayment, onSearchCustomers, onSaveOrder, onSetStatus, onDispatch }: {
+export default function Sales({ onOrderClosed, csvActions, orders, total, filters, loading, loadError, products, productsLoading, productsLoadError, warehouses, defaultDiscountPercent = "0", invoiceProfile, onLoadStock, canReadPrices, canReadInvoices, canCreate, canConfirm, canDispatch, initialDispatch, initialOrderId, onInitialOrderOpened, initialInvoiceRequest, onInitialInvoiceOpened, onFilter, onReload, onLoadOrder, onLoadInvoices, onSetLinePrices, onIssueInvoice, onLoadInvoice, onRecordPayment, onReversePayment, onSearchCustomers, onSaveOrder, onSetStatus, onDispatch }: {
   onOrderClosed?: () => void;
   csvActions?: import("react").ReactNode;
   orders: SalesSummary[]; total: number; filters: SalesFilters; loading: boolean; loadError: string; products: Product[]; warehouses: WarehouseOption[];
@@ -161,6 +161,7 @@ export default function Sales({ onOrderClosed, csvActions, orders, total, filter
   defaultDiscountPercent?: string;
   invoiceProfile: InvoiceProfile | null; onLoadStock: (warehouseId: string) => Promise<StockOnHandSnapshot>;
   canReadPrices: boolean; canReadInvoices: boolean; canCreate: boolean; canConfirm: boolean; canDispatch: boolean;
+  initialDispatch?: boolean;
   initialOrderId?: string | null; onInitialOrderOpened?: () => void;
   initialInvoiceRequest?: { id: string; orderId: string; invoiceId: string; action: "open" | "print" | "payment" } | null; onInitialInvoiceOpened?: () => void;
   onFilter: (filters: SalesFilters) => void; onReload: () => void; onLoadOrder: (id: string) => Promise<SalesOrder>;
@@ -191,6 +192,7 @@ export default function Sales({ onOrderClosed, csvActions, orders, total, filter
   const summaryDetailsRef = useRef<HTMLDetailsElement>(null);
   const [removedLine, setRemovedLine] = useState<{ line: SalesLineInput; index: number } | null>(null); const undoTimer = useRef<number | undefined>(undefined); const initialOrderRef = useRef("");
   const [statusConfirmation, setStatusConfirmation] = useState<"cancelled" | "closed">(); const [statusConfirmationError, setStatusConfirmationError] = useState(""); const statusConfirmationRef = useRef<HTMLDialogElement>(null);
+  const dispatchOnLoad = useRef(initialDispatch);
   const initialOrderHandledRef = useRef(""); const [routedInvoiceRequest, setRoutedInvoiceRequest] = useState<typeof initialInvoiceRequest>(null); const [searchQuery, setSearchQuery] = useState(filters.q);
 
   useEffect(() => { const dialog = dialogRef.current; if (dialogMode && dialog && !dialog.open) { dialog.showModal(); if (dialogMode === "edit") dialog.querySelector<HTMLElement>("[data-dialog-initial-focus]")?.focus({ preventScroll: true }); } if (!dialogMode && dialog?.open) dialog.close(); }, [dialogMode]);
@@ -251,7 +253,14 @@ export default function Sales({ onOrderClosed, csvActions, orders, total, filter
   useEffect(() => {
     if (dialogMode !== "detail" || !selectedId) return;
     let current = true; setDetailLoading(true); setInvoicesLoading(true); setFormError(""); setSelectedInvoice(undefined);
-    onLoadOrder(selectedId).then((order) => { if (current) setSelectedOrder(order); }).catch((error) => { if (current) setFormError(errorMessage(error)); }).finally(() => { if (current) setDetailLoading(false); });
+    onLoadOrder(selectedId).then((order) => {
+      if (!current) return;
+      setSelectedOrder(order);
+      if (dispatchOnLoad.current && canDispatch && ["confirmed", "partially_dispatched"].includes(order.status)) {
+        dispatchOnLoad.current = false;
+        openDispatch(order);
+      }
+    }).catch((error) => { if (current) setFormError(errorMessage(error)); }).finally(() => { if (current) setDetailLoading(false); });
     onLoadInvoices(selectedId).then((result) => { if (current) { setDispatchInvoices(result.dispatches); setInvoiceActions({ canIssue: result.canIssue, canRecordPayments: result.canRecordPayments }); } }).catch(() => { if (current) { setDispatchInvoices([]); setInvoiceActions({ canIssue: false, canRecordPayments: false }); } }).finally(() => { if (current) setInvoicesLoading(false); });
     return () => { current = false; };
   }, [dialogMode, selectedId, onLoadOrder, onLoadInvoices]);
