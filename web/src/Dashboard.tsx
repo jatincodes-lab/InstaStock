@@ -1,6 +1,6 @@
 import { ContentSkeleton, Skeleton, WorkspaceSkeleton } from "./components/ui/skeleton";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, CreditCard, FileText, Filter, LayoutDashboard, Menu, Package, RotateCcw, Settings, ShoppingBag, ShoppingCart, Truck, Users, Warehouse, X } from "lucide-react";
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, CreditCard, FileText, Filter, LayoutDashboard, Menu, Package, RotateCcw, Settings, ShoppingBag, ShoppingCart, Users, Warehouse, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader } from "./components/ui/sidebar";
 import { useConfirmDialog } from "./components/ConfirmDialog";
@@ -721,6 +721,16 @@ export default function Dashboard({ workspace, onSignOut, signingOut, signOutErr
   const canReorder = !demo && canOpenPurchases && permissionKeys?.includes("purchases.create");
   const canDispatchAttention = Boolean(permissionKeys?.includes("dispatches.post"));
   const canReceiveAttention = permissionKeys?.includes("receipts.post");
+  type AttentionRow = {
+    key: string;
+    title: string;
+    detail: string;
+    action: string;
+    open?: () => void;
+    invoice?: string;
+    customer?: string;
+    amount?: string;
+  };
   const attentionGroups = [
     {
       title: "Low stock", permission: "stock.read", icon: Package,
@@ -881,10 +891,10 @@ export default function Dashboard({ workspace, onSignOut, signingOut, signOutErr
                           <h3>{title} <span>{count?.toLocaleString("en-IN") ?? rows?.length}</span></h3>
                           {viewAll && <Button variant="link" type="button" className="overview-attention-action" aria-label={`View all: ${title}`} onClick={viewAll}>View all <ChevronRight size={14} aria-hidden="true" /></Button>}
                         </header>
-                        <ul>{rows?.slice(0, 4).map(row => (
+                        <ul>{rows?.slice(0, 4).map((row: AttentionRow) => (
                           <li className="overview-attention-row" key={row.key}>
                             <span className="overview-attention-icon"><Icon size={17} aria-hidden="true" /></span>
-                            {"invoice" in row ? <div className="attention-invoice">
+                            {row.invoice ? <div className="attention-invoice">
                               <strong>{row.invoice}</strong><span>{row.customer}</span>
                               <span className="attention-due">{row.detail}</span><b>{row.amount}</b>
                             </div> : <div className="overview-attention-copy"><strong>{row.title}</strong><span>{row.detail}</span></div>}
