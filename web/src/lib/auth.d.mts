@@ -196,6 +196,10 @@ export function createAuthClient(options?: {
       unpaidInvoices: Array<{ id: string; orderId?: string; number: string; party: string; balanceDue: string; date: string | null; overdue: boolean }>;
     };
   }>;
+  overviewDay(tenantId: string, warehouseId: string | undefined, date: string): Promise<Array<{
+    id: string; invoiceId: string; orderId: string; customer: string; warehouse: string; invoiceNumber: string;
+    issuedOn: string; amount: string; kind: "sales" | "payments"; method: string | null; reference: string | null;
+  }>>;
   overviewTrend(tenantId: string, warehouseId?: string, trendDays?: 14 | 30 | 90): Promise<Array<{ date: string; sales: string; payments: string }>>;
   updateProductTax(tenantId: string, productId: string, input: { taxTreatment: "taxable" | "exempt" | "nil-rated" | "non-gst"; hsnCode?: string; gstRate?: number; cess?: number }): Promise<Product>;
   openingStock(tenantId: string, warehouseId: string): Promise<OpeningStockSnapshot>;

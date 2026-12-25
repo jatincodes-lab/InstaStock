@@ -3501,20 +3501,44 @@ export async function createAuthApi(pool, options = {}) {
     if (method === "GET" && overviewTrendMatch) {
       const session = await currentSession(req, false);
       if (!session) throw new HttpError(401, "unauthenticated");
-      for (const key of url.searchParams.keys()) if (!["warehouseId", "scope", "trendDays"].includes(key) || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
+      for (const key of url.searchParams.keys()) if (!["warehouseId", "scope", "trendDays", "date"].includes(key) || url.searchParams.getAll(key).length !== 1) throw new HttpError(400, "validation_failed");
       const warehouseId = url.searchParams.get("warehouseId");
       const trendDays = url.searchParams.get("trendDays") ?? "14";
       const allLocations = url.searchParams.get("scope") === "all";
       if (!["14", "30", "90"].includes(trendDays) || (allLocations ? warehouseId !== null || url.searchParams.getAll("scope").length !== 1 : !warehouseId || !new RegExp(`^${UUID}$`, "i").test(warehouseId) || url.searchParams.has("scope"))) throw new HttpError(400, "validation_failed");
       const tenantId = overviewTrendMatch[1].toLowerCase();
-      const salesTrend = await transaction(async (client) => {
+      const date = url.searchParams.get("date");
+      if (date !== null && !validDate(date)) throw new HttpError(400, "validation_failed");
+      const result = await transaction(async (client) => {
         const actor = await tenantAccess(client, session, tenantId, "invoices.read");
         if (allLocations) {
           if (!["tenant_owner", "administrator"].includes(actor.role)) throw new HttpError(404, "not_found");
         } else await warehouseAccess(client, tenantId, actor, warehouseId.toLowerCase());
+        if (date) {
+          const { rows } = await client.query(
+            `WITH invoices AS (
+              SELECT i.id AS "invoiceId", i.invoice_number AS "invoiceNumber", i.issued_on::text AS "issuedOn",
+                     so.id AS "orderId", c.name AS customer, w.name AS warehouse, i.total
+              FROM stockroom.sales_invoices i
+              JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
+              JOIN stockroom.contacts c ON c.tenant_id=so.tenant_id AND c.id=so.customer_id
+              JOIN stockroom.warehouses w ON w.tenant_id=so.tenant_id AND w.id=so.warehouse_id
+              WHERE i.tenant_id=$1 AND ($2::uuid IS NULL OR so.warehouse_id=$2) AND i.status='issued'
+            )
+            SELECT i.*, i."invoiceId" AS id, 'sales' AS kind, i.total::text AS amount, NULL AS method, NULL AS reference
+            FROM invoices i WHERE i."issuedOn"=($3::date)::text
+            UNION ALL
+            SELECT i.*, p.id, 'payments', p.amount::text, p.method, p.reference
+            FROM stockroom.sales_invoice_payments p JOIN invoices i ON i."invoiceId"=p.invoice_id
+            WHERE p.tenant_id=$1 AND p.status='posted' AND p.paid_on=$3::date
+            ORDER BY customer, "invoiceNumber", id`,
+            [tenantId, warehouseId, date]
+          );
+          return { rows };
+        }
         return overviewSalesTrend(client, tenantId, warehouseId?.toLowerCase() ?? null, Number(trendDays));
       });
-      json(res, 200, { salesTrend });
+      json(res, 200, date ? result : { salesTrend: result });
       return true;
     }
 
@@ -4467,7 +4491,7 @@ export async function createAuthApi(pool, options = {}) {
              FROM stockroom.contacts c
              JOIN stockroom.contact_roles cr ON cr.tenant_id=c.tenant_id AND cr.contact_id=c.id AND cr.role='customer'
              LEFT JOIN customer_totals t ON t.customer_id=c.id
-             WHERE c.tenant_id=$1 AND (COALESCE(t.invoice_count,0)>0 OR COALESCE(t.outstanding,0)>0)
+             WHERE c.tenant_id=$1 AND (COALESCE(t.invoice_count,0)>0 OR COALESCE(t.outstanding,0)>0 OR COALESCE(t.collected,0)>0)
                AND ($7='' OR strpos(lower(c.name),lower($7))>0 OR strpos(lower(COALESCE(c.email,'')),lower($7))>0 OR strpos(lower(COALESCE(c.mobile,'')),lower($7))>0)
            )
            SELECT (SELECT count(*)::int FROM customer_rows) AS total,

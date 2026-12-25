@@ -1,6 +1,6 @@
 import ReportFilterToggle from "./ReportFilterToggle";
 import { ContentSkeleton } from "./components/ui/skeleton";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, RotateCw, Search, Users, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
@@ -33,7 +33,7 @@ function csvCell(value: unknown) {
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
-export default function CustomerAnalysisReport({ tenantId, warehouses, currentWarehouseId, onOpenInvoice }: { tenantId: string; warehouses: WarehouseOption[]; currentWarehouseId: string; onOpenInvoice: (invoiceId: string) => Promise<void> }) {
+export default function CustomerAnalysisReport({ tenantId, warehouses, currentWarehouseId, onOpenInvoice, orderOpen, paymentRevision }: { tenantId: string; warehouses: WarehouseOption[]; currentWarehouseId: string; orderOpen: boolean; paymentRevision: number; onOpenInvoice: (invoiceId: string, signal: AbortSignal) => Promise<void> }) {
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [warehouseId, setWarehouseId] = useState(currentWarehouseId);
   const [from, setFrom] = useState(monthStart);
@@ -50,6 +50,28 @@ export default function CustomerAnalysisReport({ tenantId, warehouses, currentWa
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
   const [openingInvoiceId, setOpeningInvoiceId] = useState("");
+  const request = useRef<AbortController | null>(null);
+  const [invoiceError, setInvoiceError] = useState("");
+  useEffect(() => {
+    setInvoiceError("");
+    setOpeningInvoiceId("");
+    return () => request.current?.abort();
+  }, [selectedCustomerId]);
+
+  async function openInvoice(invoiceId: string) {
+    const controller = new AbortController();
+    request.current = controller;
+    setInvoiceError("");
+    setOpeningInvoiceId(invoiceId);
+    try {
+      await onOpenInvoice(invoiceId, controller.signal);
+    } catch {
+      if (!controller.signal.aborted) setInvoiceError("Could not open this invoice. Select it again to retry.");
+    } finally {
+      if (!controller.signal.aborted) setOpeningInvoiceId("");
+    }
+  }
+
   const warehouse = warehouses.find((item) => item.id === warehouseId);
 
   useEffect(() => {
@@ -69,7 +91,7 @@ export default function CustomerAnalysisReport({ tenantId, warehouses, currentWa
       setError(code === "unauthenticated" ? "Your session expired. Sign in again to view reports." : code === "forbidden" || code === "not_found" ? "You do not have permission to view this report or warehouse." : code === "validation_failed" ? "The filters are invalid. Review the date range and search." : "Customer analysis could not be loaded. Check your connection and retry.");
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [tenantId, warehouseId, from, to, search, offset, reload]);
+  }, [tenantId, warehouseId, from, to, search, offset, reload, paymentRevision]);
 
   useEffect(() => {
     if (!selectedCustomerId) { setDetail(undefined); setDetailError(""); return; }
@@ -81,14 +103,14 @@ export default function CustomerAnalysisReport({ tenantId, warehouses, currentWa
       setDetailError(code === "unauthenticated" ? "Your session expired. Sign in again to view customer details." : code === "forbidden" || code === "not_found" ? "This customer or warehouse is no longer available to your account." : "Customer details could not be loaded. Check your connection and retry.");
     }).finally(() => { if (active) setDetailLoading(false); });
     return () => { active = false; };
-  }, [tenantId, selectedCustomerId, warehouseId, from, to]);
+  }, [tenantId, selectedCustomerId, warehouseId, from, to, paymentRevision]);
 
   useEffect(() => {
-    if (!selectedCustomerId) return;
+    if (!selectedCustomerId || orderOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setSelectedCustomerId(""); };
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [selectedCustomerId]);
+  }, [selectedCustomerId, orderOpen]);
 
   function downloadCsv() {
     if (!data?.rows.length) return;
@@ -118,11 +140,11 @@ export default function CustomerAnalysisReport({ tenantId, warehouses, currentWa
         <article><span>Repeat customers</span><strong>{loading ? "—" : (data?.summary.repeatCustomers ?? 0).toLocaleString("en-IN")}</strong><small>At least two invoices, from {data?.summary.purchasingCustomers.toLocaleString("en-IN") ?? "—"} buyers</small></article>
       </div>
       <section className="dash-card customer-analysis-table-card" aria-busy={loading}>
-        <header><div><h2>Customers</h2><p>{warehouse ? `${warehouse.branchName} · ${warehouse.name}` : "Choose an accessible warehouse"} · {data?.total.toLocaleString("en-IN") ?? 0} customers with sales or a balance</p></div><Button className="customer-analysis-mobile-export" type="button" variant="ghost" onClick={downloadCsv} disabled={loading || !data?.rows.length} aria-label="Export page" title="Export page"><Download size={16} aria-hidden="true" /><span>Export page</span></Button></header>
+        <header><div><h2>Customers</h2><p>{warehouse ? `${warehouse.branchName} · ${warehouse.name}` : "Choose an accessible warehouse"} · {data?.total.toLocaleString("en-IN") ?? 0} customers with sales, payments or a balance</p></div><Button className="customer-analysis-mobile-export" type="button" variant="ghost" onClick={downloadCsv} disabled={loading || !data?.rows.length} aria-label="Export page" title="Export page"><Download size={16} aria-hidden="true" /><span>Export page</span></Button></header>
         {loading ? <ContentSkeleton label="Loading customer analysis" layout="table" rows={5} /> : !data?.rows.length ? <div className="customer-analysis-empty"><Users size={24} /><strong>No matching customers</strong><span>Try another date range or search term.</span></div> : <div className="customer-analysis-table-scroll"><table><thead><tr><th>Customer</th><th>Orders</th><th>Invoices</th><th>Invoiced sales</th><th>Collected</th><th>Outstanding</th><th>Avg. invoice</th><th>Last purchase</th></tr></thead><tbody>{data.rows.map((row) => <tr key={row.id}><td><Button variant="unstyled" className="customer-analysis-customer-link" type="button" onClick={() => setSelectedCustomerId(row.id)}><strong>{row.name}</strong><small>{row.email || row.mobile || (row.status === "archived" ? "Archived customer" : "Customer")}{row.status === "archived" && (row.email || row.mobile) ? " · Archived" : ""}</small></Button><div className="customer-analysis-mobile-data"><div className={`customer-analysis-mobile-outstanding${row.outstanding === "0.00" ? "" : " has-balance"}`}><strong>{money(row.outstanding)}</strong><span>Outstanding</span></div><div className="customer-analysis-mobile-stats"><div><span>Invoiced</span><strong>{money(row.sales)}</strong></div><div><span>Collected</span><strong>{money(row.collected)}</strong></div></div><div className="customer-analysis-mobile-meta"><div><strong>{row.orderCount.toLocaleString("en-IN")} order · {row.invoiceCount.toLocaleString("en-IN")} invoice</strong><span>Last purchase: {row.lastPurchase ? new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${row.lastPurchase}T00:00:00Z`)) : "—"}</span></div><div><span>Avg. invoice</span><strong>{money(row.averageInvoice)}</strong></div></div></div></td><td>{row.orderCount.toLocaleString("en-IN")}</td><td>{row.invoiceCount.toLocaleString("en-IN")}</td><td>{money(row.sales)}</td><td>{money(row.collected)}</td><td className={row.outstanding === "0.00" ? "" : "has-balance"}>{money(row.outstanding)}</td><td>{money(row.averageInvoice)}</td><td>{row.lastPurchase ? new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${row.lastPurchase}T00:00:00Z`)) : "—"}</td></tr>)}</tbody></table></div>}
         {!loading && data && data.total > LIMIT && <footer className="customer-analysis-pagination"><span>{offset + 1}–{Math.min(offset + data.rows.length, data.total)} of {data.total}</span><div><Button variant="ghost" disabled={offset === 0} onClick={() => setOffset((n) => Math.max(0, n - LIMIT))}>Previous</Button><span>Page {page} of {pageCount}</span><Button variant="ghost" disabled={offset + LIMIT >= data.total} onClick={() => setOffset((n) => n + LIMIT)}>Next</Button></div></footer>}
       </section>
     </>}
-    {selectedCustomerId && <div className="customer-analysis-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedCustomerId(""); }}><section className="customer-analysis-detail" role="dialog" aria-modal="true" aria-labelledby="customer-analysis-detail-title"><header><div><p className="dash-eyebrow">CUSTOMER DETAIL</p><h2 id="customer-analysis-detail-title">{detail?.customer.name ?? "Customer"}</h2><p>{detail?.customer.email || detail?.customer.mobile || "Customer transaction history"}{detail?.customer.status === "archived" ? " · Archived" : ""}</p></div><Button type="button" variant="unstyled" className="customer-analysis-close" aria-label="Close customer details" onClick={() => setSelectedCustomerId("")}><X size={18} /></Button></header>{detailLoading ? <ContentSkeleton label="Loading customer details" layout="list" rows={4} /> : detailError ? <p className="customer-analysis-detail-error" role="alert">{detailError}</p> : detail && <div className="customer-analysis-detail-content"><section><h3>Invoices · latest 100 through {to}</h3>{detail.invoices.length ? <div className="customer-analysis-detail-scroll"><table><thead><tr><th>Invoice</th><th>Date</th><th>Total</th><th>Paid</th><th>Balance</th></tr></thead><tbody>{detail.invoices.map((invoice) => <tr key={invoice.id}><td><Button type="button" variant="unstyled" className="customer-analysis-invoice-link" disabled={Boolean(openingInvoiceId)} onClick={() => { setOpeningInvoiceId(invoice.id); void onOpenInvoice(invoice.id).catch(() => setDetailError("This invoice could not be opened. Check your connection and try again.")).finally(() => setOpeningInvoiceId("")); }}>{openingInvoiceId === invoice.id ? "Opening…" : invoice.number}</Button></td><td>{invoice.issuedOn}</td><td>{money(invoice.total)}</td><td>{money(invoice.paidAsOf)}</td><td className={invoice.outstanding === "0.00" ? "" : "has-balance"}>{money(invoice.outstanding)}</td></tr>)}</tbody></table></div> : <p className="customer-analysis-detail-empty">No issued invoices found for this warehouse.</p>}</section></div>}</section></div>}
+    {selectedCustomerId && <div className="customer-analysis-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedCustomerId(""); }}><section className="customer-analysis-detail" role="dialog" aria-modal="true" aria-labelledby="customer-analysis-detail-title"><header><div><p className="dash-eyebrow">CUSTOMER DETAIL</p><h2 id="customer-analysis-detail-title">{detail?.customer.name ?? "Customer"}</h2><p>{detail?.customer.email || detail?.customer.mobile || "Customer transaction history"}{detail?.customer.status === "archived" ? " · Archived" : ""}</p></div><Button type="button" variant="unstyled" className="customer-analysis-close" aria-label="Close customer details" onClick={() => setSelectedCustomerId("")}><X size={18} /></Button></header>{detailLoading ? <ContentSkeleton label="Loading customer details" layout="list" rows={4} /> : detailError ? <p className="customer-analysis-detail-error" role="alert">{detailError}</p> : detail && <div className="customer-analysis-detail-content">{invoiceError && <p className="customer-analysis-detail-error" role="alert">{invoiceError}</p>}<section><h3>Invoices · latest 100 through {to}</h3>{detail.invoices.length ? <div className="customer-analysis-detail-scroll"><table><thead><tr><th>Invoice</th><th>Date</th><th>Total</th><th>Paid</th><th>Balance</th></tr></thead><tbody>{detail.invoices.map((invoice) => <tr key={invoice.id}><td><Button type="button" variant="unstyled" className="customer-analysis-invoice-link" disabled={Boolean(openingInvoiceId)} onClick={() => void openInvoice(invoice.id)}>{openingInvoiceId === invoice.id ? "Opening…" : invoice.number}</Button></td><td>{invoice.issuedOn}</td><td>{money(invoice.total)}</td><td>{money(invoice.paidAsOf)}</td><td className={invoice.outstanding === "0.00" ? "" : "has-balance"}>{money(invoice.outstanding)}</td></tr>)}</tbody></table></div> : <p className="customer-analysis-detail-empty">No issued invoices found for this warehouse.</p>}</section></div>}</section></div>}
   </div>;
 }

@@ -747,6 +747,16 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
       return metrics;
     },
 
+    async overviewDay(tenantId, warehouseId, date) {
+      const query = warehouseId ? new URLSearchParams({ warehouseId, date }) : new URLSearchParams({ scope: "all", date });
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/overview/trend?${query}`, { root: "/api/v1" });
+      if (!Array.isArray(result?.rows) || !result.rows.every(row => row && ["sales", "payments"].includes(row.kind)
+        && ["id", "invoiceId", "orderId", "customer", "warehouse", "invoiceNumber", "issuedOn", "amount"].every(key => typeof row[key] === "string")
+        && /^\d+(?:\.\d+)?$/.test(row.amount) && (row.kind === "sales" || typeof row.method === "string")
+        && (row.reference === null || typeof row.reference === "string"))) throw new AuthError(0, "invalid_response");
+      return result.rows;
+    },
+
     async overviewTrend(tenantId, warehouseId, trendDays = 14) {
       const query = warehouseId ? new URLSearchParams({ warehouseId }) : new URLSearchParams({ scope: "all" });
       query.set("trendDays", String(trendDays));
