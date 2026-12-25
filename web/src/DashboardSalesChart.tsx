@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { ChevronRight, ReceiptText, Wallet, X } from "lucide-react";
 import { createAuthClient } from "./lib/auth.mjs";
 import "./dashboard-day.css";
 
@@ -144,26 +144,39 @@ export default function DashboardSalesChart({ data, days, loading, error, onRetr
       {failed ? <p role="alert">Could not load daily activity. <Button onClick={() => setRetry(n => n + 1)}>Try again</Button></p>
         : !rows ? <ContentSkeleton label="Loading daily activity" layout="list" rows={3} />
         : <>
-          <div className="overview-day-tabs" role="group" aria-label="Daily activity">
+          <div className="overview-day-totals">
             {(["sales", "payments"] as const).map(tab => {
-              const items = rows.filter(row => row.kind === tab);
-              const total = items.reduce((sum, row) => sum + (minorUnits(row.amount) ?? 0n), 0n);
-              return <button key={tab} type="button" aria-pressed={tab === kind} onClick={() => setKind(tab)}>
-                {tab === "sales" ? "Sales invoiced" : "Payments received"}
+              const total = rows.reduce((sum, row) => row.kind === tab ? sum + (minorUnits(row.amount) ?? 0n) : sum, 0n);
+              return <div key={tab}>
+                <span>{tab === "sales" ? "Sales invoiced" : "Payments received"}</span>
                 <strong>{exactMoney(total)}</strong>
-                <span>{items.length} {tab === "sales" ? "invoice" : "payment"}{items.length !== 1 && "s"}</span>
-              </button>;
+              </div>;
             })}
           </div>
-          <div className="overview-day-list">
+          <div className="overview-day-tabs" role="group" aria-label="Show transactions">
+            <button type="button" aria-pressed={kind === "sales"} onClick={() => setKind("sales")}>
+              <ReceiptText size={16} /> Invoices <span>{rows.filter(row => row.kind === "sales").length}</span>
+            </button>
+            <button type="button" aria-pressed={kind === "payments"} onClick={() => setKind("payments")}>
+              <Wallet size={16} /> Payments <span>{rows.filter(row => row.kind === "payments").length}</span>
+            </button>
+          </div>
+          <div className="overview-day-list" key={kind}>
             {!visible?.length && <p>{kind === "sales" ? "No invoices issued" : "No payments received"} on this date.</p>}
             {visible?.map(row => <article key={row.id}>
-              <strong>{row.customer}</strong><strong>{exactMoney(minorUnits(row.amount))}</strong>
+              <strong>{row.customer}</strong>
+              <strong>{exactMoney(minorUnits(row.amount))}</strong>
               <div>
-                {canOpenOrder ? <button type="button" onClick={() => onOrder(row.orderId, row.invoiceId)}>{row.invoiceNumber}</button> : row.invoiceNumber}
-                {kind === "payments" && <> · Issued {fullDate(row.issuedOn)} · {row.method?.replaceAll("_", " ")}{row.reference && " · Ref " + row.reference}</>}
-                {!warehouseId && <> · {row.warehouse}</>}
+                {canOpenOrder ? <button type="button" onClick={() => onOrder(row.orderId, row.invoiceId)}>
+                  {row.invoiceNumber}<ChevronRight size={14} />
+                </button> : row.invoiceNumber}
+                {!warehouseId && <span>{row.warehouse}</span>}
               </div>
+              {kind === "payments" && <div className="overview-day-payment">
+                <b>{row.method?.replaceAll("_", " ")}</b>
+                <span>Invoice issued {fullDate(row.issuedOn)}</span>
+                {row.reference && <span>Ref {row.reference}</span>}
+              </div>}
             </article>)}
           </div>
         </>}

@@ -512,3 +512,5 @@
   .sales-filters .sales-search{order:3;flex-basis:100%;min-width:0}
   .sales-empty>.button{display:none}
 }
+.sales-order-detail .sales-detail-body { scrollbar-width: none; }
+.sales-order-detail .sales-detail-body::-webkit-scrollbar { display: none; }

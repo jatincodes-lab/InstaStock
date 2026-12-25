@@ -4407,7 +4407,7 @@ export async function createAuthApi(pool, options = {}) {
         if (!customer) throw new HttpError(404, "not_found");
         // shortcut: customer detail returns the latest 100 invoices and payments; add cursor pagination when older history is needed.
         const [{ rows: invoices }, { rows: products }, { rows: payments }] = await Promise.all([
-          client.query(`SELECT i.id,i.invoice_number,i.issued_on::text AS issued_on,i.total::text,
+          client.query(`SELECT i.id,i.sales_order_id,i.invoice_number,i.issued_on::text AS issued_on,i.total::text,
               COALESCE(p.paid,0)::numeric::text AS paid,
               GREATEST(i.total-COALESCE(p.paid,0),0)::numeric::text AS balance
             FROM stockroom.sales_invoices i JOIN stockroom.sales_orders so ON so.tenant_id=i.tenant_id AND so.id=i.sales_order_id
@@ -4428,7 +4428,7 @@ export async function createAuthApi(pool, options = {}) {
         ]);
         return { warehouseId: warehouseId.toLowerCase(), from, to,
           customer: { id: customer.id, name: customer.name, email: customer.email, mobile: customer.mobile, status: customer.status },
-          invoices: invoices.map((row) => ({ id: row.id, number: row.invoice_number, issuedOn: row.issued_on, total: row.total, paidAsOf: row.paid, outstanding: row.balance })),
+          invoices: invoices.map((row) => ({ id: row.id, orderId: row.sales_order_id, number: row.invoice_number, issuedOn: row.issued_on, total: row.total, paidAsOf: row.paid, outstanding: row.balance })),
           products: products.map((row) => ({ sku: row.sku, name: row.description, unit: row.unit, quantity: row.quantity, sales: row.sales })),
           payments: payments.map((row) => ({ id: row.id, invoiceId: row.invoice_id, invoiceNumber: row.invoice_number, amount: row.amount, method: row.method, paidOn: row.paid_on, reference: row.reference, status: row.status })) };
       });

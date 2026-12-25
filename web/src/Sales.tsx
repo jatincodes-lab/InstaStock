@@ -397,7 +397,7 @@ export default function Sales({ onOrderClosed, csvActions, orders, total, filter
     const amount = paymentAmount.trim();
     if (!/^\d+(?:\.\d{1,2})?$/.test(amount) || Number(amount) <= 0 || Number(amount) > Number(selectedInvoice.totals.balanceDue)) { setFormError("Enter a payment greater than zero and no more than the remaining balance."); return; }
     setBusy(true); setFormError("");
-    try { setSelectedInvoice(await onRecordPayment(selectedInvoice.id, { idempotencyKey: crypto.randomUUID(), amount, method: paymentMethod, paidOn: paymentDate, reference: paymentReference.trim() || undefined })); setPaymentAmount(""); setPaymentReference(""); setMobilePaymentOpen(false); }
+    try { setSelectedInvoice(await onRecordPayment(selectedInvoice.id, { idempotencyKey: crypto.randomUUID(), amount, method: paymentMethod, paidOn: paymentDate, reference: paymentReference.trim() || undefined })); setPaymentAmount(""); setPaymentReference(""); setMobilePaymentOpen(false); if (onOrderClosed) onReload(); }
     catch (error) { setFormError(invoiceErrorMessage(error)); }
     finally { setBusy(false); }
   }
@@ -406,7 +406,7 @@ export default function Sales({ onOrderClosed, csvActions, orders, total, filter
     const reason = await prompt({ title: "Reverse this payment?", message: "The reversal will be recorded in the invoice payment history.", inputLabel: "Reason", placeholder: "Enter the reason for reversal", confirmLabel: "Reverse payment", danger: true });
     if (!reason) return;
     setBusy(true); setFormError("");
-    try { setSelectedInvoice(await onReversePayment(selectedInvoice.id, payment.id, reason.trim())); }
+    try { setSelectedInvoice(await onReversePayment(selectedInvoice.id, payment.id, reason.trim())); if (onOrderClosed) onReload(); }
     catch (error) { setFormError(invoiceErrorMessage(error)); }
     finally { setBusy(false); }
   }
