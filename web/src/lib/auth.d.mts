@@ -138,7 +138,8 @@ export function createAuthClient(options?: {
   updateInvoiceProfile(tenantId: string, profile: InvoiceProfile): Promise<{ profile: InvoiceProfile; canManage: boolean }>;
   salesInvoices(tenantId: string, orderId: string): Promise<{ dispatches: DispatchInvoiceRow[]; canIssue: boolean; canRecordPayments: boolean }>;
   setSalesLinePrices(tenantId: string, orderId: string, input: SalesLinePriceInput): Promise<{ updated: number }>;
-  issueSalesInvoice(tenantId: string, orderId: string, input: { idempotencyKey: string; dispatchId: string; issuedOn: string; dueOn?: string }): Promise<SalesInvoice>;
+  previewSalesInvoice(tenantId: string, orderId: string, input: { idempotencyKey: string; dispatchId: string; issuedOn: string }): Promise<string>;
+  issueSalesInvoice(tenantId: string, orderId: string, input: { idempotencyKey: string; dispatchId: string; issuedOn: string; dueOn?: string; expectedTotal?: string }): Promise<SalesInvoice>;
   salesInvoice(tenantId: string, invoiceId: string): Promise<SalesInvoice>;
   recordInvoicePayment(tenantId: string, invoiceId: string, input: { idempotencyKey: string; amount: string; method: string; paidOn: string; reference?: string }): Promise<SalesInvoice>;
   reverseInvoicePayment(tenantId: string, invoiceId: string, paymentId: string, reason: string): Promise<SalesInvoice>;

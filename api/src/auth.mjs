@@ -517,11 +517,13 @@ function invoiceSettingsInput(body) {
 }
 
 function salesInvoiceInput(body) {
-  requireKeys(body, ["idempotencyKey", "dispatchId", "issuedOn"], ["dueOn"]);
+  requireKeys(body, ["idempotencyKey", "dispatchId", "issuedOn"], ["dueOn", "preview", "expectedTotal"]);
+  if (body.preview !== undefined && body.preview !== true) throw new HttpError(400, "validation_failed");
+  if (body.expectedTotal !== undefined && (typeof body.expectedTotal !== "string" || !/^\d{1,16}\.\d{2}$/.test(body.expectedTotal))) throw new HttpError(400, "validation_failed");
   if (typeof body.idempotencyKey !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.idempotencyKey) || typeof body.dispatchId !== "string" || !new RegExp(`^${UUID}$`, "i").test(body.dispatchId) || !validDate(body.issuedOn)) throw new HttpError(400, "validation_failed");
   const dueOn = body.dueOn === undefined || body.dueOn === null || body.dueOn === "" ? null : body.dueOn;
   if (dueOn !== null && (!validDate(dueOn) || dueOn < body.issuedOn)) throw new HttpError(400, "validation_failed", { dueOn: "Due date must be on or after the invoice date." });
-  return { idempotencyKey: body.idempotencyKey.toLowerCase(), dispatchId: body.dispatchId.toLowerCase(), issuedOn: body.issuedOn, dueOn };
+  return { idempotencyKey: body.idempotencyKey.toLowerCase(), dispatchId: body.dispatchId.toLowerCase(), issuedOn: body.issuedOn, dueOn, preview: body.preview, expectedTotal: body.expectedTotal };
 }
 
 function invoicePaymentInput(body) {
@@ -3347,6 +3349,7 @@ export async function createAuthApi(pool, options = {}) {
           const { rows: [prior] } = await client.query(`SELECT id,dispatch_document_id,issued_on::text,due_on::text FROM stockroom.sales_invoices
             WHERE tenant_id=$1 AND idempotency_key=$2 FOR UPDATE`, [tenantId, input.idempotencyKey]);
           if (prior) {
+            if (input.preview) throw new HttpError(409, "idempotency_conflict");
             if (prior.dispatch_document_id !== input.dispatchId || prior.issued_on !== input.issuedOn || (prior.due_on || null) !== input.dueOn) throw new HttpError(409, "idempotency_conflict");
             return salesInvoicePayload(client, tenantId, prior.id);
           }
@@ -3380,6 +3383,26 @@ export async function createAuthApi(pool, options = {}) {
           const interstate = hasTaxableLines && profile.state_code !== customer.state_code;
           const invoiceType = profile.tax_regime === "composition" ? "bill_of_supply" : profile.tax_regime === "unregistered" ? "invoice" : hasTaxableLines ? "tax_invoice" : "bill_of_supply";
           await requireCapacity(client, tenantId, "monthlyInvoices");
+          const pricedLines = [];
+          for (const line of lines) {
+            const gstRate = line.gst_rate || "0"; const cessRate = line.cess_rate || "0";
+            const taxable = profile.tax_regime === "regular" && line.tax_treatment === "taxable";
+            const { rows: [amounts] } = await client.query(`WITH base AS (SELECT round($1::numeric*$2::numeric,2) AS subtotal),
+              discount AS (SELECT subtotal,least(subtotal,round(subtotal*$3::numeric/100,2)) AS discount FROM base),
+              value AS (SELECT subtotal,discount,greatest(subtotal-discount,0) AS taxable FROM discount),
+              taxes AS (SELECT *,CASE WHEN $4::boolean THEN round(taxable*$5::numeric/100,2) ELSE 0::numeric END AS gst,
+                CASE WHEN $4::boolean THEN round(taxable*$8::numeric/100,2) ELSE 0::numeric END AS cess FROM value)
+              SELECT subtotal::text,discount::text,taxable::text,
+                CASE WHEN $6::boolean THEN round(gst/2,2) ELSE 0::numeric END::text AS cgst,
+                CASE WHEN $6::boolean THEN gst-round(gst/2,2) ELSE 0::numeric END::text AS sgst,
+                CASE WHEN $7::boolean THEN gst ELSE 0::numeric END::text AS igst,cess::text,
+                (taxable+gst+cess)::numeric(18,2)::text AS total FROM taxes`, [line.quantity,line.unit_price,order.discount_percent,taxable,gstRate,intrastate,interstate,cessRate]);
+            pricedLines.push({ line, amounts, taxable, gstRate, cessRate });
+          }
+          const cents = pricedLines.reduce((sum, item) => sum + BigInt(item.amounts.total.replace(".", "")), 0n);
+          const total = `${cents / 100n}.${String(cents % 100n).padStart(2, "0")}`;
+          if (input.preview) return { total };
+          if (input.expectedTotal !== undefined && input.expectedTotal !== total) throw new HttpError(409, "invoice_total_changed");
           const fy = financialYear(input.issuedOn); const series = `${fy}:${profile.invoice_prefix}`;
           const { rows: [sequence] } = await client.query(`INSERT INTO stockroom.document_number_sequences(tenant_id,document_type,series,next_value,prefix)
               VALUES ($1,'sales_invoice',$2,2,$3) ON CONFLICT (tenant_id,document_type,series) DO UPDATE
@@ -3394,19 +3417,7 @@ export async function createAuthApi(pool, options = {}) {
             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,0,0,$30,$31,0,0,0,0,0,0,$32,$33) RETURNING id`,
             [tenantId,invoiceNumber,fy,invoiceType,orderId,input.dispatchId,input.issuedOn,input.dueOn,profile.legal_name,profile.address,profile.city,profile.state,profile.postal_code,profile.state_code,profile.email,profile.phone,profile.gstin,profile.tax_regime,profile.footer_note,
              customer.name,customer.email,customer.mobile,customer.gstin,customer.address,customer.city,customer.state,customer.postal_code,customer.state_code,customer.state_code,order.discount_percent,order.discount_source,input.idempotencyKey,session.user_id]);
-          for (const [index, line] of lines.entries()) {
-            const gstRate = line.gst_rate || "0"; const cessRate = line.cess_rate || "0";
-            const taxable = profile.tax_regime === "regular" && line.tax_treatment === "taxable";
-            const { rows: [amounts] } = await client.query(`WITH base AS (SELECT round($1::numeric*$2::numeric,2) AS subtotal),
-              discount AS (SELECT subtotal,least(subtotal,round(subtotal*$3::numeric/100,2)) AS discount FROM base),
-              value AS (SELECT subtotal,discount,greatest(subtotal-discount,0) AS taxable FROM discount),
-              taxes AS (SELECT *,CASE WHEN $4::boolean THEN round(taxable*$5::numeric/100,2) ELSE 0::numeric END AS gst,
-                CASE WHEN $4::boolean THEN round(taxable*$8::numeric/100,2) ELSE 0::numeric END AS cess FROM value)
-              SELECT subtotal::text,discount::text,taxable::text,
-                CASE WHEN $6::boolean THEN round(gst/2,2) ELSE 0::numeric END::text AS cgst,
-                CASE WHEN $6::boolean THEN gst-round(gst/2,2) ELSE 0::numeric END::text AS sgst,
-                CASE WHEN $7::boolean THEN gst ELSE 0::numeric END::text AS igst,cess::text,
-                (taxable+gst+cess)::numeric(18,2)::text AS total FROM taxes`, [line.quantity,line.unit_price,order.discount_percent,taxable,gstRate,intrastate,interstate,cessRate]);
+          for (const [index, { line, amounts, taxable, gstRate, cessRate }] of pricedLines.entries()) {
             await client.query(`INSERT INTO stockroom.sales_invoice_lines
                 (tenant_id,invoice_id,line_number,product_id,sku,description,hsn_code,unit,quantity,unit_price,subtotal,discount_percent,discount_amount,taxable_value,tax_treatment,gst_rate,cess_rate,cgst_amount,sgst_amount,igst_amount,cess_amount,line_total)
               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
@@ -3425,6 +3436,7 @@ export async function createAuthApi(pool, options = {}) {
         if (error.code === "22003") throw new HttpError(400, "validation_failed", { amount: "Invoice totals exceed the supported amount range." });
         throw error;
       }
+      if (input.preview) { json(res, 200, invoice); return true; }
       json(res, 201, { invoice }); return true;
     }
 

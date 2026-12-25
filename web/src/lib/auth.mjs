@@ -619,6 +619,14 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
       return result;
     },
 
+    async previewSalesInvoice(tenantId, orderId, input) {
+      const result = await request(`/tenants/${encodeURIComponent(tenantId)}/sales/${encodeURIComponent(orderId)}/invoices`, {
+        root: "/api/v1", method: "POST", body: { ...input, preview: true }, csrfToken: await csrfToken()
+      });
+      if (typeof result?.total !== "string" || !/^\d+\.\d{2}$/.test(result.total)) throw new AuthError(0, "invalid_response");
+      return result.total;
+    },
+
     async issueSalesInvoice(tenantId, orderId, input) {
       const result = await request(`/tenants/${encodeURIComponent(tenantId)}/sales/${encodeURIComponent(orderId)}/invoices`, { root: "/api/v1", method: "POST", body: input, csrfToken: await csrfToken() });
       if (!isSalesInvoice(result?.invoice)) throw new AuthError(0, "invalid_response");

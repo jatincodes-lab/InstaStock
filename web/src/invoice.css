@@ -1,1 +1,44 @@
 .invoice-settings-card{display:grid;gap:17px;margin-top:14px;padding:19px}.invoice-settings-card>header{display:flex;align-items:center;gap:12px}.invoice-settings-card>header>div:last-child{display:grid;gap:4px}.invoice-settings-card h2{margin:0;color:#334235;font-size:15px;font-weight:650}.invoice-settings-card header p{margin:0;color:#778374;font-size:11px}.invoice-settings-form{display:grid;gap:15px}.invoice-settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.invoice-settings-field{display:grid;gap:6px;min-width:0}.invoice-settings-field>label{color:#5e6a5b;font-size:11px;font-weight:550}.invoice-settings-field input,.invoice-settings-field select,.invoice-settings-field textarea{width:100%;min-height:38px;padding:8px 10px;border:1px solid #dfe5dc;border-radius:8px;background:#fff;color:#354139;font:inherit;font-size:12px}.invoice-settings-field textarea{min-height:74px;resize:vertical}.invoice-settings-field input:focus-visible,.invoice-settings-field select:focus-visible,.invoice-settings-field textarea:focus-visible{outline:2px solid #789c67;outline-offset:2px}.invoice-settings-field input:disabled,.invoice-settings-field select:disabled,.invoice-settings-field textarea:disabled{background:#f6f8f5;color:#788376}.invoice-settings-actions{display:flex;justify-content:flex-end}.invoice-settings-actions .button{height:36px;font-size:11px}.invoice-settings-saved{margin:0;color:#367853;font-size:11px}@media(max-width:560px){.invoice-settings-card{padding:15px}.invoice-settings-grid{grid-template-columns:1fr}}
+
+
+.invoice-setup-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid #dbe7d8;
+  border-radius: 12px;
+  background: #f4f8f2;
+  color: #293d2c;
+  font-size: 14px;
+}
+.invoice-setup-banner div { flex: 1; }
+.invoice-setup-banner p, .invoice-setup p { margin: 4px 0; line-height: 1.5; font-size: 13px; }
+.invoice-setup .product-dialog-body p { display: flex; gap: 8px; align-items: center; }
+.invoice-setup .product-dialog-body svg { color: #39764c; }
+.invoice-setup .product-dialog-body strong { font-size: 18px; }
+.invoice-setup-form { position: relative; overflow: auto; max-height: 88dvh; }
+.invoice-setup-form > .product-dialog-close { position: absolute; top: 18px; right: 18px; }
+.invoice-setup-form .invoice-settings-card { margin: 0; border: 0; box-shadow: none; padding: 24px; }
+.invoice-setup-form .invoice-settings-card header { padding-right: 32px; }
+.invoice-settings-form summary { cursor: pointer; font-weight: 600; color: #315d39; font-size: 13px; }
+.invoice-settings-form details > div { margin-top: 12px; }
+.invoice-settings-field small { color: #a23e2c; }
+.invoice-settings-actions { gap: 10px; }
+.invoice-setup-form .invoice-settings-actions {
+  position: sticky;
+  bottom: 0;
+  background: white;
+  padding: 14px 0 max(14px, env(safe-area-inset-bottom));
+  border-top: 1px solid #e1e7df;
+}
+@media (max-width: 600px) {
+  .invoice-setup-banner { flex-wrap: wrap; }
+  .invoice-setup-banner div { flex-basis: 100%; }
+  .invoice-setup-banner button:last-child { margin-left: auto; }
+  .sales-dialog:has(.invoice-setup-form) { width: 100vw; height: 100dvh; max-width: none; max-height: none; border-radius: 0; margin: 0; }
+  .invoice-setup-form { height: 100%; max-height: none; }
+  .invoice-setup-form .invoice-settings-card { padding: 18px; }
+  .invoice-setup-form .invoice-settings-field :is(input, select, textarea) { font-size: 16px; }
+  .invoice-setup-form .invoice-settings-actions button { min-height: 44px; }
+}
