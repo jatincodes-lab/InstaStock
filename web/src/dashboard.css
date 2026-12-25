@@ -167,11 +167,22 @@ table{font-family:'Inter Variable',Inter,Arial,sans-serif;font-size:13px;font-va
 @container (max-width: 540px) {
   .overview-attention-row { gap: 10px; }
   .overview-attention-row .overview-attention-action { padding: 6px 8px; font-size: 12px; }
-  .attention-invoice { display: flex; flex-direction: column; align-items: start; }
-  .attention-invoice strong { font-size: 11px; color: #536754; order: 2; }
-  .attention-invoice strong + span { font-size: 14px; }
+  .overview-attention-row:has(.attention-invoice) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 42%);
+    row-gap: 4px;
+  }
+  .attention-invoice { display: contents; }
+  .attention-invoice strong + span { grid-area: 1 / 1; font-size: 14px; }
+  .attention-invoice strong { grid-area: 2 / 1; font-size: 11px; color: #536754; }
+  .attention-invoice b { grid-area: 1 / 2; text-align: right; }
+  .overview-attention-row:has(.attention-invoice) .overview-attention-action {
+    grid-area: 2 / 2 / 4 / 3;
+    justify-self: end;
+    max-width: 100%;
+  }
   .attention-invoice b::after, .attention-invoice span::before { content: none; }
-  .attention-invoice .attention-due { order: 3; font-size: 11px; }
+  .attention-invoice .attention-due { grid-area: 3 / 1; font-size: 11px; }
   .overview-attention-row:has(.attention-invoice) .overview-attention-icon { display: none; }
 }
 .dash-metrics.overview-financial{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
