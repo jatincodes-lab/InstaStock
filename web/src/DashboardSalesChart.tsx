@@ -102,7 +102,16 @@ export default function DashboardSalesChart({ data, days, loading, error, onRetr
   const ticks = [0, 333_333, 666_667, 1_000_000];
   const interval = Math.max(0, Math.ceil(safeData.length / 14) - 1);
   return <>
-    <div className="overview-chart-plot" role="group" aria-label={`Grouped bars compare issued invoices with posted customer payments for each day during the last ${days} days. Use the chart keyboard controls to inspect each date.`}>
+    <div className="overview-chart-plot" role="group" aria-label={`Grouped bars compare issued invoices with posted customer payments for each day during the last ${days} days. Use the arrow keys to select a date and Enter to open it.`}
+      onKeyDown={event => {
+        if (event.key !== "Enter") return;
+        const activeDate = event.currentTarget.querySelector<HTMLElement>(".overview-chart-tooltip")?.dataset.date;
+        const day = chartData.find(item => item.date === activeDate) ?? chartData.at(-1);
+        if (day) {
+          event.preventDefault();
+          openDay(day.date, day.salesAmount ? "sales" : "payments");
+        }
+      }}>
     <ResponsiveContainer width="100%" height="100%" minHeight={220}>
       <BarChart data={chartData} margin={{ top: 8, right: 6, bottom: 0, left: 0 }} barCategoryGap="22%" accessibilityLayer
         onClick={state => {
@@ -116,7 +125,7 @@ export default function DashboardSalesChart({ data, days, loading, error, onRetr
           const point = payload?.[0]?.payload as ChartDay | undefined;
           const rowStyle = { display: "grid", gridTemplateColumns: "8px minmax(0, 1fr) auto", alignItems: "center", gap: 7, color: "#526150", fontSize: 10 } as const;
           const valueStyle = { color: "#273a2b", fontWeight: 650, fontVariantNumeric: "tabular-nums" } as const;
-          return active && point ? <div className="overview-chart-tooltip" style={{ display: "grid", gap: 8, minWidth: 190, padding: "10px 12px", border: "1px solid #dfe8dd", borderRadius: 9, background: "#fff", color: "#526150", boxShadow: "0 8px 22px #1f36221f", fontSize: 10 }}><strong style={{ paddingBottom: 5, borderBottom: "1px solid #edf1ec", color: "#25372b", fontSize: 11 }}>{point.label}</strong><span style={rowStyle}><i className="sales-legend" style={{ width: 8, height: 8, borderRadius: 3 }} />Sales invoiced <b style={valueStyle}>{exactMoney(point.salesAmount)}</b></span><span style={rowStyle}><i className="payments-legend" style={{ width: 8, height: 8, borderRadius: 3 }} />Payments received <b style={valueStyle}>{exactMoney(point.paymentsAmount)}</b></span></div> : null;
+          return active && point ? <div className="overview-chart-tooltip" data-date={point.date} style={{ display: "grid", gap: 8, minWidth: 190, padding: "10px 12px", border: "1px solid #dfe8dd", borderRadius: 9, background: "#fff", color: "#526150", boxShadow: "0 8px 22px #1f36221f", fontSize: 10 }}><strong style={{ paddingBottom: 5, borderBottom: "1px solid #edf1ec", color: "#25372b", fontSize: 11 }}>{point.label}</strong><span style={rowStyle}><i className="sales-legend" style={{ width: 8, height: 8, borderRadius: 3 }} />Sales invoiced <b style={valueStyle}>{exactMoney(point.salesAmount)}</b></span><span style={rowStyle}><i className="payments-legend" style={{ width: 8, height: 8, borderRadius: 3 }} />Payments received <b style={valueStyle}>{exactMoney(point.paymentsAmount)}</b></span></div> : null;
         }} />
         <Bar cursor="pointer" onClick={(_entry, index, event) => {
           event.stopPropagation();
@@ -129,13 +138,6 @@ export default function DashboardSalesChart({ data, days, loading, error, onRetr
       </BarChart>
     </ResponsiveContainer>
     </div>
-    <select className="overview-day-picker" aria-label="View activity by date" value="" onChange={event => {
-      const day = chartData.find(item => item.date === event.target.value);
-      if (day) openDay(day.date, day.salesAmount ? "sales" : "payments");
-    }}>
-      <option value="">View a day</option>
-      {chartData.slice().reverse().map(day => <option key={day.date} value={day.date}>{fullDate(day.date)}</option>)}
-    </select>
     <dialog className="overview-day" ref={dialog} aria-labelledby="overview-day-title" onClose={() => setDate("")}>
       <header>
         <div><h2 id="overview-day-title">{date && fullDate(date)}</h2><span>{location}</span></div>
