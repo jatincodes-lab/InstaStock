@@ -32,3 +32,4 @@
   .customer-analysis-table-scroll td:first-child .customer-analysis-mobile-meta > div:first-child strong { font-size: 10px; }
   .customer-analysis-table-scroll td:first-child .customer-analysis-mobile-meta > div:last-child strong { font-size: 12px; }
 }
+.customer-analysis-close{display:grid;width:40px;height:40px;flex:none;place-items:center;border:1px solid #e5e9e3;border-radius:10px;background:#f3f4f3;color:#25332a}.customer-analysis-close:hover{background:#e9ece9}.customer-analysis-invoice-link{padding:0;border:0;background:transparent;color:#315d39;font:inherit;font-weight:650;cursor:pointer}.customer-analysis-invoice-link:hover{text-decoration:underline}.customer-analysis-invoice-link:focus-visible{outline:2px solid #477449;outline-offset:3px;border-radius:3px}.customer-analysis-invoice-link:disabled{opacity:.65;cursor:wait}
