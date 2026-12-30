@@ -7,14 +7,16 @@ import { Label } from "./components/ui/label";
 import { ConfirmDialogProvider, useConfirmDialog } from "./components/ConfirmDialog";
 import { AuthError, createAuthClient, type PlatformAdminPayment, type PlatformAdminPaymentSummary, type PlatformAdminUser, type PlatformAdminWorkspace, type PlanTier, type UpgradeRequest } from "./lib/auth.mjs";
 import "./platform-admin.css";
+import { reports, DirectoryFilters, Report, WorkspaceDetails } from "./AdminDirectory";
 
 const auth = createAuthClient();
-type Section = "Overview" | "Workspaces" | "Users" | "Payments" | "Plans" | "Upgrade requests" | "Admin activity";
+type Section = typeof reports[number] | "Overview" | "Workspaces" | "Users" | "Payments" | "Plans" | "Upgrade requests" | "Admin activity";
 const sections: Array<{ name: Section; icon: typeof Building2 }> = [
   { name: "Overview", icon: Activity }, { name: "Workspaces", icon: Building2 }, { name: "Users", icon: Users },
+  ...reports.map(name=>({name,icon:ClipboardList})),
   { name: "Payments", icon: CreditCard }, { name: "Upgrade requests", icon: ClipboardList }, { name: "Plans", icon: CreditCard }, { name: "Admin activity", icon: Activity },
 ];
-const descriptions: Record<Section, string> = {
+const descriptions: Partial<Record<Section, string>> = {
   Overview: "Monitor workspace activity and see which upgrade requests need attention.",
   Workspaces: "Find a workspace, check its usage, and manage its plan.",
   Users: "Find users and review their workspace access and sign-in activity.",
@@ -39,11 +41,16 @@ function PlatformAdminPanel() {
   const [admin, setAdmin] = useState<{ id: string; email: string } | null>(null);
   const [checking, setChecking] = useState(true); const [email, setEmail] = useState(""); const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState(""); const [pending, setPending] = useState(false);
-  const [section, setSection] = useState<Section>("Overview"); const [reload, setReload] = useState(0);
-  const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [search, setSearch] = useState(""); const [status, setStatus] = useState("");
+  const initial=new URLSearchParams(location.search);
+  const [directory,filter]=useState<Record<string,string>>(()=>Object.fromEntries(Array.from(initial.entries()).filter(([k])=>["plan","sort","from","to","payment","idle","usage","status"].includes(k))));
+  const [detail,show]=useState<{w:PlatformAdminWorkspace;initial:string}|null>(null);
+  const [notice,notify]=useState("");
+  const [collapsed,collapse]=useState(false);
+  const [section, setSection] = useState<Section>(()=>sections.find(x=>x.name===initial.get("section"))?.name??"Overview"); const [reload, setReload] = useState(0);
+  const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [search, setSearch] = useState(initial.get("q")||""); const [status, setStatus] = useState("");
   const [paymentFrom, setPaymentFrom] = useState(""); const [paymentTo, setPaymentTo] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
-  const [offset, setOffset] = useState(0);
+  const [offset, setOffset] = useState(Number(initial.get("offset"))||0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [overview, setOverview] = useState<Record<string, number> | null>(null);
   const [workspaces, setWorkspaces] = useState<PlatformAdminWorkspace[]>([]); const [users, setUsers] = useState<PlatformAdminUser[]>([]);
@@ -56,6 +63,9 @@ function PlatformAdminPanel() {
 
   useEffect(() => {
     if (!admin) return;
+    const controller=new AbortController();
+    const query=new URLSearchParams({section,q:search,offset:String(offset),...(section==="Workspaces"?directory:{})});
+    history.replaceState(null,"","?"+query);
     let active = true; setLoading(true); setError(""); setLoadFailed(false);
     const filters = { q: search.trim(), status, from: paymentFrom, to: paymentTo, limit: pageSize + 1, offset };
     const task = async () => {
@@ -64,7 +74,7 @@ function PlatformAdminPanel() {
           const [summary, latest, tiers] = await Promise.all([auth.platformAdminOverview(), auth.platformAdminUpgradeRequests({ limit: 6 }), auth.platformAdminPlans()]);
           if (active) { setOverview(summary); setRequests(latest); setPlans(tiers); }
         } else if (section === "Workspaces") {
-          const [value, tiers] = await Promise.all([auth.platformAdminWorkspaces(filters), auth.platformAdminPlans()]); if (active) { setWorkspaces(value); setPlans(tiers); }
+          const [value, tiers] = await Promise.all([auth.platformAdminWorkspaces({...filters,...directory},controller.signal), auth.platformAdminPlans()]); if (active) { setWorkspaces(value); setPlans(tiers); }
         } else if (section === "Users") {
           const value = await auth.platformAdminUsers(filters); if (active) setUsers(value);
         } else if (section === "Plans") {
@@ -74,6 +84,7 @@ function PlatformAdminPanel() {
         } else if (section === "Upgrade requests") {
           const value = await auth.platformAdminUpgradeRequests(filters); if (active) setRequests(value);
         } else {
+          if(section!=="Admin activity")return;
           const value = await auth.platformAdminActivity({ limit: pageSize + 1, offset }); if (active) setEvents(value);
         }
       } catch {
@@ -81,12 +92,12 @@ function PlatformAdminPanel() {
       }
       finally { if (active) setLoading(false); }
     };
-    void task(); return () => { active = false; };
-  }, [admin, section, reload, search, status, paymentFrom, paymentTo, offset]);
+    const timer=setTimeout(()=>void task(),search?250:0); return () => { active = false;clearTimeout(timer);controller.abort(); };
+  }, [admin, section, reload, search, status, paymentFrom, paymentTo, offset,directory]);
 
   function openSection(next: Section, requestStatus = "") {
     if (next === section && requestStatus === status) return;
-    setSection(next); setSearch(""); setStatus(requestStatus); setPaymentFrom(""); setPaymentTo(""); setOffset(0); setLoading(true);
+    history.pushState(null,"",location.href);notify("");setSection(next); setSearch(""); setStatus(requestStatus); setPaymentFrom(""); setPaymentTo(""); setOffset(0); setLoading(true);
   }
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
@@ -112,6 +123,17 @@ function PlatformAdminPanel() {
     finally { setSavingId(""); }
   }
 
+  async function manageUser(user:PlatformAdminUser,revoke:boolean) {
+    if(!await confirm({title:revoke?"Revoke all sessions?":"Send password reset link?",message:user.email,confirmLabel:revoke?"Revoke sessions":"Send link"}))return;
+    setSavingId(user.id);setError("");notify("");
+    try {
+      if(revoke)await auth.revokeUserSessions(user.id);
+      else await auth.requestPasswordReset(user.email);
+      notify(revoke?"Sessions revoked.":"Password reset requested.");setReload(n=>n+1);
+    }catch{setError("Could not complete the request. Check your access and try again.")}
+    finally{setSavingId("")}
+  }
+
   async function setPlan(workspace: PlatformAdminWorkspace, planKey: PlanTier["key"]) {
     if (workspace.plan === planKey || !await confirm({ title: "Change workspace plan?", message: `Change ${workspace.name} from ${planLabels[workspace.plan]} to ${planLabels[planKey]}.`, confirmLabel: "Change plan" })) return;
     setSavingId(workspace.id); setError("");
@@ -120,6 +142,7 @@ function PlatformAdminPanel() {
     finally { setSavingId(""); }
   }
 
+  useEffect(()=>{const back=()=>location.reload();window.addEventListener("popstate",back);return ()=>window.removeEventListener("popstate",back)},[]);
   if (checking) return <WorkspaceSkeleton label="Checking platform access" />;
   if (!admin) return <main className="platform-admin-login">
     <section className="platform-admin-login-card">
@@ -140,15 +163,16 @@ function PlatformAdminPanel() {
   const hasNextPage = rowCount > pageSize;
   const refresh = () => { setLoading(true); setReload((value) => value + 1); };
 
-  return <div className="platform-admin-shell">
+  return <div className={collapsed?"platform-admin-shell pa-compact":"platform-admin-shell"}>
     <a className="platform-admin-skip" href="#platform-admin-content">Skip to content</a>
     {menuOpen && <Button className="platform-admin-backdrop" variant="unstyled" type="button" aria-label="Close navigation menu" onClick={() => setMenuOpen(false)} />}
     <aside id="platform-admin-navigation" className={`platform-admin-sidebar${menuOpen ? " is-open" : ""}`}>
       <a className="platform-admin-brand" href="/"><img src="/stockspace-mark-small.svg" alt="" width="34" height="34" /><span>StockSpace<small>Super Admin</small></span></a>
       <Button className="platform-admin-menu-close" variant="unstyled" type="button" aria-label="Close navigation menu" onClick={() => setMenuOpen(false)}><X size={20} /></Button>
       <nav aria-label="Super Admin navigation">
-        {sections.map(({ name, icon: Icon }) => <Button variant="unstyled" type="button" key={name} aria-current={section === name ? "page" : undefined} onClick={() => { openSection(name); setMenuOpen(false); }}>
-          <Icon size={18} strokeWidth={1.8} />{name}
+        <Button className="pa-collapse" variant="unstyled" onClick={()=>collapse(!collapsed)} aria-label="Toggle sidebar"><Menu size={18}/><b>Collapse</b></Button>
+        {sections.map(({ name, icon: Icon }) => <Button title={name} aria-label={name} variant="unstyled" type="button" key={name} aria-current={section === name ? "page" : undefined} onClick={() => { openSection(name); setMenuOpen(false); }}>
+          <Icon size={18} strokeWidth={1.8} /><b>{name==="Admin activity"?"Audit Logs":name}</b>
           {name === "Upgrade requests" && !!overview?.new_requests && <span>{overview.new_requests}</span>}
         </Button>)}
       </nav>
@@ -163,10 +187,10 @@ function PlatformAdminPanel() {
         <header className="platform-admin-title">
           <Button className="platform-admin-menu-open" variant="outline" type="button" aria-label="Open navigation menu" aria-controls="platform-admin-navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}><Menu size={19} /><span>Menu</span></Button>
           <div><h1>{section}</h1><p>{descriptions[section]}</p></div>
-          <Button className="platform-admin-outline" type="button" variant="ghost" onClick={refresh} disabled={loading}><RefreshCw size={15} />Refresh</Button>
+          <Button className="platform-admin-outline" type="button" variant="ghost" aria-label="Refresh" onClick={refresh} disabled={loading}><RefreshCw size={15} /><span>Refresh</span></Button>
         </header>
         {searchable && <div className="platform-admin-toolbar">
-          <label className="platform-admin-search"><Search size={17} aria-hidden="true" /><Input type="search" aria-label={`Search ${section.toLowerCase()}`} placeholder={section === "Users" ? "Search by email" : section === "Payments" ? "Search workspace, email, or Razorpay ID" : "Search by workspace or email"} maxLength={100} value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); setLoading(true); }} /></label>
+          <label className="platform-admin-search"><Search size={17} aria-hidden="true" /><Input type="search" aria-label={`Search ${section.toLowerCase()}`} placeholder={section === "Users" ? "Name, email or user ID" : section === "Payments" ? "Search workspace, email, or Razorpay ID" : "Search by workspace or email"} maxLength={100} value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); setLoading(true); }} /></label>
           {(section === "Upgrade requests" || section === "Payments") && <label className="platform-admin-filter">Status<select value={status} onChange={(event) => { setStatus(event.target.value); setOffset(0); setLoading(true); }}>
             {section === "Payments" ? <><option value="">All payment statuses</option><option value="created">Pending</option><option value="paid">Paid</option><option value="refunded">Refunded</option></> : <><option value="">All statuses</option><option value="new">New</option><option value="contacted">Contacted</option><option value="offer_sent">Offer sent</option><option value="upgraded">Upgraded</option><option value="closed">Closed</option></>}
           </select></label>}
@@ -175,8 +199,12 @@ function PlatformAdminPanel() {
             <label>To (UTC)<input type="date" min={paymentFrom || undefined} value={paymentTo} onChange={(event) => { setPaymentTo(event.target.value); setOffset(0); setLoading(true); }} /></label>
           </div>}
         </div>}
+        {notice&&<p role="status">{notice}</p>}
+        {section==="Workspaces"&&<DirectoryFilters filters={directory} change={f=>{filter(f);setOffset(0)}}/>}
+        {detail&&<WorkspaceDetails {...detail} plan={plans.find(p=>p.key===detail.w.plan)} close={()=>show(null)} updated={m=>{show(null);notify(m);refresh()}}/>}
         {error && <p className="platform-admin-error" role="alert">{error}</p>}
         {loading ? <div className="platform-admin-card"><ContentSkeleton label={`Loading ${section.toLowerCase()}`} rows={5} /></div> : !loadFailed && <>
+          {reports.some(n=>n===section)&&<Report key={section} name={section} reload={reload}/>}
           {section === "Overview" && overview && <>
             <section className="platform-admin-attention" aria-label="Upgrade requests">
               <div><span><ClipboardList size={16} />Upgrade requests</span><h2>{overview.new_requests ? `${overview.new_requests.toLocaleString("en-IN")} ${overview.new_requests === 1 ? "request needs" : "requests need"} review` : "No new requests"}</h2><p>{overview.open_requests.toLocaleString("en-IN")} open across all workspaces</p></div>
@@ -200,14 +228,15 @@ function PlatformAdminPanel() {
             </div>
           </>}
           {section === "Workspaces" && <section className="platform-admin-card platform-admin-table-wrap" aria-label="Workspace list" tabIndex={0}>
-            <table role="table"><thead><tr><th scope="col">Workspace</th><th scope="col">Owner</th><th scope="col">Status</th><th scope="col">Plan</th><th scope="col">Usage</th><th scope="col">Created</th></tr></thead><tbody role="rowgroup">
+            <table role="table"><thead><tr><th scope="col">Workspace</th><th scope="col">Owner</th><th scope="col">Status</th><th scope="col">Plan</th><th scope="col">Usage</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead><tbody role="rowgroup">
               {workspaces.slice(0, pageSize).map((workspace) => <tr role="row" key={workspace.id}>
-                <th role="rowheader" scope="row"><strong>{workspace.name}</strong><small>{workspace.id}</small></th>
+                <th role="rowheader" scope="row"><Button variant="link" onClick={()=>show({w:workspace,initial:"Overview"})}>{workspace.name}</Button></th>
                 <AdminTableCell label="Owner">{workspace.ownerEmail || "—"}</AdminTableCell>
-                <AdminTableCell label="Status"><Status value={workspace.status} /></AdminTableCell>
+                <AdminTableCell label="Status"><Status value={workspace.archivedFrom?"archived":workspace.status} /></AdminTableCell>
                 <AdminTableCell label="Plan"><select aria-label={`Plan for ${workspace.name}`} value={workspace.plan} disabled={!!savingId} onChange={(event) => void setPlan(workspace, event.target.value as PlanTier["key"])}>{plans.map((plan) => <option key={plan.key} value={plan.key}>{plan.name}</option>)}</select></AdminTableCell>
-                <AdminTableCell label="Usage">{workspace.usage.activeMembers} team · {workspace.usage.activeProducts} products</AdminTableCell>
+                <AdminTableCell label="Usage">{workspace.usage.activeMembers} / {plans.find(p=>p.key===workspace.plan)?.teamMembers} team · {workspace.usage.activeProducts} products</AdminTableCell>
                 <AdminTableCell label="Created"><time dateTime={workspace.createdAt}>{formatDate(workspace.createdAt)}</time></AdminTableCell>
+                <AdminTableCell label="Actions"><Button variant="outline" onClick={()=>show({w:workspace,initial:"Danger Zone"})}>Access</Button></AdminTableCell>
               </tr>)}
             </tbody></table>
             {!workspaces.length && !error && <p className="platform-admin-empty">{search ? "No workspaces match your search." : "No workspaces found."}</p>}
@@ -215,12 +244,12 @@ function PlatformAdminPanel() {
           {section === "Users" && <section className="platform-admin-card platform-admin-table-wrap" aria-label="User list" tabIndex={0}>
             <table role="table"><thead><tr><th scope="col">User</th><th scope="col">Status</th><th scope="col">Workspaces</th><th scope="col">Last login</th><th scope="col">Failed logins / 30 days</th><th scope="col">Active sessions</th></tr></thead><tbody role="rowgroup">
               {users.slice(0, pageSize).map((user) => <tr role="row" key={user.id}>
-                <th role="rowheader" scope="row"><strong>{user.email}</strong><small>{user.googleConnected ? "Google connected" : "Password sign-in"}</small></th>
+                <th role="rowheader" scope="row"><strong>{user.name||user.email}</strong>{user.name&&<small>{user.email}</small>}<small>{user.googleConnected ? "Google connected" : "Password sign-in"}</small></th>
                 <AdminTableCell label="Status"><Status value={user.status} /></AdminTableCell>
                 <AdminTableCell label="Workspaces">{user.memberships.map((membership) => `${membership.workspace} · ${membership.role.replaceAll("_", " ")}`).join(", ") || "No active workspace"}</AdminTableCell>
                 <AdminTableCell label="Last login">{formatDate(user.lastLogin)}</AdminTableCell>
                 <AdminTableCell label="Failed logins / 30 days">{user.failedLogins30d}</AdminTableCell>
-                <AdminTableCell label="Active sessions">{user.activeSessions}</AdminTableCell>
+                <AdminTableCell label="Active sessions">{user.activeSessions}{!user.privileged&&<div><Button disabled={!!savingId||!user.activeSessions} variant="link" onClick={()=>void manageUser(user,true)}>Revoke sessions</Button>{!user.googleConnected&&<Button variant="link" disabled={!!savingId} onClick={()=>void manageUser(user,false)}>Send reset link</Button>}</div>}</AdminTableCell>
               </tr>)}
             </tbody></table>
             {!users.length && !error && <p className="platform-admin-empty">{search ? "No users match your search." : "No users found."}</p>}
@@ -284,7 +313,7 @@ function AdminTableCell({ label, children }: { label: string; children: ReactNod
 }
 
 function Status({ value }: { value: string }) {
-  return <span className={`platform-status status-${value}`}>{value.replaceAll("_", " ")}</span>;
+  return <span className={`platform-status status-${value}`}>{value === "suspended" ? "inactive" : value.replaceAll("_", " ")}</span>;
 }
 
 function RequestList({ requests, notes, setNotes, savingId, onUpdate }: { requests: UpgradeRequest[]; notes: Record<string, string>; setNotes: (next: (current: Record<string, string>) => Record<string, string>) => void; savingId: string; onUpdate: (request: UpgradeRequest, status: UpgradeRequest["status"]) => void }) {

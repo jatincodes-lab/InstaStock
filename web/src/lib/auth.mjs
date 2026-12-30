@@ -246,7 +246,7 @@ function isNotificationFeed(value) {
 }
 
 export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {}) {
-  async function request(path, { method = "GET", body, csrfToken, root = API } = {}) {
+  async function request(path, { method = "GET", body, csrfToken, signal, root = API } = {}) {
     let response;
     try {
       const transport = fetchImpl ?? (typeof window !== "undefined" && /^\/demo\/?$/.test(window.location.pathname)
@@ -254,7 +254,7 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
         : fetch);
       response = await transport(`${root}${path}`, {
         method,
-        credentials: "same-origin",
+        credentials: "same-origin", ...(signal ? { signal } : {}),
         headers: {
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
           ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
@@ -899,11 +899,20 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
       return result.plans;
     },
 
-    async platformAdminWorkspaces(filters = {}) {
+    async platformReport(name,offset,workspace="",signal) {
+      const query = new URLSearchParams({name,offset:String(offset),workspace});
+      return (await request(`/platform-admin/report?${query}`,{root:"/api/v1",signal})).rows;
+    },
+
+    async platformAdminWorkspaces(filters = {}, signal) {
       const query = new URLSearchParams(Object.fromEntries(Object.entries(filters).filter(([, value]) => Boolean(value))));
-      const result = await request(`/platform-admin/workspaces?${query}`, { root: "/api/v1" });
+      const result = await request(`/platform-admin/workspaces?${query}`, { signal, root: "/api/v1" });
       if (!Array.isArray(result?.workspaces)) throw new AuthError(0, "invalid_response");
       return result.workspaces;
+    },
+
+    async revokeUserSessions(id) {
+      return request(`/platform-admin/users/${encodeURIComponent(id)}/revoke-sessions`,{root:"/api/v1",method:"POST",csrfToken:await csrfToken()});
     },
 
     async platformAdminUsers(filters = {}) {
@@ -942,6 +951,11 @@ export function createAuthClient({ fetchImpl, readCsrf = browserCsrfCookie } = {
     async platformAdminSetPlan(tenantId, planKey) {
       const csrf = await csrfToken();
       return request(`/platform-admin/workspaces/${encodeURIComponent(tenantId)}/plan`, { root: "/api/v1", method: "PATCH", body: { planKey }, csrfToken: csrf });
+    },
+
+    async platformAdminSetWorkspaceStatus(tenantId, status, reason) {
+      const csrf = await csrfToken();
+      return request(`/platform-admin/workspaces/${encodeURIComponent(tenantId)}/status`, { root: "/api/v1", method: "PATCH", body: { status, reason }, csrfToken: csrf });
     },
 
     async platformAdminUpdateUpgradeRequest(requestId, status, adminNotes) {
