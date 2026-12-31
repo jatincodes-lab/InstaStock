@@ -8,6 +8,6 @@
     {"source":"/","has":[{"type":"query","key":"google_linked"}],"destination":"/app.html"},
     {"source":"/","has":[{"type":"query","key":"google_signup"}],"destination":"/app.html"},
     {"source":"/:page(login|signup|reset-password|forgot-password|access-denied|super-admin|demo|inventory-tour)","destination":"/app.html"},
-    {"source":"/:page(inventory-software-small-business|free-inventory-software|inventory-and-invoicing|multi-warehouse-inventory|pricing)","destination":"/:page/index.html"}
+    {"source":"/:page(inventory-software-small-business|retail-inventory-software|free-inventory-software|inventory-and-invoicing|multi-warehouse-inventory|pricing)","destination":"/:page/index.html"}
   ]
 }
