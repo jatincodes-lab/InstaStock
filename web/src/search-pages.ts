@@ -18,7 +18,8 @@ export const guides = [
   {
     slug: "retail-inventory-software",
     label: "Retail inventory software",
-    title: "Retail Inventory Management Software for Shops in India",
+    title: "Retail Inventory Software for Indian Shops",
+    heading: "Retail Inventory Management Software for Shops in India",
     description: "Use StockSpace to check what arrived, see what you can sell and decide what to reorder. Follow a hardware shop through a day of stock and GST billing.",
     image: "stock-on-hand.webp",
     imageAlt: "StockSpace stock on hand and movement history for a selected warehouse.",
@@ -33,8 +34,9 @@ export const guides = [
   {
     slug: "free-inventory-software",
     label: "Free inventory software",
-    title: "Free Inventory Software for Small Businesses in India",
-    description: "StockSpace gives small shops and distributors in India free inventory management software to track purchases, check stock, issue GST invoices and record payments.",
+    title: "Free Inventory Software for India",
+    heading: "Free Inventory Software for Small Businesses in India",
+    description: "Free inventory software for Indian shops. Track stock and purchases, issue GST invoices and record customer payments with StockSpace.",
     image: "stock-on-hand.webp",
     imageAlt: "StockSpace Stock on hand screen showing quantities and movement history for a selected warehouse.",
     planLimits: [
@@ -54,8 +56,9 @@ export const guides = [
   {
     slug: "inventory-and-invoicing",
     label: "Inventory and invoicing",
-    title: "Inventory and Invoicing Software for Indian Businesses",
-    description: "Track purchases, dispatches, GST invoices and customer payments in StockSpace. See when stock changes and how to check what a customer still owes.",
+    title: "Inventory and Invoicing Software India",
+    heading: "Inventory and Invoicing Software for Indian Businesses",
+    description: "Track purchases, dispatches, GST invoices and payments. See when StockSpace changes stock and what each customer still owes.",
     image: "sales-detail.png",
     imageAlt: "StockSpace sales order details with dispatched quantities and a linked invoice.",
     sections: [

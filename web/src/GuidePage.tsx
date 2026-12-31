@@ -4,7 +4,7 @@ const actions = <p><a className="guide-signup" href="https://app.stockspace.in/s
 
 export default function GuidePage({guide}: {guide: typeof guides[number]}) {
   return <main className="search-guide"><header><a href="/">StockSpace</a> / {guide.label}</header>
-    <article><h1>{guide.title}</h1><p>{guide.description}</p>
+    <article><h1>{"heading" in guide ? guide.heading : guide.title}</h1><p>{guide.description}</p>
     {"planLimits" in guide && <table>
       <caption>StockSpace Free plan limits</caption>
       <thead><tr><th scope="col">Plan detail</th><th scope="col">What you get</th></tr></thead>
