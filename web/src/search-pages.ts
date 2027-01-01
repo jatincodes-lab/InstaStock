@@ -18,7 +18,7 @@ export const guides = [
   {
     slug: "retail-inventory-software",
     label: "Retail inventory software",
-    title: "Retail Inventory Software for Indian Shops",
+    title: "Retail Inventory Management",
     heading: "Retail Inventory Management Software for Shops in India",
     description: "Use StockSpace to check what arrived, see what you can sell and decide what to reorder. Follow a hardware shop through a day of stock and GST billing.",
     image: "stock-on-hand.webp",
